@@ -1,0 +1,37 @@
+import "server-only";
+import { createServerClient } from "@supabase/ssr";
+import { cookies } from "next/headers";
+import { coreEnv } from "../config/env";
+
+/**
+ * Supabase client bound to the current request's auth cookies.
+ * Used for authentication only (sign-in, sessions, MFA). Business data goes
+ * through domain services, never through this client.
+ *
+ * Cookies are httpOnly, Secure (outside local development) and SameSite=Lax.
+ */
+export async function supabaseServer() {
+  const env = coreEnv();
+  const cookieStore = await cookies();
+  return createServerClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
+    cookieOptions: {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+    },
+    cookies: {
+      getAll: () => cookieStore.getAll(),
+      setAll: (toSet) => {
+        try {
+          for (const { name, value, options } of toSet) cookieStore.set(name, value, options);
+        } catch {
+          // Server Components cannot set cookies; the proxy refreshes the
+          // session on the next request, so this is safe to ignore here.
+        }
+      },
+    },
+  });
+}
+
+export type SupabaseServerClient = Awaited<ReturnType<typeof supabaseServer>>;

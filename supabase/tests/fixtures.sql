@@ -34,9 +34,9 @@ begin
     from geo.regions where code = 'LA'
     returning id into lagos;
 
-  insert into auth.users (id) select tests.id(s) from unnest(array['a1','a2','b1','d1','d2','c1','c2','e1','e2','f1']) s;
-  insert into identity.users (id, display_name, phone_e164)
-    select tests.id(s), 'User ' || s, '+23480000000' || lpad(ord::text, 2, '0')
+  -- Signing up in Supabase Auth creates the QuickReach profile automatically.
+  insert into auth.users (id, phone, phone_confirmed_at, raw_user_meta_data)
+    select tests.id(s), '23480000000' || lpad(ord::text, 2, '0'), now(), jsonb_build_object('display_name', 'User ' || s)
     from unnest(array['a1','a2','b1','d1','d2','c1','c2','e1','e2','f1']) with ordinality as t(s, ord);
 
   insert into identity.platform_role_grants (user_id, role_code, city_id) values

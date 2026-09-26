@@ -1,3 +1,4 @@
+import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
 import { isValidRequestId, requestId } from "@/platform/ids";
 import { buildContentSecurityPolicy, newNonce } from "@/platform/security";
@@ -5,11 +6,13 @@ import { buildContentSecurityPolicy, newNonce } from "@/platform/security";
 /**
  * Runs before every page request:
  *   * attaches a request id (accepted from upstream if well-formed) for log correlation;
- *   * sets a per-request CSP nonce.
- * Authentication and authorization are NOT decided here; every server action,
- * route handler and domain service checks them itself.
+ *   * sets a per-request CSP nonce;
+ *   * refreshes the Supabase auth session cookie when it is close to expiry.
+ *
+ * It does NOT decide who may see what. Every page, server action and domain
+ * service checks authentication and authorization itself.
  */
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const incoming = request.headers.get("x-request-id");
   const id = incoming && isValidRequestId(incoming) ? incoming : requestId();
   const nonce = newNonce();
@@ -24,7 +27,29 @@ export function proxy(request: NextRequest) {
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);
 
+  let refreshedCookies: { name: string; value: string; options: Record<string, unknown> }[] = [];
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (url && key) {
+    const supabase = createServerClient(url, key, {
+      // Same options as src/platform/supabase/server.ts: auth cookies are never readable by page scripts.
+      cookieOptions: { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/" },
+      cookies: {
+        getAll: () => request.cookies.getAll(),
+        setAll: (toSet) => {
+          for (const { name, value } of toSet) request.cookies.set(name, value);
+          // Pages rendered for THIS request must see the refreshed session too.
+          requestHeaders.set("cookie", request.cookies.toString());
+          refreshedCookies = toSet;
+        },
+      },
+    });
+    // Validates the session and refreshes it if needed. Result intentionally unused.
+    await supabase.auth.getClaims();
+  }
+
   const response = NextResponse.next({ request: { headers: requestHeaders } });
+  for (const { name, value, options } of refreshedCookies) response.cookies.set(name, value, options);
   response.headers.set("Content-Security-Policy", csp);
   response.headers.set("x-request-id", id);
   return response;
@@ -35,7 +60,7 @@ export const config = {
     // Pages only: skip static assets, images and the favicon. Webhooks and the
     // public API set their own request ids in their handlers.
     {
-      source: "/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|svg|webp|ico)$).*)",
+      source: "/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|svg|webp|ico|woff2)$).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AppError } from "@/platform/errors";
-import { type Actor, authorize, decide } from "./index";
+import { type Actor, authorize, decide, platformCityScope } from "./index";
 
 const ORG_A = "org-a";
 const ORG_B = "org-b";
@@ -101,5 +101,25 @@ describe("drivers and customers", () => {
   it("gives customers no vendor or ops powers", () => {
     expect(decide(customer, "orders.view", { organizationId: ORG_A }).allowed).toBe(false);
     expect(decide(customer, "deliveries.assign", {}).allowed).toBe(false);
+  });
+});
+
+describe("platform city scope for reports", () => {
+  it("is all cities for unrestricted staff, listed cities for city staff, none otherwise", () => {
+    expect(platformCityScope({ ...base, platformRoles: [{ role: "super_admin", cityIds: null }] }, "analytics.view")).toBe("all");
+    expect(platformCityScope({ ...base, platformRoles: [{ role: "ops_agent", cityIds: [IBADAN] }] }, "analytics.view")).toEqual([IBADAN]);
+    expect(platformCityScope({ ...base, platformRoles: [{ role: "support_agent", cityIds: null }] }, "analytics.view")).toBe("none");
+    expect(platformCityScope(base, "analytics.view")).toBe("none");
+  });
+
+  it("an unrestricted grant wins over a city-limited one", () => {
+    const actor: Actor = {
+      ...base,
+      platformRoles: [
+        { role: "ops_agent", cityIds: [LAGOS] },
+        { role: "ops_manager", cityIds: null },
+      ],
+    };
+    expect(platformCityScope(actor, "analytics.view")).toBe("all");
   });
 });

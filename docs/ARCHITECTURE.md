@@ -10,7 +10,9 @@ One Next.js application, organised as a modular monolith:
 src/
   app/          routes only; thin, call module public APIs
   modules/      business domains, each with a public index.ts
-    access/       permissions, roles, authorize()
+    access/       permissions, roles, authorize(), city scoping
+    identity/     sessions, actor loading, page guards, account input rules
+    operations/   operations-center queries (overview, launch readiness)
     orders/       order state machine
     fulfillment/  fulfillment state machine
     logistics/    delivery state machine
@@ -18,13 +20,16 @@ src/
   platform/     domain-free infrastructure: money, errors, ids, logging,
                 idempotency, state-machine engine, config, security headers
   db/           reference data shared between TypeScript and SQL
-  proxy.ts      request id + per-request CSP nonce
+  ui/           design-system components (buttons, fields, alerts, cards)
+  proxy.ts      request id, per-request CSP nonce, session refresh
 supabase/
   migrations/   SQL schema, triggers, RLS policies, reference data
   tests/        pgTAP suite (local/CI only)
 ```
 
-Boundaries are enforced in CI by dependency-cruiser (`.dependency-cruiser.cjs`): no circular imports, modules only import each other through `index.ts`, and `platform` never imports a domain module.
+Boundaries are enforced in CI by dependency-cruiser (`.dependency-cruiser.cjs`): no circular imports, modules only import each other through `index.ts` (or `server.ts` for server-only code), and `platform` never imports a domain module.
+
+Authentication uses Supabase Auth with httpOnly cookies (`@supabase/ssr`). The session only proves who someone is; what they may do comes from database roles loaded on every request into an `Actor` and checked with `authorize()`.
 
 ## Database
 

@@ -1,0 +1,2 @@
+// Server-only entry point: session and actor loading, page guards.
+export { getActor, getProfile, getSession, type Profile, requirePlatformStaff, requireSession, type Session } from "./session";

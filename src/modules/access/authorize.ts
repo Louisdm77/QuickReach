@@ -106,3 +106,18 @@ export function authorize(actor: Actor, permission: Permission, resource: Resour
     });
   }
 }
+
+/**
+ * For list and report screens: which cities a staff member may see for a
+ * permission. `"all"` = every city, a list = only those cities, `"none"` = no access.
+ * Organization, driver and customer access is resolved per resource instead.
+ */
+export function platformCityScope(actor: Actor, permission: Permission): "all" | "none" | string[] {
+  const cities = new Set<string>();
+  for (const { role, cityIds } of actor.platformRoles) {
+    if (!PLATFORM_ROLE_PERMISSIONS[role].includes(permission)) continue;
+    if (cityIds === null) return "all";
+    for (const c of cityIds) cities.add(c);
+  }
+  return cities.size > 0 ? [...cities] : "none";
+}

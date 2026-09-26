@@ -19,19 +19,19 @@ module.exports = {
     {
       name: "no-cross-module-internals",
       severity: "error",
-      comment: "Modules talk to each other through their public index.ts only.",
+      comment: "Modules talk to each other through their public entry points (index.ts, and server.ts for server-only code).",
       from: { path: "^src/modules/([^/]+)/" },
       to: {
         path: "^src/modules/([^/]+)/",
-        pathNot: ["^src/modules/$1/", "^src/modules/[^/]+/index\\.ts$"],
+        pathNot: ["^src/modules/$1/", "^src/modules/[^/]+/(index|server)\\.ts$"],
       },
     },
     {
       name: "app-uses-module-public-api",
       severity: "error",
-      comment: "Routes import modules through their public index.ts only.",
+      comment: "Routes import modules through their public entry points only.",
       from: { path: "^src/app/" },
-      to: { path: "^src/modules/[^/]+/(?!index\\.ts$)" },
+      to: { path: "^src/modules/[^/]+/(?!(index|server)\\.ts$)" },
     },
     {
       name: "platform-is-domain-free",

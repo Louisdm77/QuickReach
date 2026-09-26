@@ -1,7 +1,7 @@
 import { Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { parseServerEnv } from "./config/env";
+import { parseCoreEnv, parsePaymentsEnv } from "./config/env";
 import { AppError, ConflictError, NotFoundError, RateLimitedError, toErrorResponse } from "./errors";
 import { assertValidIdempotencyKey, canonicalJson, decide, fingerprint } from "./idempotency";
 import { isUuid, referenceCode, requestId, uuidv7 } from "./ids";
@@ -107,40 +107,38 @@ describe("logger redaction", () => {
 });
 
 describe("server environment", () => {
-  const valid = {
+  const core = {
     APP_ENV: "development",
     APP_URL: "http://localhost:3000",
     NEXT_PUBLIC_SUPABASE_URL: "https://x.supabase.co",
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon",
-    SUPABASE_SERVICE_ROLE_KEY: "service",
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon-key-0123456789abcdef",
     DATABASE_URL: "postgresql://localhost/db",
-    PAYSTACK_SECRET_KEY: "sk_test_abc",
-    PAYSTACK_PUBLIC_KEY: "pk_test_abc",
-    TERMII_API_KEY: "k",
-    TERMII_SENDER_ID: "QuickReach",
-    GOOGLE_MAPS_SERVER_KEY: "g",
-    UPSTASH_REDIS_REST_URL: "https://u.upstash.io",
-    UPSTASH_REDIS_REST_TOKEN: "t",
   };
 
-  it("accepts a complete development config", () => {
-    expect(parseServerEnv(valid).APP_ENV).toBe("development");
+  it("accepts a complete core config", () => {
+    expect(parseCoreEnv(core).APP_ENV).toBe("development");
   });
 
-  it("refuses to start without required secrets, without printing values", () => {
-    const { SUPABASE_SERVICE_ROLE_KEY: _omit, ...missing } = valid;
-    expect(() => parseServerEnv({ ...missing, PAYSTACK_SECRET_KEY: "sk_test_SUPERSECRET" })).toThrow(/SUPABASE_SERVICE_ROLE_KEY/);
+  it("refuses to start without the database, without printing secret values", () => {
+    const { DATABASE_URL: _omit, ...missing } = core;
+    expect(() => parseCoreEnv({ ...missing, NEXT_PUBLIC_SUPABASE_ANON_KEY: "SUPERSECRETVALUE-123456" })).toThrow(/DATABASE_URL/);
     try {
-      parseServerEnv({ ...missing, PAYSTACK_SECRET_KEY: "sk_test_SUPERSECRET" });
+      parseCoreEnv({ ...missing, NEXT_PUBLIC_SUPABASE_ANON_KEY: "SUPERSECRETVALUE-123456" });
     } catch (e) {
-      expect(String(e)).not.toContain("SUPERSECRET");
+      expect(String(e)).not.toContain("SUPERSECRETVALUE");
     }
   });
 
-  it("refuses test payment keys and plain http in production", () => {
-    expect(() => parseServerEnv({ ...valid, APP_ENV: "production", APP_URL: "https://quickreach.ng" })).toThrow(/test payment keys/);
-    expect(() =>
-      parseServerEnv({ ...valid, APP_ENV: "production", PAYSTACK_SECRET_KEY: "sk_live_x", PAYSTACK_PUBLIC_KEY: "pk_live_x" }),
-    ).toThrow(/https/);
+  it("refuses plain http in production", () => {
+    expect(() => parseCoreEnv({ ...core, APP_ENV: "production" })).toThrow(/https/);
+  });
+
+  it("keeps test and live payment keys in their own environments", () => {
+    const test = { PAYSTACK_SECRET_KEY: "sk_test_x", PAYSTACK_PUBLIC_KEY: "pk_test_x" };
+    const live = { PAYSTACK_SECRET_KEY: "sk_live_x", PAYSTACK_PUBLIC_KEY: "pk_live_x" };
+    expect(() => parsePaymentsEnv({ APP_ENV: "production", ...test })).toThrow(/test payment keys/);
+    expect(() => parsePaymentsEnv({ APP_ENV: "staging", ...live })).toThrow(/live payment keys/);
+    expect(parsePaymentsEnv({ APP_ENV: "staging", ...test }).PAYSTACK_SECRET_KEY).toBe("sk_test_x");
+    expect(parsePaymentsEnv({ APP_ENV: "production", ...live }).PAYSTACK_SECRET_KEY).toBe("sk_live_x");
   });
 });

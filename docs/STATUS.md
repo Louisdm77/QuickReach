@@ -1,6 +1,6 @@
 # Build status
 
-Last updated: 26 September 2026, end of the foundation stage (phases 1 to 3).
+Last updated: 27 September 2026, accounts and admin access (phases 4 and 5, first part).
 
 ## Done and tested
 
@@ -17,13 +17,19 @@ Last updated: 26 September 2026, end of the foundation stage (phases 1 to 3).
 | Integrity rules | Illegal status jumps, missing proof of delivery, double assignment, double charging, over-refunding, unbalanced ledger journals, webhook replays all rejected by the database | pgTAP |
 | Security headers | Nonce-based CSP, HSTS, anti-framing, permissions policy, request ids | unit tests + manual check |
 | Launch config | Nigeria, Oyo State, Ibadan (status `planned`), vendor types, launch feature flags | pgTAP |
+| Accounts | Sign up with email and password, email confirmation, sign in, sign out, forgot and reset password; a QuickReach profile is created automatically for every new login | unit + pgTAP; live flow to be confirmed on staging |
+| Two-step verification | Authenticator-app (TOTP) setup and verification; required for all QuickReach staff before the operations center opens | unit; live flow to be confirmed on staging |
+| Admin access | Operations center at `/ops`: 404 for anyone without a staff role; owner made super admin with the "Grant platform admin" GitHub workflow (audited) | integration tests |
+| Operations overview | Live counts (orders, deliveries, riders, businesses, documents to review), "needs attention" list, and per-city launch readiness, all read from the database and limited to the staff member's cities | integration tests against a real database |
+| Design system (start) | Colour tokens with dark mode, buttons, form fields with accessible errors, alerts, cards | used by all screens |
 
 ## Not built yet
 
 Nothing below exists in working form. It is planned in the later phases.
 
-- Sign-in, sign-up, sessions and MFA screens (phase 5). The database and `authorize()` are ready for them.
-- Any user-facing screens beyond the holding page: customer app, vendor dashboard, rider app, admin operations center (phases 4 to 9).
+- Phone number + SMS code sign-in (needs an SMS provider).
+- Our own rate limiting on sign-in (Supabase's built-in limits apply for now).
+- Operations center sections beyond the overview (live map, orders, riders, businesses, exceptions), customer app, business dashboard, rider app.
 - Domain services that write data (placing orders, creating deliveries, dispatch, payments, settlements).
 - Paystack, SMS, maps and notification provider integrations.
 - The outbox worker and scheduled jobs.
@@ -32,5 +38,6 @@ Nothing below exists in working form. It is planned in the later phases.
 ## Needs a decision or outside advice before launch
 
 - Legal and tax advice: NDPA data protection obligations and retention periods, VAT on platform fees, PCN/NAFDAC rules before any pharmacy features.
+- Emails: Supabase's built-in email only delivers to the Supabase account owner's address and a few per hour. Before friends test, connect an email service (for example Resend) in Supabase.
 - Accounts in the owner's name: Supabase, Vercel and Paystack test mode are created. Still needed: an SMS provider, Google Maps, and Paystack live mode (needs CAC documents).
 - The migrations have been tested on plain PostgreSQL + PostGIS. They have not yet been applied to the real Supabase project; the first run of the "Deploy database migrations" workflow will confirm it.

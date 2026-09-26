@@ -1,4 +1,4 @@
-export { type Actor, authorize, decide, type Decision, type ResourceScope, STEP_UP_MAX_AGE_MS } from "./authorize";
+export { type Actor, authorize, decide, type Decision, platformCityScope, type ResourceScope, STEP_UP_MAX_AGE_MS } from "./authorize";
 export {
   CUSTOMER_PERMISSIONS,
   DRIVER_PERMISSIONS,

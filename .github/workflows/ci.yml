@@ -47,3 +47,10 @@ jobs:
           sudo systemctl start postgresql.service
           sudo -u postgres psql -c "alter user postgres password 'postgres'"
       - run: bash scripts/db-test.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Database integration tests
+        run: npx vitest run src/modules/operations

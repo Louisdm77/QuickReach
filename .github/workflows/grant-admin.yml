@@ -1,0 +1,75 @@
+name: Grant platform admin
+
+# Makes an existing QuickReach account a platform super admin (the owner's
+# operations-center access). Run by hand from the Actions tab; only people with
+# write access to this repository can run workflows. The person must have
+# signed up and confirmed their email first. Every grant is written to the
+# audit log.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which Supabase project
+        type: choice
+        options: [staging, production]
+        default: staging
+      email:
+        description: Email address of the account to make an admin
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  grant:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Select the target database
+        env:
+          TARGET: ${{ inputs.environment }}
+          STAGING_URL: ${{ secrets.SUPABASE_DB_URL_STAGING }}
+          PRODUCTION_URL: ${{ secrets.SUPABASE_DB_URL_PRODUCTION }}
+        run: |
+          case "$TARGET" in
+            staging) url="$STAGING_URL"; name=SUPABASE_DB_URL_STAGING ;;
+            production) url="$PRODUCTION_URL"; name=SUPABASE_DB_URL_PRODUCTION ;;
+            *) echo "::error::Unknown environment $TARGET"; exit 1 ;;
+          esac
+          if [ -z "$url" ]; then echo "::error::Add the $name repository secret first."; exit 1; fi
+          echo "::add-mask::$url"
+          echo "SUPABASE_DB_URL=$url" >> "$GITHUB_ENV"
+
+      - name: Grant super admin
+        env:
+          EMAIL: ${{ inputs.email }}
+          ACTOR: ${{ github.actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # Values are passed as psql variables (quoted by psql), never pasted into SQL text.
+          psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -X -q \
+            -v email="$EMAIL" -v gh_actor="$ACTOR" -v run_url="$RUN_URL" <<'SQL'
+          begin;
+          create temporary table target on commit drop as
+            select id from identity.users
+            where email = lower(trim(:'email')) and status = 'active' and email_verified_at is not null;
+
+          do $$
+          begin
+            if (select count(*) from target) <> 1 then
+              raise exception 'No active, email-confirmed QuickReach account with that address. Sign up and confirm the email first.';
+            end if;
+          end $$;
+
+          insert into identity.platform_role_grants (user_id, role_code, city_id)
+          select id, 'super_admin', null from target
+          on conflict on constraint platform_role_grants_unique do update set revoked_at = null;
+
+          insert into platform.audit_log (actor_type, action, resource_type, resource_id, reason, after_state)
+          select 'system', 'platform.role.granted', 'user', id,
+                 'Granted from GitHub Actions by ' || :'gh_actor',
+                 jsonb_build_object('role', 'super_admin', 'workflow_run', :'run_url')
+          from target;
+          commit;
+          SQL
+          echo "Done. The account now has super admin access. It must set up two-step verification at first sign-in to the operations center."
