@@ -1,9 +1,12 @@
 name: Deploy database migrations
 
 # Applies supabase/migrations to a Supabase project. Run by hand from the
-# Actions tab. The connection string lives only in GitHub's encrypted secrets
-# (Settings > Environments > <environment> > Secrets > SUPABASE_DB_URL), never
-# in the repository or in chat.
+# Actions tab. Connection strings live only in GitHub's encrypted repository
+# secrets (Settings > Secrets and variables > Actions), never in the code or chat:
+#   SUPABASE_DB_URL_STAGING     test project
+#   SUPABASE_DB_URL_PRODUCTION  live project (added later)
+# Repository secrets are used (not environment secrets) because environments
+# are not available for private repositories on GitHub's free plan.
 on:
   workflow_dispatch:
     inputs:
@@ -23,22 +26,27 @@ concurrency:
 jobs:
   migrate:
     runs-on: ubuntu-24.04
-    environment: ${{ inputs.environment }}
     steps:
       - uses: actions/checkout@v4
-      - name: Check the secret is configured
+      - name: Select the target database
         env:
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          TARGET: ${{ inputs.environment }}
+          STAGING_URL: ${{ secrets.SUPABASE_DB_URL_STAGING }}
+          PRODUCTION_URL: ${{ secrets.SUPABASE_DB_URL_PRODUCTION }}
         run: |
-          if [ -z "$SUPABASE_DB_URL" ]; then
-            echo "::error::Add SUPABASE_DB_URL to the '${{ inputs.environment }}' environment secrets first."
+          # Never fall back from one environment to the other.
+          case "$TARGET" in
+            staging) url="$STAGING_URL"; name=SUPABASE_DB_URL_STAGING ;;
+            production) url="$PRODUCTION_URL"; name=SUPABASE_DB_URL_PRODUCTION ;;
+            *) echo "::error::Unknown environment $TARGET"; exit 1 ;;
+          esac
+          if [ -z "$url" ]; then
+            echo "::error::Add the $name repository secret first."
             exit 1
           fi
+          echo "::add-mask::$url"
+          echo "SUPABASE_DB_URL=$url" >> "$GITHUB_ENV"
       - name: Show pending migrations
-        env:
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: npx --yes supabase@2 migration list --db-url "$SUPABASE_DB_URL"
       - name: Apply migrations
-        env:
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: npx --yes supabase@2 db push --db-url "$SUPABASE_DB_URL" --include-all
