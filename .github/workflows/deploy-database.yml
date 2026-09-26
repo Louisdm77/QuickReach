@@ -27,7 +27,7 @@ jobs:
   migrate:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Select the target database
         env:
           TARGET: ${{ inputs.environment }}
