@@ -1,0 +1,44 @@
+name: Deploy database migrations
+
+# Applies supabase/migrations to a Supabase project. Run by hand from the
+# Actions tab. The connection string lives only in GitHub's encrypted secrets
+# (Settings > Environments > <environment> > Secrets > SUPABASE_DB_URL), never
+# in the repository or in chat.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which Supabase project to update
+        type: choice
+        options: [staging, production]
+        default: staging
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-database-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the secret is configured
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::Add SUPABASE_DB_URL to the '${{ inputs.environment }}' environment secrets first."
+            exit 1
+          fi
+      - name: Show pending migrations
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: npx --yes supabase@2 migration list --db-url "$SUPABASE_DB_URL"
+      - name: Apply migrations
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: npx --yes supabase@2 db push --db-url "$SUPABASE_DB_URL" --include-all

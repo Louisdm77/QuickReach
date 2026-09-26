@@ -32,4 +32,5 @@ Nothing below exists in working form. It is planned in the later phases.
 ## Needs a decision or outside advice before launch
 
 - Legal and tax advice: NDPA data protection obligations and retention periods, VAT on platform fees, PCN/NAFDAC rules before any pharmacy features.
-- Accounts in the owner's name: Supabase, Vercel, Paystack (live mode needs CAC documents), an SMS provider, Google Maps.
+- Accounts in the owner's name: Supabase, Vercel and Paystack test mode are created. Still needed: an SMS provider, Google Maps, and Paystack live mode (needs CAC documents).
+- The migrations have been tested on plain PostgreSQL + PostGIS. They have not yet been applied to the real Supabase project; the first run of the "Deploy database migrations" workflow will confirm it.
