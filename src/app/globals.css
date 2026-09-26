@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+/*
+ * QuickReach design tokens (foundation). Components use these tokens, never raw
+ * colours, so light/dark themes and a future brand refresh are one-file changes.
+ * Palette direction: deep green primary, warm amber accent (to be finalised with
+ * the brand in Phase 4 and contrast-checked to WCAG 2.2 AA).
+ */
+:root {
+  --qr-bg: #ffffff;
+  --qr-surface: #f6f8f7;
+  --qr-fg: #0f1a16;
+  --qr-fg-muted: #4a5a54;
+  --qr-border: #dfe6e3;
+  --qr-primary: #0f6b4a;
+  --qr-primary-fg: #ffffff;
+  --qr-accent: #f2a007;
+  --qr-success: #1a7f4b;
+  --qr-warning: #b26a00;
+  --qr-danger: #c0362c;
+  --qr-info: #1f5fbf;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --qr-bg: #0b1210;
+    --qr-surface: #121c19;
+    --qr-fg: #e8efec;
+    --qr-fg-muted: #a3b3ad;
+    --qr-border: #24332e;
+    --qr-primary: #3fbf8c;
+    --qr-primary-fg: #06120d;
+    --qr-accent: #f5b83d;
+    --qr-success: #4cc38a;
+    --qr-warning: #f0a33a;
+    --qr-danger: #f2766b;
+    --qr-info: #6ea8ff;
+  }
+}
+
+@theme inline {
+  --font-sans: var(--font-inter);
+  --color-bg: var(--qr-bg);
+  --color-surface: var(--qr-surface);
+  --color-fg: var(--qr-fg);
+  --color-fg-muted: var(--qr-fg-muted);
+  --color-border: var(--qr-border);
+  --color-primary: var(--qr-primary);
+  --color-primary-fg: var(--qr-primary-fg);
+  --color-accent: var(--qr-accent);
+  --color-success: var(--qr-success);
+  --color-warning: var(--qr-warning);
+  --color-danger: var(--qr-danger);
+  --color-info: var(--qr-info);
+}
+
+body {
+  font-family: var(--font-inter), system-ui, sans-serif;
+  font-feature-settings: "tnum" 1;
+}
+
+:focus-visible {
+  outline: 2px solid var(--qr-primary);
+  outline-offset: 2px;
+}

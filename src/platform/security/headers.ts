@@ -1,0 +1,50 @@
+/**
+ * HTTP security headers (constitution section 43).
+ *
+ * The Content-Security-Policy uses a fresh nonce per request, so only scripts
+ * that Next.js renders for this response can run: injected scripts are blocked
+ * even if an XSS bug slips through.
+ */
+export function buildContentSecurityPolicy(options: { nonce: string; isDev: boolean; supabaseUrl?: string | undefined }): string {
+  const connect = ["'self'"];
+  if (options.supabaseUrl) {
+    const url = new URL(options.supabaseUrl);
+    connect.push(url.origin, `wss://${url.host}`);
+  }
+
+  const directives: Record<string, string[]> = {
+    "default-src": ["'self'"],
+    "script-src": ["'self'", `'nonce-${options.nonce}'`, "'strict-dynamic'", ...(options.isDev ? ["'unsafe-eval'"] : [])],
+    "style-src": ["'self'", `'nonce-${options.nonce}'`],
+    "img-src": ["'self'", "blob:", "data:"],
+    "font-src": ["'self'"],
+    "connect-src": connect,
+    "worker-src": ["'self'"],
+    "manifest-src": ["'self'"],
+    "object-src": ["'none'"],
+    "base-uri": ["'self'"],
+    "form-action": ["'self'"],
+    "frame-ancestors": ["'none'"],
+  };
+
+  const policy = Object.entries(directives).map(([name, values]) => `${name} ${values.join(" ")}`);
+  if (!options.isDev) policy.push("upgrade-insecure-requests");
+  return policy.join("; ");
+}
+
+/** Static headers applied to every response from next.config.ts. */
+export const STATIC_SECURITY_HEADERS: { key: string; value: string }[] = [
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  // Location is needed for map pins and rider tracking; camera for proof-of-delivery photos.
+  { key: "Permissions-Policy", value: "geolocation=(self), camera=(self), microphone=(), payment=(), usb=()" },
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+];
+
+export function newNonce(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return btoa(String.fromCharCode(...bytes));
+}
