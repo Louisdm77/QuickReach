@@ -14,6 +14,7 @@ export {
   cancelDelivery,
   confirmDropoff,
   confirmPickup,
+  declineJob,
   getRiderDashboard,
   MAX_CODE_ATTEMPTS,
   type OpenJob,

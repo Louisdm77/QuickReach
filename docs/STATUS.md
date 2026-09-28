@@ -36,6 +36,7 @@ Last updated: 28 September 2026, Google and Apple sign-in, new brand mark.
 | Google and Apple sign-in | "Continue with Google / Apple" on sign-in and sign-up. Each button appears only once that provider is switched on in Supabase (read from Supabase's public settings). Names from Google/Apple fill the profile (migration 1300) | unit + pgTAP; hand-off to Supabase checked locally. Needs provider setup in Supabase (Google: free; Apple: paid Apple Developer account) |
 | Brand | New mark (a parcel with motion lines) and bold two-tone wordmark, used in every header, the browser tab icon, and phone home-screen icons (web app manifest) | screenshots reviewed |
 | Business verification | New businesses request deliveries straight away, up to 5 a day, until an admin verifies them ("Verify" gives a Verified badge and removes the limit; "Block" stops them with a reason) | integration + screen render tests |
+| Rider pay | Riders earn a share of each delivery fee (80% to start, set per city with the prices), fixed when the delivery is booked and shown on every job. Completing a delivery posts the earning to the double-entry ledger; riders see today, this week, what they're owed, completed jobs and payments on an Earnings tab. Admins record bank-transfer payouts on "Rider pay" (fresh authenticator code required; can't pay more than owed). "Not for me" hides a job from one rider | integration + screen render tests |
 | Design system (start) | Colour tokens with dark mode, buttons, form fields with accessible errors, alerts, cards | used by all screens |
 
 ## Not built yet
@@ -45,7 +46,8 @@ Nothing below exists in working form. It is planned in the later phases.
 - Phone number + SMS code sign-in (needs an SMS provider).
 - Our own rate limiting on sign-in (Supabase's built-in limits apply for now).
 - Rider document uploads (checks are done in person for now).
-- Automatic dispatch (offering each job to the best nearby rider). The pilot uses an open job list instead.
+- Automatic dispatch (offering each job to the best nearby rider). The pilot uses an open job list, by the owner's choice.
+- Paying riders automatically by Paystack transfer (admins pay by bank transfer and record it for now).
 - Live rider location and map tracking; failed-delivery and return flow (riders call QuickReach for now); photo proof; 
 - Notifying riders of new jobs by SMS or push (riders keep the page open for now).
 - Products and the marketplace, customer ordering.

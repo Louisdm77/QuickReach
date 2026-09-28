@@ -82,6 +82,14 @@ export function PricesForm({ action, current, next }: { action: Action; current:
         {money("express", "Express surcharge (₦, optional)")}
         {money("large", "Large package surcharge (₦, optional)")}
       </div>
+      <Field
+        label="Rider gets (% of the delivery fee)"
+        name="riderShare"
+        inputMode="decimal"
+        defaultValue={v.riderShare ?? "80"}
+        error={e?.riderShare}
+        hint="QuickReach keeps the rest. Applies to deliveries booked from now on."
+      />
       <input type="hidden" name="bulky" value="" />
       <p className="text-sm text-fg-muted">
         Saving creates a new price version that applies to new quotes immediately. Deliveries already requested keep the price they were quoted.

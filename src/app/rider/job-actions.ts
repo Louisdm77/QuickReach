@@ -1,12 +1,15 @@
 "use server";
 
+import type { Route } from "next";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { getActor } from "@/modules/identity/server";
 import {
   acceptJob,
   arriveAtPickup,
   confirmDropoff,
   confirmPickup,
+  declineJob,
   RELEASE_REASONS,
   releaseJob,
   type ReleaseReason,
@@ -61,7 +64,17 @@ export async function confirmPickupAction(_prev: FormState, form: FormData): Pro
 export async function confirmDropoffAction(_prev: FormState, form: FormData): Promise<FormState> {
   const code = readCode(form);
   if (!code) return { fieldErrors: { code: "Enter the 4-digit delivery code." } };
-  return run("rider_confirm_dropoff", (actor, rid) => confirmDropoff(actor, reference(form), code, rid), "Delivered. Well done!");
+  const ref = reference(form);
+  const result = await run("rider_confirm_dropoff", async (actor, rid) => {
+    await confirmDropoff(actor, ref, code, rid);
+  });
+  // The job card disappears once it's done, so show the result on the page itself.
+  if (result.ok) redirect(`/rider?delivered=${encodeURIComponent(ref)}` as Route);
+  return result;
+}
+
+export async function declineJobAction(_prev: FormState, form: FormData): Promise<FormState> {
+  return run("rider_decline_job", (actor, rid) => declineJob(actor, reference(form), rid));
 }
 
 export async function releaseJobAction(_prev: FormState, form: FormData): Promise<FormState> {

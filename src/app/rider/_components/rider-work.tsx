@@ -3,7 +3,7 @@ import { RELEASE_REASONS, type RiderDashboard, type RiderJob } from "@/modules/l
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, Card, DeliveryStatusBadge, MapView } from "@/ui";
-import { acceptJobAction, arriveAtPickupAction, confirmDropoffAction, confirmPickupAction, releaseJobAction, setOnlineAction } from "../job-actions";
+import { acceptJobAction, arriveAtPickupAction, confirmDropoffAction, confirmPickupAction, declineJobAction, releaseJobAction, setOnlineAction } from "../job-actions";
 import { ActionButton, AutoRefresh } from "../../_components/action-button";
 import { CodeForm, ReleaseForm } from "./job-forms";
 
@@ -74,17 +74,20 @@ function OpenJobs({ jobs }: { jobs: RiderDashboard["openJobs"] }) {
                 {j.pickupLandmark ? ` · ${j.pickupLandmark}` : ""}
               </p>
             </div>
-            <p className="text-base font-bold tabular-nums">{format(fromDto(j.fee))}</p>
+            <p className="text-base font-bold tabular-nums">{format(fromDto(j.pay))}</p>
           </div>
           <p className="text-fg-muted">
             {j.tripKm ? `About ${j.tripKm} km trip · ` : ""}
             {sizeLabel(j.sizeClass)}
             {j.priority === "express" ? " · Express" : ""} · {minutesAgo(j.waitingSince) < 1 ? "just now" : `waiting ${minutesAgo(j.waitingSince)} min`}
           </p>
-          <ActionButton action={acceptJobAction} hidden={{ reference: j.reference }} label="Accept job" pendingLabel="Accepting..." />
+          <div className="grid grid-cols-[1fr_auto] gap-2">
+            <ActionButton action={acceptJobAction} hidden={{ reference: j.reference }} label="Accept job" pendingLabel="Accepting..." />
+            <ActionButton action={declineJobAction} hidden={{ reference: j.reference }} label="Not for me" pendingLabel="Hiding..." variant="secondary" />
+          </div>
         </Card>
       ))}
-      <p className="text-xs text-fg-muted">During the pilot, QuickReach settles your pay with you directly.</p>
+      <p className="text-xs text-fg-muted">The amount on each job is what you earn. See your Earnings tab for totals.</p>
     </section>
   );
 }
@@ -128,7 +131,7 @@ function ActiveJob({ job }: { job: RiderJob }) {
       <p className="text-sm text-fg-muted">
         {job.businessName} · {sizeLabel(job.sizeClass)}
         {job.priority === "express" ? " · Express" : ""}
-        {job.tripKm ? ` · about ${job.tripKm} km` : ""} · {format(fromDto(job.fee))}
+        {job.tripKm ? ` · about ${job.tripKm} km` : ""} · you earn {format(fromDto(job.pay))}
       </p>
 
       {collecting ? (

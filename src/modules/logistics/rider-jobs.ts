@@ -3,7 +3,8 @@ import { type Actor, authorize } from "@/modules/access";
 import { db, type Tx, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { AppError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
-import type { CurrencyCode, MoneyDto } from "@/platform/money";
+import { recordRiderEarning } from "@/modules/payments/server";
+import { type CurrencyCode, money, type MoneyDto } from "@/platform/money";
 import type { DeliveryEvent, DeliveryStatus } from "./delivery-machine";
 
 /**
@@ -123,7 +124,8 @@ export type OpenJob = {
   sizeClass: string;
   priority: string;
   tripKm: string | null;
-  fee: MoneyDto;
+  /** What the rider earns (their share of the fee). */
+  pay: MoneyDto;
   waitingSince: Date;
 };
 
@@ -134,7 +136,8 @@ export type RiderJob = {
   sizeClass: string;
   priority: string;
   packageDescription: string | null;
-  fee: MoneyDto;
+  /** What the rider earns (their share of the fee). */
+  pay: MoneyDto;
   tripKm: string | null;
   codeAttemptsLeft: number;
   pickup: Stop;
@@ -167,7 +170,7 @@ export async function getRiderDashboard(actor: Actor): Promise<RiderDashboard> {
 async function listOpenJobs(rider: RiderRow): Promise<OpenJob[]> {
   const rows = await db()<{ reference: string; business: string; pickup_area: string | null; pickup_line1: string; pickup_landmark: string | null; dropoff_area: string | null; size_class: string; priority: string; distance_m: number | null; fee: bigint; currency: string; since: Date }[]>`
     select d.reference, o.display_name as business, p.area as pickup_area, p.line1 as pickup_line1, p.landmark as pickup_landmark,
-           x.area as dropoff_area, d.size_class, d.priority, q.distance_m, d.fee_minor as fee, d.currency, d.status_changed_at as since
+           x.area as dropoff_area, d.size_class, d.priority, q.distance_m, coalesce(d.rider_pay_minor, 0) as fee, d.currency, d.status_changed_at as since
     from logistics.deliveries d
     join org.organizations o on o.id = d.organization_id
     join logistics.delivery_stops p on p.delivery_id = d.id and p.kind = 'pickup'
@@ -177,7 +180,7 @@ async function listOpenJobs(rider: RiderRow): Promise<OpenJob[]> {
       and (d.required_vehicle_type is null or d.required_vehicle_type = ${rider.vehicle_type})
       and not exists (
         select 1 from logistics.delivery_assignments a
-        where a.delivery_id = d.id and a.driver_id = ${rider.id} and a.status = 'released')
+        where a.delivery_id = d.id and a.driver_id = ${rider.id} and a.status in ('released', 'declined'))
     order by d.priority = 'express' desc, d.status_changed_at
     limit 20`;
   return rows.map((r) => ({
@@ -189,7 +192,7 @@ async function listOpenJobs(rider: RiderRow): Promise<OpenJob[]> {
     sizeClass: r.size_class,
     priority: r.priority,
     tripKm: km(r.distance_m),
-    fee: { amount_minor: r.fee.toString(), currency: r.currency as CurrencyCode },
+    pay: { amount_minor: r.fee.toString(), currency: r.currency as CurrencyCode },
     waitingSince: r.since,
   }));
 }
@@ -198,7 +201,7 @@ async function findActiveJob(driverId: string): Promise<RiderJob | null> {
   const sql = db();
   const [d] = await sql<{ id: string; reference: string; status: DeliveryStatus; business: string; size_class: string; priority: string; package_description: string | null; fee: bigint; currency: string; distance_m: number | null; pickup_attempts: number; dropoff_attempts: number }[]>`
     select d.id, d.reference, d.status, o.display_name as business, d.size_class, d.priority, r.package_description,
-           d.fee_minor as fee, d.currency, q.distance_m, coalesce(c.pickup_attempts, 0)::int as pickup_attempts,
+           coalesce(d.rider_pay_minor, 0) as fee, d.currency, q.distance_m, coalesce(c.pickup_attempts, 0)::int as pickup_attempts,
            coalesce(c.dropoff_attempts, 0)::int as dropoff_attempts
     from logistics.deliveries d
     join org.organizations o on o.id = d.organization_id
@@ -224,7 +227,7 @@ async function findActiveJob(driverId: string): Promise<RiderJob | null> {
     sizeClass: d.size_class,
     priority: d.priority,
     packageDescription: d.package_description,
-    fee: { amount_minor: d.fee.toString(), currency: d.currency as CurrencyCode },
+    pay: { amount_minor: d.fee.toString(), currency: d.currency as CurrencyCode },
     tripKm: km(d.distance_m),
     codeAttemptsLeft: Math.max(0, MAX_CODE_ATTEMPTS - (collected ? d.dropoff_attempts : d.pickup_attempts)),
     pickup: strip(pickup),
@@ -334,7 +337,8 @@ export async function confirmPickup(actor: Actor, reference: string, code: strin
 }
 
 /** Hand over the package: the recipient tells the rider the delivery code. */
-export async function confirmDropoff(actor: Actor, reference: string, code: string, requestId: string): Promise<void> {
+/** Returns what the rider earned for the job. */
+export async function confirmDropoff(actor: Actor, reference: string, code: string, requestId: string): Promise<{ pay: MoneyDto | null }> {
   const driverId = requireRiderId(actor);
   const result = await withTransaction<CodeResult>({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
     const d = await lockOwnJob(tx, actor, reference);
@@ -358,11 +362,32 @@ export async function confirmDropoff(actor: Actor, reference: string, code: stri
       update logistics.delivery_assignments set status = 'completed', ended_at = now()
       where delivery_id = ${d.id} and driver_id = ${driverId} and status = 'accepted'`;
     await transition(tx, d.id, "deliver", { status: "delivered" });
+    const [pay] = await tx<{ pay: bigint | null; currency: string }[]>`select rider_pay_minor as pay, currency from logistics.deliveries where id = ${d.id}`;
+    if (pay?.pay) await recordRiderEarning(tx, { deliveryId: d.id, driverId, pay: money(pay.pay, pay.currency as CurrencyCode) });
     await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.delivered", resourceType: "delivery", resourceId: d.id, after: { proof: "otp" } });
     await emitEvent(tx, { type: "delivery.delivered", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
     return { ok: true };
   });
   if (!result.ok) codeError(result, "the customer");
+  const [row] = await db()<{ pay: bigint | null; currency: string }[]>`
+    select rider_pay_minor as pay, currency from logistics.deliveries where reference = ${reference} and assigned_driver_id = ${driverId}`;
+  return { pay: row?.pay != null ? { amount_minor: row.pay.toString(), currency: row.currency as CurrencyCode } : null };
+}
+
+/** "Not for me": hide an open job from this rider. It stays open for everyone else. */
+export async function declineJob(actor: Actor, reference: string, requestId: string): Promise<void> {
+  authorize(actor, "driver.jobs.accept");
+  const driverId = requireRiderId(actor);
+  await withTransaction({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
+    const d = await lockDelivery(tx, reference);
+    if (d.status !== "searching_for_driver") return; // already taken or gone: nothing to hide
+    const [already] = await tx`
+      select 1 from logistics.delivery_assignments where delivery_id = ${d.id} and driver_id = ${driverId} and status in ('declined', 'released')`;
+    if (already) return;
+    await tx`
+      insert into logistics.delivery_assignments (delivery_id, organization_id, driver_id, status, offered_at, offer_expires_at, responded_at)
+      values (${d.id}, ${d.organization_id}, ${driverId}, 'declined', now(), now() + interval '1 second', now())`;
+  });
 }
 
 export const RELEASE_REASONS = {

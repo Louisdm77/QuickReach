@@ -9,7 +9,7 @@ import { emitEvent, recordAudit } from "@/platform/events";
 import { AppError, ConflictError, NotFoundError, ValidationError } from "@/platform/errors";
 import { canonicalJson } from "@/platform/idempotency";
 import { referenceCode } from "@/platform/ids";
-import { type CurrencyCode, type MoneyDto, toDto } from "@/platform/money";
+import { applyBasisPoints, type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money";
 import { type DeliveryRequestInput, UNVERIFIED_DAILY_LIMIT } from "./validation";
 
 /**
@@ -229,11 +229,12 @@ export async function createDeliveryRequest(
 ): Promise<{ reference: string }> {
   authorize(actor, "deliveries.create", { organizationId, branchId: input.branchId });
   return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
-    const [quote] = await tx<{ id: string; expired: boolean; consumed_at: Date | null; input_fingerprint: string | null; currency: string; delivery_fee_minor: bigint; service_fee_minor: bigint; total_minor: bigint }[]>`
-      select id, expires_at <= now() as expired, consumed_at, input_fingerprint, currency, delivery_fee_minor, service_fee_minor, total_minor
-      from pricing.price_quotes
-      where id = ${quoteId} and organization_id = ${organizationId} and purpose = 'delivery_request'
-      for update`;
+    const [quote] = await tx<{ id: string; expired: boolean; consumed_at: Date | null; input_fingerprint: string | null; currency: string; delivery_fee_minor: bigint; service_fee_minor: bigint; total_minor: bigint; rider_share_bps: number }[]>`
+      select q.id, q.expires_at <= now() as expired, q.consumed_at, q.input_fingerprint, q.currency, q.delivery_fee_minor, q.service_fee_minor, q.total_minor,
+             r.rider_share_bps
+      from pricing.price_quotes q join pricing.rule_sets r on r.id = q.rule_set_id
+      where q.id = ${quoteId} and q.organization_id = ${organizationId} and q.purpose = 'delivery_request'
+      for update of q`;
     if (!quote) throw NotFoundError("quote");
     if (quote.consumed_at) {
       const [existing] = await tx<{ reference: string }[]>`select reference from logistics.deliveries where price_quote_id = ${quoteId}`;
@@ -270,14 +271,16 @@ export async function createDeliveryRequest(
               ${input.instructions}, ${input.packageDescription})
       returning id`;
 
+    // The rider's pay is fixed now, from the prices this quote used (the service fee is QuickReach's).
+    const riderPay = applyBasisPoints(money(quote.delivery_fee_minor, quote.currency as CurrencyCode), quote.rider_share_bps);
     const reference = referenceCode("QD");
     const [delivery] = await tx<{ id: string }[]>`
       insert into logistics.deliveries
         (reference, organization_id, delivery_request_id, pickup_branch_id, city_id, service_area_id, priority,
-         required_vehicle_type, size_class, payer, currency, fee_minor, price_quote_id, proof_required)
+         required_vehicle_type, size_class, payer, currency, fee_minor, rider_pay_minor, price_quote_id, proof_required)
       values (${reference}, ${organizationId}, ${request!.id}, ${input.branchId}, ${ctx.branch.cityId}, ${serviceAreaId},
               ${input.priority}, ${LAUNCH_VEHICLE}, ${input.sizeClass}, 'vendor', ${quote.currency}, ${quote.total_minor},
-              ${quoteId}, 'otp')
+              ${riderPay.amountMinor}, ${quoteId}, 'otp')
       returning id`;
 
     const b = ctx.branch;

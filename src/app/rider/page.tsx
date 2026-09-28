@@ -5,6 +5,8 @@ import { VEHICLE_LABELS, type VehicleType } from "@/modules/fleet";
 import { getMyRiderProfile } from "@/modules/fleet/server";
 import { getActor, requireSession } from "@/modules/identity/server";
 import { getRiderDashboard } from "@/modules/logistics/server";
+import { getRiderEarnings } from "@/modules/payments/server";
+import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, buttonClasses, Card } from "@/ui";
 import { RiderWork } from "./_components/rider-work";
@@ -16,7 +18,8 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
   const [profile, query] = await Promise.all([getMyRiderProfile(session.userId), searchParams]);
   if (!profile || profile.status === "offboarded") redirect("/rider/apply");
   const actor = profile.status === "active" ? await getActor() : null;
-  const dashboard = actor ? await getRiderDashboard(actor) : null;
+  const [dashboard, earnings] = actor ? await Promise.all([getRiderDashboard(actor), getRiderEarnings(actor)]) : [null, null];
+  const justDelivered = typeof query.delivered === "string" ? earnings?.completed.find((c) => c.reference === query.delivered) : undefined;
   const vehicle = profile.vehicle;
 
   return (
@@ -44,6 +47,26 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
       )}
       {profile.status === "suspended" && <Alert tone="danger" title="Suspended">Your rider account is paused. Call QuickReach.</Alert>}
 
+      {justDelivered && (
+        <Card className="flex flex-col items-center gap-1 border-success/50 bg-success/5 text-center">
+          <p className="text-3xl" aria-hidden>
+            ✓
+          </p>
+          <p className="text-lg font-bold">Delivered. Well done!</p>
+          <p>
+            You earned <strong>{format(fromDto(justDelivered.pay))}</strong> for this job.
+          </p>
+        </Card>
+      )}
+      {earnings && (
+        <Link href="/rider/earnings" className="flex items-center justify-between rounded-[var(--radius-lg)] border border-border bg-bg p-4">
+          <span className="flex flex-col">
+            <span className="text-sm text-fg-muted">Earned today</span>
+            <span className="text-xl font-bold tabular-nums">{format(fromDto(earnings.today))}</span>
+          </span>
+          <span className="text-sm font-semibold text-primary">Earnings →</span>
+        </Link>
+      )}
       {dashboard && <RiderWork dashboard={dashboard} />}
 
       {vehicle && (

@@ -70,6 +70,11 @@ export async function savePricesAction(cityId: string, slug: string, _prev: Form
   if (settings.maximumMinor !== null && settings.minimumMinor !== null && settings.maximumMinor < settings.minimumMinor) {
     fieldErrors.maximum = "The maximum must be at least the minimum.";
   }
+  const shareRaw = formText(form, "riderShare").trim() || "80";
+  const sharePct = Number(shareRaw);
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(shareRaw) || sharePct > 100) fieldErrors.riderShare = "Enter a percentage from 0 to 100, for example 80.";
+  const riderShareBps = Math.round(sharePct * 100);
+  values.riderShare = shareRaw;
   if (Object.keys(fieldErrors).length > 0 || settings.baseFeeMinor === null || settings.perKmMinor === null || settings.minimumMinor === null) {
     return { fieldErrors, values };
   }
@@ -79,6 +84,7 @@ export async function savePricesAction(cityId: string, slug: string, _prev: Form
       cityId,
       { ...settings, baseFeeMinor: settings.baseFeeMinor, perKmMinor: settings.perKmMinor, minimumMinor: settings.minimumMinor },
       await currentRequestId(),
+      riderShareBps,
     );
     revalidatePath(`/ops/cities/${slug}`);
     return { ok: true, message: `Prices saved (version ${version}). New quotes use them from now.`, values };

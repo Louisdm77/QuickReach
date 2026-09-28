@@ -362,4 +362,63 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const blocked: Actor = { ...newOwner, userId: blockedId, memberships: [{ organizationId: borg!.id, role: "owner", branchIds: null }] };
     await expect(logistics.quoteDelivery(blocked, borg!.id, request({ branchId: borg!.branch }), "req")).rejects.toThrow(/can't request deliveries/);
   });
+
+  it("pays riders their share: fixed at booking, added on completion, paid out by an admin", async () => {
+    const payments = await import("@/modules/payments/server");
+    const rider = await makeRider();
+    await logistics.setRiderOnline(rider, true, "req");
+
+    // "Not for me" hides a job from this rider only.
+    const skipped = await newDelivery();
+    await logistics.declineJob(rider, skipped, "req");
+    expect((await logistics.getRiderDashboard(rider)).openJobs.some((j) => j.reference === skipped)).toBe(false);
+    const other = await makeRider();
+    await logistics.setRiderOnline(other, true, "req");
+    expect((await logistics.getRiderDashboard(other)).openJobs.some((j) => j.reference === skipped)).toBe(true);
+    await logistics.opsCancelDelivery(admin, skipped, "test clean-up", "req");
+
+    const reference = await newDelivery();
+    const [row] = await sql<{ fee: bigint; pay: bigint }[]>`select fee_minor as fee, rider_pay_minor as pay from logistics.deliveries where reference = ${reference}`;
+    expect(row!.pay).toBe((row!.fee * 8000n + 5000n) / 10000n); // 80%, rounded to the kobo
+    const job = (await logistics.getRiderDashboard(rider)).openJobs.find((j) => j.reference === reference);
+    expect(job?.pay.amount_minor).toBe(row!.pay.toString());
+
+    await logistics.acceptJob(rider, reference, "req");
+    const codes = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    await logistics.confirmPickup(rider, reference, codes.pickupCode!, "req");
+    const { pay } = await logistics.confirmDropoff(rider, reference, codes.dropoffCode!, "req");
+    expect(pay?.amount_minor).toBe(row!.pay.toString());
+    await logistics.confirmDropoff(rider, reference, codes.dropoffCode!, "req"); // replay: paid once only
+
+    const earnings = await payments.getRiderEarnings(rider);
+    expect(earnings.owed.amount_minor).toBe(row!.pay.toString());
+    expect(earnings.today.amount_minor).toBe(row!.pay.toString());
+    expect(earnings.completed[0]?.reference).toBe(reference);
+
+    const balances = await payments.listRiderBalances(admin);
+    expect(balances.find((b) => b.driverId === rider.driverId)?.owed.amount_minor).toBe(row!.pay.toString());
+    await expect(payments.recordManualRiderPayout(admin, rider.driverId!, row!.pay + 1n, "GTB transfer", "req")).rejects.toThrow(/more than QuickReach owes/);
+    const stale = { ...admin, mfaVerifiedAt: new Date(Date.now() - 60 * 60 * 1000) };
+    await expect(payments.recordManualRiderPayout(stale, rider.driverId!, row!.pay, "GTB transfer", "req")).rejects.toThrow(/authenticator code again/);
+    await payments.recordManualRiderPayout(admin, rider.driverId!, row!.pay, "GTB transfer 28 Sept", "req");
+    const after = await payments.getRiderEarnings(rider);
+    expect(after.owed.amount_minor).toBe("0");
+    expect(after.payouts[0]?.amount.amount_minor).toBe(row!.pay.toString());
+    await expect(payments.getRiderEarnings(owner)).rejects.toThrow();
+
+    // Every journal balances (the database would refuse otherwise), and the rider's account nets to zero.
+    const [ledger] = await sql<{ n: number }[]>`
+      select count(*)::int as n from finance.ledger_journals where reference_id in (
+        select id from logistics.deliveries where reference = ${reference}) and kind = 'rider_earning'`;
+    expect(ledger?.n).toBe(1);
+  });
+
+  it("uses the rider share saved with the prices for new deliveries", async () => {
+    await pricing.savePriceSettings(admin, ibadanId, { baseFeeMinor: 50_000n, perKmMinor: 15_000n, minimumMinor: 100_000n, maximumMinor: 600_000n, expressSurchargeMinor: 70_000n, largeSurchargeMinor: 40_000n, bulkySurchargeMinor: null }, "req", 7500);
+    expect((await pricing.getCityPricing(admin, ibadanId))?.riderShareBps).toBe(7500);
+    const reference = await newDelivery();
+    const [row] = await sql<{ fee: bigint; pay: bigint }[]>`select fee_minor as fee, rider_pay_minor as pay from logistics.deliveries where reference = ${reference}`;
+    expect(row!.pay).toBe((row!.fee * 7500n + 5000n) / 10000n);
+    await pricing.savePriceSettings(admin, ibadanId, { baseFeeMinor: 50_000n, perKmMinor: 15_000n, minimumMinor: 100_000n, maximumMinor: 600_000n, expressSurchargeMinor: 70_000n, largeSurchargeMinor: 40_000n, bulkySurchargeMinor: null }, "req");
+  });
 });

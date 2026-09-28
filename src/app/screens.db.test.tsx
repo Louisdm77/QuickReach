@@ -245,5 +245,22 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const step2 = await renderRider();
     expect(step2).toContain("Step 2 of 2");
     expect(step2).toContain("5 Dugbe Market Road");
+
+    const [{ dropoff_code } = { dropoff_code: "" }] = await sql<{ dropoff_code: string }[]>`
+      select c.dropoff_code from logistics.delivery_codes c join logistics.deliveries d on d.id = c.delivery_id where d.reference = ${reference}`;
+    await logistics.confirmDropoff(who.actor!, reference, dropoff_code, "req_screens");
+    const done = await render(RiderPage({ searchParams: Promise.resolve({ delivered: reference }) } as never));
+    expect(done).toContain("Delivered. Well done!");
+    expect(done).toContain("You earned");
+    const { default: Earnings } = await import("./rider/earnings/page");
+    const earnings = await render(Earnings());
+    expect(earnings).toContain("QuickReach owes you");
+    expect(earnings).toContain("Screen Test Foods");
+
+    await as(adminId);
+    const { default: Payouts } = await import("./ops/payouts/page");
+    const payouts = await render(Payouts());
+    expect(payouts).toContain("Screen Rider");
+    expect(payouts).toContain("Record payment");
   });
 });
