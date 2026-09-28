@@ -1,6 +1,6 @@
 /** Plain-language delivery status for businesses and customers. */
 const LABELS: Record<string, { label: string; tone: string }> = {
-  pending: { label: "Being prepared", tone: "bg-surface text-fg-muted" },
+  pending: { label: "Waiting for payment", tone: "bg-warning/15 text-warning" },
   searching_for_driver: { label: "Finding a rider", tone: "bg-warning/15 text-warning" },
   assigned: { label: "Rider on the way to pickup", tone: "bg-info/15 text-info" },
   at_pickup: { label: "Rider at pickup", tone: "bg-info/15 text-info" },

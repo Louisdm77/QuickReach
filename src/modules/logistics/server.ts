@@ -41,3 +41,10 @@ export {
   reportRiderPosition,
   type TrackingView,
 } from "./tracking";
+export {
+  confirmDeliveryPayment,
+  type DeliveryPaymentInfo,
+  handlePaystackWebhook,
+  paymentsRequired,
+  startDeliveryCheckout,
+} from "./delivery-payment";

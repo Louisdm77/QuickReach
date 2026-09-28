@@ -10,6 +10,7 @@ import { AppError, ConflictError, NotFoundError, ValidationError } from "@/platf
 import { canonicalJson } from "@/platform/idempotency";
 import { referenceCode } from "@/platform/ids";
 import { applyBasisPoints, type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money";
+import { type DeliveryPaymentInfo, deliveryPaymentInfo, paymentsRequired } from "./delivery-payment";
 import { type LivePosition, riderPositionFor } from "./tracking";
 import { type DeliveryRequestInput, UNVERIFIED_DAILY_LIMIT } from "./validation";
 
@@ -227,7 +228,7 @@ export async function createDeliveryRequest(
   quoteId: string,
   input: DeliveryRequestInput,
   requestId: string,
-): Promise<{ reference: string }> {
+): Promise<{ reference: string; needsPayment: boolean }> {
   authorize(actor, "deliveries.create", { organizationId, branchId: input.branchId });
   return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const [quote] = await tx<{ id: string; expired: boolean; consumed_at: Date | null; input_fingerprint: string | null; currency: string; delivery_fee_minor: bigint; service_fee_minor: bigint; total_minor: bigint; rider_share_bps: number }[]>`
@@ -238,8 +239,8 @@ export async function createDeliveryRequest(
       for update of q`;
     if (!quote) throw NotFoundError("quote");
     if (quote.consumed_at) {
-      const [existing] = await tx<{ reference: string }[]>`select reference from logistics.deliveries where price_quote_id = ${quoteId}`;
-      if (existing) return { reference: existing.reference };
+      const [existing] = await tx<{ reference: string; status: string }[]>`select reference, status from logistics.deliveries where price_quote_id = ${quoteId}`;
+      if (existing) return { reference: existing.reference, needsPayment: existing.status === "pending" };
     }
     if (quote.expired) throw ConflictError("delivery.quote_expired", "This price has expired. Get a new price and confirm again.");
     if (quote.input_fingerprint !== fingerprint(organizationId, input)) {
@@ -301,10 +302,14 @@ export async function createDeliveryRequest(
     const codes = twoDifferentCodes();
     await tx`insert into logistics.delivery_codes (delivery_id, pickup_code, dropoff_code) values (${delivery!.id}, ${codes.pickup}, ${codes.dropoff})`;
 
-    // Ready for a rider straight away (pending -> searching_for_driver).
-    await tx`select set_config('app.transition_event', 'request_driver', true)`;
-    await tx`update logistics.deliveries set status = 'searching_for_driver' where id = ${delivery!.id}`;
-    await tx`select set_config('app.transition_event', '', true)`;
+    // With online payment switched on, the delivery waits for payment (it goes
+    // to riders once Paystack confirms). Otherwise it goes to riders straight away.
+    const needsPayment = paymentsRequired();
+    if (!needsPayment) {
+      await tx`select set_config('app.transition_event', 'request_driver', true)`;
+      await tx`update logistics.deliveries set status = 'searching_for_driver' where id = ${delivery!.id}`;
+      await tx`select set_config('app.transition_event', '', true)`;
+    }
 
     await recordAudit(tx, {
       actorId: actor.userId,
@@ -315,7 +320,7 @@ export async function createDeliveryRequest(
       after: { reference, feeMinor: quote.total_minor.toString(), currency: quote.currency },
     });
     await emitEvent(tx, { type: "delivery.requested", aggregateType: "delivery", aggregateId: delivery!.id, organizationId, payload: { reference } });
-    return { reference };
+    return { reference, needsPayment };
   });
 }
 
@@ -364,6 +369,7 @@ export type DeliveryDetail = DeliverySummary & {
   /** Secret key of the customer's tracking link (/t/<token>). */
   trackingToken: string;
   riderPosition: LivePosition | null;
+  payment: DeliveryPaymentInfo;
   pickupCode: string | null;
   dropoffCode: string | null;
   stops: { kind: string; line1: string; area: string | null; landmark: string | null; instructions: string | null; contactName: string; contactPhone: string; latitude: number; longitude: number }[];
@@ -414,6 +420,7 @@ export async function getOrganizationDelivery(actor: Actor, organizationId: stri
     canCancel: ["pending", "searching_for_driver", "assigned", "at_pickup"].includes(d.status),
     trackingToken: d.tracking_token,
     riderPosition: await riderPositionFor(d.id),
+    payment: await deliveryPaymentInfo(d.id),
     recipientName: dropoff?.contactName ?? "",
     dropoff: dropoff ? [dropoff.line1, dropoff.area].filter(Boolean).join(", ") : "",
     fee: { amount_minor: d.fee.toString(), currency },

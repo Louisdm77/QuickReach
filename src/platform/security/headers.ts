@@ -25,7 +25,8 @@ export function buildContentSecurityPolicy(options: { nonce: string; isDev: bool
     "manifest-src": ["'self'"],
     "object-src": ["'none'"],
     "base-uri": ["'self'"],
-    "form-action": ["'self'"],
+    // Paystack's payment page, reached by redirect after confirming a delivery.
+    "form-action": ["'self'", "https://checkout.paystack.com"],
     "frame-ancestors": ["'none'"],
   };
 

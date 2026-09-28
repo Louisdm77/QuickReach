@@ -5,7 +5,9 @@ import { emitEvent, recordAudit } from "@/platform/events";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 import type { CurrencyCode, MoneyDto } from "@/platform/money";
 import type { DeliveryStatus } from "./delivery-machine";
-import { lockDelivery, MAX_CODE_ATTEMPTS, transition } from "./rider-jobs";
+import { MAX_CODE_ATTEMPTS } from "./rider-jobs";
+import { sendRefundAfterCancel, settleOnCancel } from "./delivery-payment";
+import { lockDelivery, transition } from "./transitions";
 
 /**
  * The admin's live view of deliveries, and the few things an admin can do to
@@ -124,9 +126,9 @@ const reasonText = (reason: string) => {
 export async function opsCancelDelivery(actor: Actor, reference: string, reason: string, requestId: string): Promise<void> {
   const why = reasonText(reason);
   authorize(actor, "deliveries.cancel", { cityId: await cityOf(reference) });
-  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+  const refund = await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const d = await lockDelivery(tx, reference);
-    if (d.status === "cancelled") return;
+    if (d.status === "cancelled") return null;
     if (!["pending", "searching_for_driver", "assigned", "at_pickup"].includes(d.status)) {
       throw ConflictError("delivery.cannot_cancel", "The rider already has the package. Call the rider and the business to arrange a return.");
     }
@@ -136,7 +138,9 @@ export async function opsCancelDelivery(actor: Actor, reference: string, reason:
     await transition(tx, d.id, "cancel", { status: "cancelled" }, `admin: ${why}`);
     await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.cancelled_by_admin", resourceType: "delivery", resourceId: d.id, reason: why, before: { status: d.status } });
     await emitEvent(tx, { type: "delivery.cancelled", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, by: "admin" } });
+    return settleOnCancel(tx, d.id, actor.userId, `Cancelled by QuickReach: ${why}`);
   });
+  await sendRefundAfterCancel(refund, requestId);
 }
 
 /** Take a job off a rider who can't be reached, before pickup, so another rider can take it. */

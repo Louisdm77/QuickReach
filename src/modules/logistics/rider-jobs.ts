@@ -5,7 +5,9 @@ import { emitEvent, recordAudit } from "@/platform/events";
 import { AppError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 import { recordRiderEarning } from "@/modules/payments/server";
 import { type CurrencyCode, money, type MoneyDto } from "@/platform/money";
-import type { DeliveryEvent, DeliveryStatus } from "./delivery-machine";
+import type { DeliveryStatus } from "./delivery-machine";
+import { sendRefundAfterCancel, settleOnCancel } from "./delivery-payment";
+import { type Locked, lockDelivery, transition } from "./transitions";
 
 /**
  * The rider side of a delivery, for the pilot: approved riders go online, see
@@ -61,20 +63,6 @@ function assertApproved(rider: RiderRow): void {
   if (rider.status !== "active") {
     throw new AppError("forbidden", "rider.not_approved", "Your rider account must be approved by QuickReach before you can take jobs.");
   }
-}
-
-/** Move a delivery along one named edge of the state machine (the database re-checks it). */
-export async function transition(tx: Tx, deliveryId: string, event: DeliveryEvent, set: { assignedDriverId?: string | null; assignedVehicleId?: string | null; status: DeliveryStatus }, reason?: string) {
-  await tx`select set_config('app.transition_event', ${event}, true), set_config('app.transition_reason', ${reason ?? ""}, true)`;
-  if (set.assignedDriverId !== undefined) {
-    await tx`
-      update logistics.deliveries
-      set status = ${set.status}, assigned_driver_id = ${set.assignedDriverId}, assigned_vehicle_id = ${set.assignedVehicleId ?? null}, version = version + 1
-      where id = ${deliveryId}`;
-  } else {
-    await tx`update logistics.deliveries set status = ${set.status}, version = version + 1 where id = ${deliveryId}`;
-  }
-  await tx`select set_config('app.transition_event', '', true), set_config('app.transition_reason', '', true)`;
 }
 
 // ----------------------------------------------------------- availability
@@ -236,16 +224,6 @@ async function findActiveJob(driverId: string): Promise<RiderJob | null> {
 }
 
 // ----------------------------------------------------------------- actions
-
-export type Locked = { id: string; organization_id: string; status: DeliveryStatus; assigned_driver_id: string | null; reference: string };
-
-export async function lockDelivery(tx: Tx, reference: string): Promise<Locked> {
-  const [d] = await tx<Locked[]>`
-    select id, organization_id, status, assigned_driver_id, reference from logistics.deliveries
-    where reference = ${reference} for update`;
-  if (!d) throw NotFoundError("delivery");
-  return d;
-}
 
 /** Take an open job. The first rider to accept gets it; everyone else is told it has gone. */
 export async function acceptJob(actor: Actor, reference: string, requestId: string): Promise<void> {
@@ -423,10 +401,10 @@ export async function releaseJob(actor: Actor, reference: string, reason: Releas
 /** A business cancels a delivery that has not been collected yet. */
 export async function cancelDelivery(actor: Actor, organizationId: string, reference: string, requestId: string): Promise<void> {
   authorize(actor, "deliveries.cancel", { organizationId });
-  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+  const refund = await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const d = await lockDelivery(tx, reference);
     if (d.organization_id !== organizationId) throw NotFoundError("delivery");
-    if (d.status === "cancelled") return;
+    if (d.status === "cancelled") return null;
     if (!["pending", "searching_for_driver", "assigned", "at_pickup"].includes(d.status)) {
       throw ConflictError("delivery.cannot_cancel", "The rider has already collected this package, so it can't be cancelled. Call QuickReach.");
     }
@@ -436,5 +414,8 @@ export async function cancelDelivery(actor: Actor, organizationId: string, refer
     await transition(tx, d.id, "cancel", { status: "cancelled" }, "cancelled_by_business");
     await recordAudit(tx, { actorId: actor.userId, organizationId, action: "delivery.cancelled", resourceType: "delivery", resourceId: d.id, before: { status: d.status } });
     await emitEvent(tx, { type: "delivery.cancelled", aggregateType: "delivery", aggregateId: d.id, organizationId, payload: { reference } });
+    // A paid delivery is refunded in full.
+    return settleOnCancel(tx, d.id, actor.userId, "Cancelled by the business before pickup");
   });
+  await sendRefundAfterCancel(refund, requestId);
 }

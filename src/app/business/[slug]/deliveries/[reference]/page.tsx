@@ -3,15 +3,16 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getActor } from "@/modules/identity/server";
 import { coreEnv } from "@/platform/config/env";
+import { currentRequestId } from "@/platform/request";
 import { SIZE_OPTIONS } from "@/modules/logistics";
-import { getOrganizationDelivery } from "@/modules/logistics/server";
+import { confirmDeliveryPayment, getOrganizationDelivery } from "@/modules/logistics/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, Card, DeliveryProgress, DeliveryStatusBadge, deliveryStatusLabel, MapView } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../../../_components/action-button";
-import { cancelDeliveryAction } from "../../../delivery-actions";
+import { cancelDeliveryAction, payForDeliveryAction } from "../../../delivery-actions";
 
 export const metadata: Metadata = { title: "Delivery" };
 
@@ -26,7 +27,13 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
     throw error;
   };
   const business = await getBusinessOverview(actor, slug).catch(orNotFound);
-  const [d, query] = await Promise.all([getOrganizationDelivery(actor, business.id, reference).catch(orNotFound), searchParams]);
+  const query = await searchParams;
+  // Back from Paystack: ask Paystack directly whether it's paid (never trust the browser).
+  let paymentCheck: Awaited<ReturnType<typeof confirmDeliveryPayment>> | "error" | null = null;
+  if (query.payment === "return") {
+    paymentCheck = await confirmDeliveryPayment(actor, business.id, reference, await currentRequestId()).catch(() => "error" as const);
+  }
+  const d = await getOrganizationDelivery(actor, business.id, reference).catch(orNotFound);
   const dropoff = d.stops.find((s) => s.kind === "dropoff");
   const trackingUrl = `${coreEnv().APP_URL}/t/${d.trackingToken}`;
 
@@ -49,6 +56,26 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
       </div>
 
       {!["delivered", "cancelled", "returned", "dispute_resolved"].includes(d.status) && <AutoRefresh seconds={20} />}
+
+      {paymentCheck === "paid" && d.status !== "pending" && (
+        <Alert tone="success" title="Payment received">
+          We&apos;re finding a rider now. Share the delivery code with your customer.
+        </Alert>
+      )}
+      {d.status === "pending" && d.payment.status === "unpaid" && (
+        <Card className="flex flex-col gap-3 border-primary/50">
+          <p className="text-lg font-bold">Pay {format(fromDto(d.fee))} to send a rider</p>
+          <p className="text-sm text-fg-muted">Pay by card, bank transfer or USSD on Paystack&apos;s secure page. A rider is sent as soon as the payment is confirmed.</p>
+          {query.payment === "retry" && <Alert tone="warning">We couldn&apos;t open the payment page. Please try again.</Alert>}
+          {query.payment === "return" && paymentCheck !== "paid" && (
+            <Alert tone="info">{paymentCheck === "failed" ? "The payment didn't go through. You can try again." : "We haven't received the payment yet. If you've paid, this page updates in a minute."}</Alert>
+          )}
+          <ActionButton action={payForDeliveryAction.bind(null, business.id)} hidden={{ reference: d.reference }} label="Pay now" pendingLabel="Opening payment page..." />
+        </Card>
+      )}
+      {d.payment.status === "paid" && <p className="text-sm font-medium text-success">✓ Paid {d.payment.amountMinor ? format(fromDto({ amount_minor: d.payment.amountMinor, currency: d.fee.currency })) : ""}</p>}
+      {d.payment.status === "refund_pending" && <Alert tone="info">Your refund is on its way. It can take a few days to reach your account.</Alert>}
+      {d.payment.status === "refunded" && <Alert tone="success">Refunded in full.</Alert>}
 
       {query.created && (
         <Alert tone="success" title="Delivery booked">
@@ -158,7 +185,9 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
           <span>Total</span>
           <span className="tabular-nums">{format(fromDto(d.fee))}</span>
         </p>
-        <p className="text-xs text-fg-muted">During the pilot no payment is taken in the app; QuickReach will settle delivery fees with you separately.</p>
+        {d.payment.status === "not_required" && (
+          <p className="text-xs text-fg-muted">During the pilot no payment is taken in the app; QuickReach will settle delivery fees with you separately.</p>
+        )}
         </div>
       </details>
 
@@ -176,7 +205,9 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
 
       {d.canCancel && (
         <Card className="flex flex-col gap-2 text-sm">
-          <p className="text-fg-muted">Changed your mind? You can cancel until the rider collects the package.</p>
+          <p className="text-fg-muted">
+            Changed your mind? You can cancel until the rider collects the package.{d.payment.status === "paid" ? " You'll get a full refund." : ""}
+          </p>
           <ActionButton
             action={cancelDeliveryAction.bind(null, business.id, slug)}
             hidden={{ reference: d.reference }}

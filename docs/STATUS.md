@@ -40,6 +40,7 @@ Last updated: 28 September 2026, Google and Apple sign-in, new brand mark.
 | Address search | "Search an address or landmark" above every map pin: pick a result and the pin jumps there, then fine-tune by tapping. Uses free OpenStreetMap search (Photon) near the delivery area, or Google Places automatically once GOOGLE_MAPS_SERVER_KEY is set. Signed-in people only | unit tests; checked in a browser with sample results |
 | Live tracking | Riders' phones share their location while online (about every 15 seconds, only with the rider page open). Each delivery has a secret tracking link (/t/...) that the business sends with the WhatsApp message; the customer sees progress, the rider's first name and vehicle, and the rider on a map, only while the job is active. No phone numbers, codes, prices or street address on that page. Businesses see the rider on their delivery map too | integration + screen render tests; screenshot reviewed |
 | Rider documents | Riders upload a face photo, ID/NIN slip, rider's permit, motorcycle papers (and optionally a guarantor form) from their phone; photos are shrunk on the phone, then go straight to a private Supabase Storage bucket through a one-time link. The server records a document only after checking the file arrived in the rider's own folder. Admins open documents with 5-minute private links (each view audited) and approve or reject with a reason the rider sees | integration tests (storage stand-in) + screen render tests; storage rules apply on Supabase only |
+| Online payment (Paystack) | When Paystack keys are set, a confirmed delivery waits ("Waiting for payment") while the business pays on Paystack's page (card, bank transfer, USSD). It goes to riders only after Paystack confirms: by signed webhook (/api/webhooks/paystack, signature checked, each event stored once, amount and currency must match exactly) or by our server asking Paystack when the business returns. Payments and refunds are posted to the ledger (Paystack fees recorded). Cancelling a paid delivery before pickup refunds it in full; cancelling an unpaid one closes the payment page. Without keys, deliveries go to riders at once as before | integration tests with a stand-in Paystack and real signatures |
 | Design system (start) | Colour tokens with dark mode, buttons, form fields with accessible errors, alerts, cards | used by all screens |
 
 ## Not built yet
@@ -53,7 +54,7 @@ Nothing below exists in working form. It is planned in the later phases.
 - Tracking while the rider's phone screen is off (needs the mobile app); failed-delivery and return flow (riders call QuickReach for now); photo proof; 
 - Notifying riders of new jobs by SMS or push (riders keep the page open for now).
 - Products and the marketplace, customer ordering.
-- Payment for deliveries (during the pilot, fees are settled outside the app).
+- Unpaid deliveries are not yet cancelled automatically after the payment page expires (they wait until the business pays or cancels).
 - Operations center live deliveries list, live map, orders and exceptions.
 - Domain services for placing orders, dispatch, payments and settlements.
 - Paystack, SMS, maps and notification provider integrations.

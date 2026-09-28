@@ -1,0 +1,182 @@
+import "server-only";
+import type { JSONValue } from "postgres";
+import type { Tx } from "@/platform/db";
+import { ConflictError, NotFoundError } from "@/platform/errors";
+import { type CurrencyCode, money } from "@/platform/money";
+import { type AccountKey, postJournal } from "./ledger";
+
+/**
+ * Payment intents: one attempt to collect money for a delivery. Status only
+ * moves after the provider has confirmed it (signed webhook or the provider's
+ * verify API), never because a browser said so.
+ */
+const CLEARING: AccountKey = { ownerType: "platform", ownerId: null, purpose: "paystack_clearing", kind: "asset" };
+const DELIVERY_REVENUE: AccountKey = { ownerType: "platform", ownerId: null, purpose: "delivery_revenue", kind: "revenue" };
+const PAYMENT_FEES: AccountKey = { ownerType: "platform", ownerId: null, purpose: "payment_fees", kind: "expense" };
+
+export type IntentRow = {
+  id: string;
+  organization_id: string;
+  delivery_id: string | null;
+  status: string;
+  provider_reference: string;
+  currency: string;
+  amount_minor: bigint;
+  amount_refunded_minor: bigint;
+  checkout_url: string | null;
+  expires_at: Date;
+};
+
+export async function createDeliveryIntent(
+  tx: Tx,
+  input: { organizationId: string; deliveryId: string; payerUserId: string; reference: string; currency: string; amountMinor: bigint; expiresAt: Date },
+): Promise<IntentRow> {
+  const [row] = await tx<IntentRow[]>`
+    insert into finance.payment_intents
+      (organization_id, delivery_id, payer_user_id, provider, provider_reference, currency, amount_minor, idempotency_key, expires_at)
+    values (${input.organizationId}, ${input.deliveryId}, ${input.payerUserId}, 'paystack', ${input.reference}, ${input.currency},
+            ${input.amountMinor}, ${`delivery:${input.reference}`}, ${input.expiresAt})
+    returning id, organization_id, delivery_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at`;
+  return row!;
+}
+
+export async function setCheckoutUrl(tx: Tx, intentId: string, url: string): Promise<void> {
+  await tx`update finance.payment_intents set checkout_url = ${url} where id = ${intentId}`;
+}
+
+/** The newest intent for a delivery (any status). */
+export async function latestDeliveryIntent(tx: Tx, deliveryId: string): Promise<IntentRow | null> {
+  const [row] = await tx<IntentRow[]>`
+    select id, organization_id, delivery_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at
+    from finance.payment_intents where delivery_id = ${deliveryId} order by created_at desc limit 1`;
+  return row ?? null;
+}
+
+export type ChargeResult = { intent: IntentRow; newlySucceeded: boolean };
+
+/**
+ * Records a successful charge reported by the provider. Checks the amount and
+ * currency against what we asked for; posts the money to the ledger once.
+ * Safe to call again for the same charge.
+ */
+export async function recordSuccessfulCharge(
+  tx: Tx,
+  input: { reference: string; providerTransactionId: string; amountMinor: bigint; currency: string; feeMinor: bigint; paidAt: Date; raw: JSONValue; webhookEventId: string | null },
+): Promise<ChargeResult> {
+  const [intent] = await tx<IntentRow[]>`
+    select id, organization_id, delivery_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at
+    from finance.payment_intents where provider = 'paystack' and provider_reference = ${input.reference} for update`;
+  if (!intent) throw NotFoundError("payment");
+  if (intent.status === "successful" || intent.status === "partially_refunded" || intent.status === "refunded") return { intent, newlySucceeded: false };
+  if (input.currency !== intent.currency || input.amountMinor !== intent.amount_minor) {
+    // Never accept a payment for a different amount than we asked for.
+    throw ConflictError("payment.amount_mismatch", "The amount paid does not match the amount due.", { reference: input.reference });
+  }
+  await tx`select set_config('app.transition_event', 'succeed', true)`;
+  await tx`update finance.payment_intents set status = 'successful', succeeded_at = ${input.paidAt}, version = version + 1 where id = ${intent.id}`;
+  await tx`select set_config('app.transition_event', '', true)`;
+  await tx`
+    insert into finance.payment_transactions
+      (payment_intent_id, provider, provider_transaction_id, kind, status, currency, amount_minor, provider_fee_minor, webhook_event_id, raw_payload, occurred_at)
+    values (${intent.id}, 'paystack', ${input.providerTransactionId}, 'charge', 'succeeded', ${input.currency}, ${input.amountMinor},
+            ${input.feeMinor}, ${input.webhookEventId}, ${tx.json(input.raw)}, ${input.paidAt})
+    on conflict (provider, provider_transaction_id, kind) do nothing`;
+  const c = input.currency as CurrencyCode;
+  await postJournal(tx, {
+    kind: "delivery_payment",
+    referenceType: "payment_intent",
+    referenceId: intent.id,
+    idempotencyKey: `delivery_payment:${intent.id}`,
+    entries: [
+      { account: CLEARING, amount: money(input.amountMinor - input.feeMinor, c) },
+      { account: PAYMENT_FEES, amount: money(input.feeMinor, c) },
+      { account: DELIVERY_REVENUE, amount: money(-input.amountMinor, c) },
+    ],
+  });
+  return { intent: { ...intent, status: "successful" }, newlySucceeded: true };
+}
+
+/** A payment that failed or was abandoned at the provider. */
+export async function recordFailedCharge(tx: Tx, reference: string): Promise<void> {
+  const [intent] = await tx<{ id: string; status: string }[]>`
+    select id, status from finance.payment_intents where provider = 'paystack' and provider_reference = ${reference} for update`;
+  if (!intent || (intent.status !== "initiated" && intent.status !== "pending")) return;
+  await tx`select set_config('app.transition_event', 'fail', true)`;
+  await tx`update finance.payment_intents set status = 'failed', version = version + 1 where id = ${intent.id}`;
+  await tx`select set_config('app.transition_event', '', true)`;
+}
+
+/** Stops an unpaid intent being used (the delivery was cancelled before paying). */
+export async function cancelOpenIntents(tx: Tx, deliveryId: string): Promise<void> {
+  await tx`select set_config('app.transition_event', 'cancel', true)`;
+  await tx`update finance.payment_intents set status = 'cancelled', version = version + 1 where delivery_id = ${deliveryId} and status in ('initiated', 'pending')`;
+  await tx`select set_config('app.transition_event', '', true)`;
+}
+
+/** Records that we asked the provider to refund a paid delivery in full. */
+export async function requestFullRefund(tx: Tx, input: { deliveryId: string; requestedBy: string; reason: string }): Promise<{ refundId: string; reference: string; amountMinor: bigint } | null> {
+  const [intent] = await tx<IntentRow[]>`
+    select id, organization_id, delivery_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at
+    from finance.payment_intents where delivery_id = ${input.deliveryId} and status = 'successful' for update`;
+  if (!intent) return null;
+  const [refund] = await tx<{ id: string }[]>`
+    insert into finance.refunds (payment_intent_id, organization_id, currency, amount_minor, reason, status, idempotency_key, requested_by)
+    values (${intent.id}, ${intent.organization_id}, ${intent.currency}, ${intent.amount_minor}, ${input.reason}, 'requested',
+            ${`refund:${intent.id}:full`}, ${input.requestedBy})
+    on conflict (idempotency_key) do update set reason = finance.refunds.reason
+    returning id`;
+  return { refundId: refund!.id, reference: intent.provider_reference, amountMinor: intent.amount_minor };
+}
+
+export async function markRefundSent(tx: Tx, refundId: string, providerRefundId: string): Promise<void> {
+  await tx`update finance.refunds set status = 'processing', provider_refund_id = ${providerRefundId} where id = ${refundId} and status = 'requested'`;
+}
+
+export async function markRefundFailed(tx: Tx, refundId: string): Promise<void> {
+  await tx`update finance.refunds set status = 'failed', completed_at = now() where id = ${refundId} and status in ('requested', 'processing')`;
+}
+
+/** The provider finished a refund: update the payment and the ledger once. */
+export async function recordRefundProcessed(tx: Tx, input: { reference: string; amountMinor: bigint; providerRefundId: string }): Promise<void> {
+  const [intent] = await tx<IntentRow[]>`
+    select id, organization_id, delivery_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at
+    from finance.payment_intents where provider = 'paystack' and provider_reference = ${input.reference} for update`;
+  if (!intent) throw NotFoundError("payment");
+  const [refund] = await tx<{ id: string; status: string; amount_minor: bigint }[]>`
+    select id, status, amount_minor from finance.refunds
+    where payment_intent_id = ${intent.id} and status in ('requested', 'processing') order by created_at limit 1 for update`;
+  if (!refund) return; // already recorded
+  await tx`update finance.refunds set status = 'succeeded', completed_at = now(), provider_refund_id = coalesce(provider_refund_id, ${input.providerRefundId}) where id = ${refund.id}`;
+  const refunded = intent.amount_refunded_minor + refund.amount_minor;
+  await tx`select set_config('app.transition_event', ${refunded >= intent.amount_minor ? "refund_full" : "refund_partial"}, true)`;
+  await tx`
+    update finance.payment_intents
+    set amount_refunded_minor = ${refunded}, status = ${refunded >= intent.amount_minor ? "refunded" : "partially_refunded"}, version = version + 1
+    where id = ${intent.id}`;
+  await tx`select set_config('app.transition_event', '', true)`;
+  const c = intent.currency as CurrencyCode;
+  await postJournal(tx, {
+    kind: "delivery_refund",
+    referenceType: "refund",
+    referenceId: refund.id,
+    idempotencyKey: `delivery_refund:${refund.id}`,
+    entries: [
+      { account: DELIVERY_REVENUE, amount: money(refund.amount_minor, c) },
+      { account: CLEARING, amount: money(-refund.amount_minor, c) },
+    ],
+  });
+}
+
+/** Stores a verified webhook once. Returns null if this exact event was already received. */
+export async function storeWebhookEvent(tx: Tx, input: { provider: string; eventId: string; eventType: string; payload: JSONValue }): Promise<string | null> {
+  const [row] = await tx<{ id: string }[]>`
+    insert into platform.webhook_events (provider, provider_event_id, event_type, signature_verified, payload, status)
+    values (${input.provider}, ${input.eventId}, ${input.eventType}, true, ${tx.json(input.payload)}, 'processing')
+    on conflict on constraint webhook_events_provider_event_unique do nothing
+    returning id`;
+  return row?.id ?? null;
+}
+
+export async function finishWebhookEvent(tx: Tx, id: string, status: "processed" | "ignored"): Promise<void> {
+  await tx`update platform.webhook_events set status = ${status}, processed_at = now(), attempts = attempts + 1 where id = ${id}`;
+}

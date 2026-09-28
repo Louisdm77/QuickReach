@@ -5,7 +5,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getActor } from "@/modules/identity/server";
 import { deliveryRequestSchema, type QuoteView } from "@/modules/logistics";
-import { cancelDelivery, createDeliveryRequest, quoteDelivery } from "@/modules/logistics/server";
+import { cancelDelivery, createDeliveryRequest, quoteDelivery, startDeliveryCheckout } from "@/modules/logistics/server";
+import { logger } from "@/platform/logging";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText, formValues, zodFieldErrors } from "../_lib/form-state";
 
@@ -64,11 +65,27 @@ export async function confirmDeliveryAction(organizationId: string, slug: string
   const { values, parsed } = parse(form);
   if (!parsed.success) return { fieldErrors: zodFieldErrors(parsed.error), values, at: Date.now() };
   let reference: string;
+  let checkoutUrl: string | null = null;
+  let needsPayment = false;
+  const rid = await currentRequestId();
   try {
-    ({ reference } = await createDeliveryRequest(actor, organizationId, formText(form, "quoteId"), parsed.data, await currentRequestId()));
+    const created = await createDeliveryRequest(actor, organizationId, formText(form, "quoteId"), parsed.data, rid);
+    reference = created.reference;
+    needsPayment = created.needsPayment;
   } catch (error) {
     return { ...errorToFormState(error, { operation: "create_delivery", values }), at: Date.now() };
   }
+  if (needsPayment) {
+    try {
+      checkoutUrl = (await startDeliveryCheckout(actor, organizationId, reference, rid)).checkoutUrl;
+    } catch (error) {
+      // The delivery is saved; the business can press "Pay now" on its page.
+      logger.warn({ err: error, operation: "start_checkout" }, "could not open payment page");
+      redirect(`/business/${slug}/deliveries/${reference}?payment=retry` as Route);
+    }
+  }
+  // Paying online: off to Paystack's secure page, which brings them back to the delivery.
+  if (checkoutUrl) redirect(checkoutUrl as Route);
   redirect(`/business/${slug}/deliveries/${reference}?created=1` as Route);
 }
 
@@ -84,4 +101,17 @@ export async function cancelDeliveryAction(organizationId: string, slug: string,
   }
   revalidatePath(`/business/${slug}/deliveries/${reference}`);
   return { ok: true };
+}
+
+/** "Pay now" on a delivery waiting for payment (for example after closing the payment page). */
+export async function payForDeliveryAction(organizationId: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await getActor();
+  if (!actor) return { error: "Please sign in again." };
+  let url: string;
+  try {
+    url = (await startDeliveryCheckout(actor, organizationId, formText(form, "reference"), await currentRequestId())).checkoutUrl;
+  } catch (error) {
+    return errorToFormState(error, { operation: "start_checkout" });
+  }
+  redirect(url as Route);
 }

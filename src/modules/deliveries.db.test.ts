@@ -47,6 +47,8 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     if (seeded.length === 0) await sql`select tests.seed()`;
     const [city] = await sql<{ id: string }[]>`select id from geo.cities where slug = 'ibadan'`;
     ibadanId = city!.id;
+    // Jobs left waiting by earlier runs would crowd the riders' job list.
+    await sql`update logistics.deliveries set status = 'cancelled' where status = 'searching_for_driver'`;
 
     const ownerId = crypto.randomUUID();
     await sql`insert into auth.users (id, email, email_confirmed_at) values (${ownerId}, ${`dr-${ownerId.slice(0, 8)}@example.com`}, now())`;
