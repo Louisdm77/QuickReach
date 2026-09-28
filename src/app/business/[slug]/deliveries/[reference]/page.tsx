@@ -9,6 +9,8 @@ import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, Card, DeliveryStatusBadge, deliveryStatusLabel } from "@/ui";
+import { ActionButton, AutoRefresh } from "../../../../_components/action-button";
+import { cancelDeliveryAction } from "../../../delivery-actions";
 
 export const metadata: Metadata = { title: "Delivery" };
 
@@ -47,6 +49,8 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
         </p>
       </header>
 
+      {!["delivered", "cancelled", "returned", "dispute_resolved"].includes(d.status) && <AutoRefresh seconds={20} />}
+
       {query.created && (
         <Alert tone="success" title="Delivery booked">
           We&apos;re finding a rider. Share the delivery code with your customer now.
@@ -82,6 +86,23 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
             </Card>
           )}
         </div>
+      )}
+
+      {d.rider ? (
+        <Card className="flex flex-col gap-1 text-sm">
+          <p className="text-fg-muted">Your rider</p>
+          <p className="text-base font-semibold">{d.rider.name}</p>
+          {d.rider.vehicle && <p>{d.rider.vehicle}</p>}
+          {d.rider.phone && (
+            <a className="font-medium text-primary underline" href={`tel:${d.rider.phone}`}>
+              Call {formatPhoneNational(d.rider.phone)}
+            </a>
+          )}
+        </Card>
+      ) : (
+        d.status === "searching_for_driver" && (
+          <p className="text-sm text-fg-muted">Looking for a rider near you. This page updates by itself.</p>
+        )
       )}
 
       <Card className="flex flex-col gap-3 text-sm">
@@ -130,6 +151,20 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
           ))}
         </ol>
       </Card>
+
+      {d.canCancel && (
+        <Card className="flex flex-col gap-2 text-sm">
+          <p className="text-fg-muted">Changed your mind? You can cancel until the rider collects the package.</p>
+          <ActionButton
+            action={cancelDeliveryAction.bind(null, business.id, slug)}
+            hidden={{ reference: d.reference }}
+            label="Cancel this delivery"
+            pendingLabel="Cancelling..."
+            variant="secondary"
+            fullWidth={false}
+          />
+        </Card>
+      )}
     </main>
   );
 }

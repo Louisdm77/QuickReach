@@ -160,4 +160,119 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await expect(logistics.quoteDelivery(stranger, orgId, request(), "req")).rejects.toThrow();
     await expect(logistics.listOrganizationDeliveries(stranger, orgId)).rejects.toThrow();
   });
+
+  // ------------------------------------------------------------ rider jobs
+  const makeRider = async (approve = true): Promise<Actor> => {
+    const userId = crypto.randomUUID();
+    await sql`insert into auth.users (id, email, email_confirmed_at) values (${userId}, ${`rider-${userId.slice(0, 8)}@example.com`}, now())`;
+    const fleet = await import("@/modules/fleet/server");
+    const phone = `+23480${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
+    await fleet.applyAsRider(userId, { phone, cityId: ibadanId, vehicleType: "motorcycle", plateNumber: `RJ${userId.slice(0, 6).toUpperCase()}`, make: null, model: null, color: "Red" }, "req");
+    const [driver] = await sql<{ id: string }[]>`select id from fleet.drivers where user_id = ${userId}`;
+    if (approve) await fleet.reviewRider(admin, driver!.id, { decision: "approve", note: null, checkedInPerson: true }, "req");
+    return { userId, platformRoles: [], memberships: [], driverId: driver!.id, customerId: null, mfaVerifiedAt: null };
+  };
+  const newDelivery = async () => {
+    const q = await logistics.quoteDelivery(owner, orgId, request(), "req");
+    return (await logistics.createDeliveryRequest(owner, orgId, q.quoteId, request(), "req")).reference;
+  };
+
+  it("only approved, online riders see and take jobs", async () => {
+    const pending = await makeRider(false);
+    await expect(logistics.setRiderOnline(pending, true, "req")).rejects.toThrow(/approved/);
+    const rider = await makeRider();
+    const reference = await newDelivery();
+    expect((await logistics.getRiderDashboard(rider)).openJobs).toHaveLength(0);
+    await expect(logistics.acceptJob(rider, reference, "req")).rejects.toThrow(/Go online/);
+    await logistics.setRiderOnline(rider, true, "req");
+    const board = await logistics.getRiderDashboard(rider);
+    const job = board.openJobs.find((j) => j.reference === reference);
+    expect(job?.dropoffArea).toBe("Dugbe");
+    // Before accepting, the recipient's street and phone are not shown.
+    expect(JSON.stringify(board.openJobs)).not.toContain("5 Dugbe Market Road");
+    expect(JSON.stringify(board.openJobs)).not.toContain("8059998888");
+  });
+
+  it("gives a job to exactly one rider, runs it with codes, and records proof", async () => {
+    const a = await makeRider();
+    const b = await makeRider();
+    await logistics.setRiderOnline(a, true, "req");
+    await logistics.setRiderOnline(b, true, "req");
+    const reference = await newDelivery();
+
+    const results = await Promise.allSettled([logistics.acceptJob(a, reference, "req"), logistics.acceptJob(b, reference, "req")]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const winner = results[0]!.status === "fulfilled" ? a : b;
+    const loser = winner === a ? b : a;
+    await expect(logistics.acceptJob(loser, reference, "req")).rejects.toThrow(/already taken/);
+    await logistics.acceptJob(winner, reference, "req"); // pressing again is harmless
+
+    const other = await newDelivery();
+    await expect(logistics.acceptJob(winner, other, "req")).rejects.toThrow(/current job/);
+    await expect(logistics.setRiderOnline(winner, false, "req")).rejects.toThrow(/before going offline/);
+
+    const detail = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    expect(detail.status).toBe("assigned");
+    expect(detail.rider?.vehicle).toContain("Red");
+    const active = (await logistics.getRiderDashboard(winner)).activeJob!;
+    expect(active.dropoff.line1).toBe("5 Dugbe Market Road");
+
+    await expect(logistics.confirmDropoff(winner, reference, detail.dropoffCode!, "req")).rejects.toThrow(/pickup code first/);
+    await expect(logistics.confirmPickup(loser, reference, detail.pickupCode!, "req")).rejects.toThrow();
+    const wrong = detail.pickupCode === "0000" ? "1111" : "0000";
+    await expect(logistics.confirmPickup(winner, reference, wrong, "req")).rejects.toThrow(/4 tries left/);
+    await logistics.arriveAtPickup(winner, reference, "req");
+    await logistics.confirmPickup(winner, reference, detail.pickupCode!, "req");
+    await expect(logistics.cancelDelivery(owner, orgId, reference, "req")).rejects.toThrow(/already collected/);
+    await logistics.confirmDropoff(winner, reference, detail.dropoffCode!, "req");
+    await logistics.confirmDropoff(winner, reference, detail.dropoffCode!, "req"); // replay is harmless
+
+    const done = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    expect(done.status).toBe("delivered");
+    expect(done.history.map((h) => h.status)).toEqual(["pending", "searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit", "delivered"]);
+    expect(done.pickupCode).toBeNull();
+    expect(done.dropoffCode).toBeNull();
+    const [proof] = await sql`select method, otp_verified from logistics.proof_of_delivery p join logistics.deliveries d on d.id = p.delivery_id where d.reference = ${reference}`;
+    expect(proof).toMatchObject({ method: "otp", otp_verified: true });
+    expect((await logistics.getRiderDashboard(winner)).completedToday).toBeGreaterThanOrEqual(1);
+    await logistics.setRiderOnline(winner, false, "req");
+  });
+
+  it("locks a job after too many wrong codes", async () => {
+    const rider = await makeRider();
+    await logistics.setRiderOnline(rider, true, "req");
+    const reference = await newDelivery();
+    await logistics.acceptJob(rider, reference, "req");
+    const { pickupCode } = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    const wrong = pickupCode === "0000" ? "1111" : "0000";
+    for (let i = 0; i < 4; i++) await expect(logistics.confirmPickup(rider, reference, wrong, "req")).rejects.toThrow(/(try|tries) left/);
+    await expect(logistics.confirmPickup(rider, reference, wrong, "req")).rejects.toThrow(/locked/);
+    await expect(logistics.confirmPickup(rider, reference, pickupCode!, "req")).rejects.toThrow(/locked/);
+  });
+
+  it("lets a rider hand a job back before pickup, and a business cancel", async () => {
+    const rider = await makeRider();
+    await logistics.setRiderOnline(rider, true, "req");
+    const reference = await newDelivery();
+    await logistics.acceptJob(rider, reference, "req");
+    await logistics.releaseJob(rider, reference, "vehicle_problem", "req");
+    const back = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    expect(back.status).toBe("searching_for_driver");
+    expect(back.rider).toBeNull();
+    // The rider who handed it back does not see it again; others do.
+    expect((await logistics.getRiderDashboard(rider)).openJobs.some((j) => j.reference === reference)).toBe(false);
+    const next = await makeRider();
+    await logistics.setRiderOnline(next, true, "req");
+    await logistics.acceptJob(next, reference, "req");
+
+    const stranger: Actor = { ...owner, userId: crypto.randomUUID(), memberships: [] };
+    await expect(logistics.cancelDelivery(stranger, orgId, reference, "req")).rejects.toThrow();
+    await logistics.cancelDelivery(owner, orgId, reference, "req");
+    expect((await logistics.getOrganizationDelivery(owner, orgId, reference)).status).toBe("cancelled");
+    expect((await logistics.getRiderDashboard(next)).activeJob).toBeNull();
+    const [assignment] = await sql<{ status: string }[]>`
+      select a.status from logistics.delivery_assignments a join logistics.deliveries d on d.id = a.delivery_id
+      where d.reference = ${reference} and a.driver_id = ${next.driverId}`;
+    expect(assignment?.status).toBe("cancelled");
+  });
 });

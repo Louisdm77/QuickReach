@@ -1,0 +1,415 @@
+import "server-only";
+import { type Actor, authorize } from "@/modules/access";
+import { db, type Tx, withTransaction } from "@/platform/db";
+import { emitEvent, recordAudit } from "@/platform/events";
+import { AppError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
+import type { CurrencyCode, MoneyDto } from "@/platform/money";
+import type { DeliveryEvent, DeliveryStatus } from "./delivery-machine";
+
+/**
+ * The rider side of a delivery, for the pilot: approved riders go online, see
+ * open jobs in their city, take one (first to accept gets it), collect it with
+ * the business's pickup code, and complete it with the recipient's code.
+ *
+ * Automatic dispatch (offering each job to the best nearby rider) replaces the
+ * open job list later; the records written here (assignment, dispatch
+ * decision, status history) are the same either way.
+ */
+
+/** Wrong codes allowed before the job is locked and QuickReach must help. */
+export const MAX_CODE_ATTEMPTS = 5;
+/** One job at a time during the pilot. */
+const MAX_ACTIVE_JOBS = 1;
+
+const ACTIVE: readonly DeliveryStatus[] = ["assigned", "at_pickup", "picked_up", "in_transit"];
+
+type RiderRow = { id: string; status: string; city_id: string; city_status: string; vehicle_id: string | null; vehicle_type: string | null; availability: string | null };
+
+async function loadRider(sql: ReturnType<typeof db> | Tx, driverId: string, lock = false): Promise<RiderRow> {
+  const rows = lock
+    ? await sql<RiderRow[]>`
+        select d.id, d.status, d.home_city_id as city_id, c.status as city_status,
+               v.id as vehicle_id, v.type as vehicle_type, a.state as availability
+        from fleet.drivers d
+        join geo.cities c on c.id = d.home_city_id
+        left join fleet.driver_vehicles dv on dv.driver_id = d.id and dv.ended_at is null
+        left join fleet.vehicles v on v.id = dv.vehicle_id
+        left join fleet.driver_availability a on a.driver_id = d.id
+        where d.id = ${driverId}
+        for update of d`
+    : await sql<RiderRow[]>`
+        select d.id, d.status, d.home_city_id as city_id, c.status as city_status,
+               v.id as vehicle_id, v.type as vehicle_type, a.state as availability
+        from fleet.drivers d
+        join geo.cities c on c.id = d.home_city_id
+        left join fleet.driver_vehicles dv on dv.driver_id = d.id and dv.ended_at is null
+        left join fleet.vehicles v on v.id = dv.vehicle_id
+        left join fleet.driver_availability a on a.driver_id = d.id
+        where d.id = ${driverId}`;
+  const rider = rows[0];
+  if (!rider) throw ForbiddenError("rider.not_a_rider");
+  return rider;
+}
+
+function requireRiderId(actor: Actor): string {
+  if (!actor.driverId) throw ForbiddenError("rider.not_a_rider");
+  return actor.driverId;
+}
+
+function assertApproved(rider: RiderRow): void {
+  if (rider.status !== "active") {
+    throw new AppError("forbidden", "rider.not_approved", "Your rider account must be approved by QuickReach before you can take jobs.");
+  }
+}
+
+/** Move a delivery along one named edge of the state machine (the database re-checks it). */
+async function transition(tx: Tx, deliveryId: string, event: DeliveryEvent, set: { assignedDriverId?: string | null; assignedVehicleId?: string | null; status: DeliveryStatus }, reason?: string) {
+  await tx`select set_config('app.transition_event', ${event}, true), set_config('app.transition_reason', ${reason ?? ""}, true)`;
+  if (set.assignedDriverId !== undefined) {
+    await tx`
+      update logistics.deliveries
+      set status = ${set.status}, assigned_driver_id = ${set.assignedDriverId}, assigned_vehicle_id = ${set.assignedVehicleId ?? null}, version = version + 1
+      where id = ${deliveryId}`;
+  } else {
+    await tx`update logistics.deliveries set status = ${set.status}, version = version + 1 where id = ${deliveryId}`;
+  }
+  await tx`select set_config('app.transition_event', '', true), set_config('app.transition_reason', '', true)`;
+}
+
+// ----------------------------------------------------------- availability
+
+export type RiderDashboard = {
+  approved: boolean;
+  online: boolean;
+  cityOpen: boolean;
+  activeJob: RiderJob | null;
+  openJobs: OpenJob[];
+  completedToday: number;
+};
+
+export async function setRiderOnline(actor: Actor, online: boolean, requestId: string): Promise<void> {
+  authorize(actor, "driver.location.report");
+  const driverId = requireRiderId(actor);
+  await withTransaction({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
+    const rider = await loadRider(tx, driverId, true);
+    if (online) {
+      assertApproved(rider);
+      if (rider.city_status !== "pilot" && rider.city_status !== "live") {
+        throw new AppError("forbidden", "rider.city_not_open", "QuickReach deliveries have not opened in your city yet.");
+      }
+      if (!rider.vehicle_id) throw new AppError("forbidden", "rider.no_vehicle", "Add your vehicle before going online. Contact QuickReach.");
+    } else {
+      const [busy] = await tx`select 1 from logistics.deliveries where assigned_driver_id = ${driverId} and status in ${tx(ACTIVE)}`;
+      if (busy) throw ConflictError("rider.has_active_job", "Finish or hand back your current job before going offline.");
+    }
+    const state = online ? "online" : "offline";
+    await tx`
+      insert into fleet.driver_availability (driver_id, state, city_id, changed_at)
+      values (${driverId}, ${state}, ${rider.city_id}, now())
+      on conflict (driver_id) do update set state = excluded.state, city_id = excluded.city_id, changed_at = now()`;
+    await emitEvent(tx, { type: online ? "rider.went_online" : "rider.went_offline", aggregateType: "driver", aggregateId: driverId, organizationId: null });
+  });
+}
+
+// ------------------------------------------------------------------- views
+
+/** What a rider sees before accepting: enough to decide, not the recipient's exact address or phone. */
+export type OpenJob = {
+  reference: string;
+  businessName: string;
+  pickupArea: string;
+  pickupLandmark: string | null;
+  dropoffArea: string;
+  sizeClass: string;
+  priority: string;
+  tripKm: string | null;
+  fee: MoneyDto;
+  waitingSince: Date;
+};
+
+export type RiderJob = {
+  reference: string;
+  status: DeliveryStatus;
+  businessName: string;
+  sizeClass: string;
+  priority: string;
+  packageDescription: string | null;
+  fee: MoneyDto;
+  tripKm: string | null;
+  codeAttemptsLeft: number;
+  pickup: Stop;
+  dropoff: Stop;
+};
+
+type Stop = { name: string; phone: string; line1: string; area: string | null; landmark: string | null; instructions: string | null; latitude: number; longitude: number };
+
+const km = (m: number | null) => (m === null ? null : (m / 1000).toFixed(1));
+
+export async function getRiderDashboard(actor: Actor): Promise<RiderDashboard> {
+  authorize(actor, "driver.jobs.view");
+  const driverId = requireRiderId(actor);
+  const sql = db();
+  const rider = await loadRider(sql, driverId);
+  const approved = rider.status === "active";
+  const online = approved && rider.availability === "online";
+  const cityOpen = rider.city_status === "pilot" || rider.city_status === "live";
+  const [activeJob, [{ count } = { count: 0 }]] = await Promise.all([
+    approved ? findActiveJob(driverId) : Promise.resolve(null),
+    sql<{ count: number }[]>`
+      select count(*)::int as count from logistics.deliveries
+      where assigned_driver_id = ${driverId} and status = 'delivered'
+        and delivered_at >= date_trunc('day', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos'`,
+  ]);
+  const openJobs = online && !activeJob && cityOpen ? await listOpenJobs(rider) : [];
+  return { approved, online, cityOpen, activeJob, openJobs, completedToday: count };
+}
+
+async function listOpenJobs(rider: RiderRow): Promise<OpenJob[]> {
+  const rows = await db()<{ reference: string; business: string; pickup_area: string | null; pickup_line1: string; pickup_landmark: string | null; dropoff_area: string | null; size_class: string; priority: string; distance_m: number | null; fee: bigint; currency: string; since: Date }[]>`
+    select d.reference, o.display_name as business, p.area as pickup_area, p.line1 as pickup_line1, p.landmark as pickup_landmark,
+           x.area as dropoff_area, d.size_class, d.priority, q.distance_m, d.fee_minor as fee, d.currency, d.status_changed_at as since
+    from logistics.deliveries d
+    join org.organizations o on o.id = d.organization_id
+    join logistics.delivery_stops p on p.delivery_id = d.id and p.kind = 'pickup'
+    join logistics.delivery_stops x on x.delivery_id = d.id and x.kind = 'dropoff'
+    left join pricing.price_quotes q on q.id = d.price_quote_id
+    where d.status = 'searching_for_driver' and d.city_id = ${rider.city_id}
+      and (d.required_vehicle_type is null or d.required_vehicle_type = ${rider.vehicle_type})
+      and not exists (
+        select 1 from logistics.delivery_assignments a
+        where a.delivery_id = d.id and a.driver_id = ${rider.id} and a.status = 'released')
+    order by d.priority = 'express' desc, d.status_changed_at
+    limit 20`;
+  return rows.map((r) => ({
+    reference: r.reference,
+    businessName: r.business,
+    pickupArea: r.pickup_area ?? r.pickup_line1,
+    pickupLandmark: r.pickup_landmark,
+    dropoffArea: r.dropoff_area ?? "Drop-off shown after you accept",
+    sizeClass: r.size_class,
+    priority: r.priority,
+    tripKm: km(r.distance_m),
+    fee: { amount_minor: r.fee.toString(), currency: r.currency as CurrencyCode },
+    waitingSince: r.since,
+  }));
+}
+
+async function findActiveJob(driverId: string): Promise<RiderJob | null> {
+  const sql = db();
+  const [d] = await sql<{ id: string; reference: string; status: DeliveryStatus; business: string; size_class: string; priority: string; package_description: string | null; fee: bigint; currency: string; distance_m: number | null; pickup_attempts: number; dropoff_attempts: number }[]>`
+    select d.id, d.reference, d.status, o.display_name as business, d.size_class, d.priority, r.package_description,
+           d.fee_minor as fee, d.currency, q.distance_m, coalesce(c.pickup_attempts, 0)::int as pickup_attempts,
+           coalesce(c.dropoff_attempts, 0)::int as dropoff_attempts
+    from logistics.deliveries d
+    join org.organizations o on o.id = d.organization_id
+    left join logistics.delivery_requests r on r.id = d.delivery_request_id
+    left join pricing.price_quotes q on q.id = d.price_quote_id
+    left join logistics.delivery_codes c on c.delivery_id = d.id
+    where d.assigned_driver_id = ${driverId} and d.status in ${sql(ACTIVE)}
+    order by d.status_changed_at limit 1`;
+  if (!d) return null;
+  const stops = await sql<(Stop & { kind: string })[]>`
+    select kind, contact_name as name, contact_phone_e164 as phone, line1, area, landmark, instructions,
+           extensions.st_y(point) as latitude, extensions.st_x(point) as longitude
+    from logistics.delivery_stops where delivery_id = ${d.id}`;
+  const pickup = stops.find((s) => s.kind === "pickup");
+  const dropoff = stops.find((s) => s.kind === "dropoff");
+  if (!pickup || !dropoff) throw new AppError("internal", "delivery.stops_missing", "This job is missing an address. Contact QuickReach.");
+  const strip = ({ kind: _kind, ...s }: Stop & { kind: string }): Stop => s;
+  const collected = d.status === "picked_up" || d.status === "in_transit";
+  return {
+    reference: d.reference,
+    status: d.status,
+    businessName: d.business,
+    sizeClass: d.size_class,
+    priority: d.priority,
+    packageDescription: d.package_description,
+    fee: { amount_minor: d.fee.toString(), currency: d.currency as CurrencyCode },
+    tripKm: km(d.distance_m),
+    codeAttemptsLeft: Math.max(0, MAX_CODE_ATTEMPTS - (collected ? d.dropoff_attempts : d.pickup_attempts)),
+    pickup: strip(pickup),
+    dropoff: strip(dropoff),
+  };
+}
+
+// ----------------------------------------------------------------- actions
+
+type Locked = { id: string; organization_id: string; status: DeliveryStatus; assigned_driver_id: string | null; reference: string };
+
+async function lockDelivery(tx: Tx, reference: string): Promise<Locked> {
+  const [d] = await tx<Locked[]>`
+    select id, organization_id, status, assigned_driver_id, reference from logistics.deliveries
+    where reference = ${reference} for update`;
+  if (!d) throw NotFoundError("delivery");
+  return d;
+}
+
+/** Take an open job. The first rider to accept gets it; everyone else is told it has gone. */
+export async function acceptJob(actor: Actor, reference: string, requestId: string): Promise<void> {
+  authorize(actor, "driver.jobs.accept");
+  const driverId = requireRiderId(actor);
+  await withTransaction({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
+    // Lock the rider first, then the job, so two taps cannot take two jobs.
+    const rider = await loadRider(tx, driverId, true);
+    assertApproved(rider);
+    if (rider.availability !== "online") throw ConflictError("rider.offline", "Go online to take jobs.");
+    const d = await lockDelivery(tx, reference);
+    if (d.assigned_driver_id === driverId && ACTIVE.includes(d.status)) return; // pressed twice: already yours
+    const [{ active } = { active: 0 }] = await tx<{ active: number }[]>`
+      select count(*)::int as active from logistics.deliveries where assigned_driver_id = ${driverId} and status in ${tx(ACTIVE)}`;
+    if (active >= MAX_ACTIVE_JOBS) throw ConflictError("rider.busy", "Finish your current job before taking another.");
+    if (d.status !== "searching_for_driver") throw ConflictError("job.taken", "Sorry, another rider has already taken this job.");
+    const [details] = await tx<{ city_id: string; required_vehicle_type: string | null }[]>`
+      select city_id, required_vehicle_type from logistics.deliveries where id = ${d.id}`;
+    if (details!.city_id !== rider.city_id || (details!.required_vehicle_type && details!.required_vehicle_type !== rider.vehicle_type)) {
+      throw ForbiddenError("job.not_for_rider");
+    }
+
+    const [decision] = await tx<{ id: string }[]>`
+      insert into logistics.dispatch_decisions (delivery_id, strategy, strategy_version, candidates, chosen_driver_id, outcome)
+      values (${d.id}, 'rider_claims_open_job', 1, ${tx.json([{ driverId, reason: "first rider to accept" }])}, ${driverId}, 'offered')
+      returning id`;
+    await tx`
+      insert into logistics.delivery_assignments
+        (delivery_id, organization_id, driver_id, vehicle_id, status, offered_at, offer_expires_at, responded_at, dispatch_decision_id)
+      values (${d.id}, ${d.organization_id}, ${driverId}, ${rider.vehicle_id}, 'accepted', now(), now() + interval '1 minute', now(), ${decision!.id})`;
+    await transition(tx, d.id, "assign", { status: "assigned", assignedDriverId: driverId, assignedVehicleId: rider.vehicle_id });
+
+    await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.accepted", resourceType: "delivery", resourceId: d.id, after: { driverId } });
+    await emitEvent(tx, { type: "delivery.assigned", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, driverId } });
+  });
+}
+
+async function lockOwnJob(tx: Tx, actor: Actor, reference: string): Promise<Locked> {
+  const driverId = requireRiderId(actor);
+  const d = await lockDelivery(tx, reference);
+  authorize(actor, "deliveries.update_status", { assignedDriverId: d.assigned_driver_id ?? "none" });
+  if (d.assigned_driver_id !== driverId) throw NotFoundError("delivery");
+  return d;
+}
+
+export async function arriveAtPickup(actor: Actor, reference: string, requestId: string): Promise<void> {
+  await withTransaction({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
+    const d = await lockOwnJob(tx, actor, reference);
+    if (d.status === "at_pickup") return;
+    if (d.status !== "assigned") throw ConflictError("job.wrong_step", "This job has already moved past pickup.");
+    await tx`update logistics.delivery_stops set arrived_at = coalesce(arrived_at, now()) where delivery_id = ${d.id} and kind = 'pickup'`;
+    await transition(tx, d.id, "arrive_at_pickup", { status: "at_pickup" });
+    await emitEvent(tx, { type: "delivery.rider_at_pickup", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
+  });
+}
+
+type CodeResult = { ok: true } | { ok: false; attemptsLeft: number };
+
+function codeError(result: { ok: false; attemptsLeft: number }, who: string): never {
+  if (result.attemptsLeft <= 0) {
+    throw new AppError("forbidden", "job.code_locked", "Too many wrong codes. This job is locked for safety. Call QuickReach to continue.");
+  }
+  throw ValidationError("job.wrong_code", `That code is not right. Ask ${who} to check it. ${result.attemptsLeft} ${result.attemptsLeft === 1 ? "try" : "tries"} left.`, [
+    { field: "code", issue: "Wrong code." },
+  ]);
+}
+
+/** Collect the package: the business gives the rider its pickup code. */
+export async function confirmPickup(actor: Actor, reference: string, code: string, requestId: string): Promise<void> {
+  const result = await withTransaction<CodeResult>({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
+    const d = await lockOwnJob(tx, actor, reference);
+    if (d.status === "picked_up" || d.status === "in_transit") return { ok: true };
+    if (d.status !== "assigned" && d.status !== "at_pickup") throw ConflictError("job.wrong_step", "This job is not waiting for pickup.");
+    const [c] = await tx<{ pickup_code: string; pickup_attempts: number }[]>`
+      select pickup_code, pickup_attempts from logistics.delivery_codes where delivery_id = ${d.id} for update`;
+    if (!c) throw new AppError("internal", "job.code_missing", "This job has no pickup code. Call QuickReach.");
+    if (c.pickup_attempts >= MAX_CODE_ATTEMPTS) return { ok: false, attemptsLeft: 0 };
+    if (c.pickup_code !== code) {
+      await tx`update logistics.delivery_codes set pickup_attempts = pickup_attempts + 1 where delivery_id = ${d.id}`;
+      return { ok: false, attemptsLeft: MAX_CODE_ATTEMPTS - c.pickup_attempts - 1 };
+    }
+    await tx`update logistics.delivery_stops set arrived_at = coalesce(arrived_at, now()), completed_at = now() where delivery_id = ${d.id} and kind = 'pickup'`;
+    await transition(tx, d.id, "pick_up", { status: "picked_up" });
+    await transition(tx, d.id, "start_transit", { status: "in_transit" });
+    await emitEvent(tx, { type: "delivery.picked_up", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
+    return { ok: true };
+  });
+  if (!result.ok) codeError(result, "the business");
+}
+
+/** Hand over the package: the recipient tells the rider the delivery code. */
+export async function confirmDropoff(actor: Actor, reference: string, code: string, requestId: string): Promise<void> {
+  const driverId = requireRiderId(actor);
+  const result = await withTransaction<CodeResult>({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
+    const d = await lockOwnJob(tx, actor, reference);
+    if (d.status === "delivered") return { ok: true };
+    if (d.status !== "picked_up" && d.status !== "in_transit") throw ConflictError("job.wrong_step", "Collect the package with the pickup code first.");
+    const [c] = await tx<{ dropoff_code: string; dropoff_attempts: number }[]>`
+      select dropoff_code, dropoff_attempts from logistics.delivery_codes where delivery_id = ${d.id} for update`;
+    if (!c) throw new AppError("internal", "job.code_missing", "This job has no delivery code. Call QuickReach.");
+    if (c.dropoff_attempts >= MAX_CODE_ATTEMPTS) return { ok: false, attemptsLeft: 0 };
+    if (c.dropoff_code !== code) {
+      await tx`update logistics.delivery_codes set dropoff_attempts = dropoff_attempts + 1 where delivery_id = ${d.id}`;
+      return { ok: false, attemptsLeft: MAX_CODE_ATTEMPTS - c.dropoff_attempts - 1 };
+    }
+    const [stop] = await tx<{ name: string }[]>`
+      update logistics.delivery_stops set arrived_at = coalesce(arrived_at, now()), completed_at = now()
+      where delivery_id = ${d.id} and kind = 'dropoff' returning contact_name as name`;
+    await tx`
+      insert into logistics.proof_of_delivery (delivery_id, organization_id, method, otp_verified, recipient_name, captured_by_driver_id)
+      values (${d.id}, ${d.organization_id}, 'otp', true, ${stop?.name ?? null}, ${driverId})`;
+    await tx`
+      update logistics.delivery_assignments set status = 'completed', ended_at = now()
+      where delivery_id = ${d.id} and driver_id = ${driverId} and status = 'accepted'`;
+    await transition(tx, d.id, "deliver", { status: "delivered" });
+    await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.delivered", resourceType: "delivery", resourceId: d.id, after: { proof: "otp" } });
+    await emitEvent(tx, { type: "delivery.delivered", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
+    return { ok: true };
+  });
+  if (!result.ok) codeError(result, "the customer");
+}
+
+export const RELEASE_REASONS = {
+  cannot_reach_pickup: "I can't get to the pickup",
+  vehicle_problem: "Problem with my motorcycle",
+  package_not_ready: "The package isn't ready",
+  package_too_big: "The package is too big for my vehicle",
+  other: "Another reason",
+} as const;
+export type ReleaseReason = keyof typeof RELEASE_REASONS;
+
+/** Hand a job back before pickup, so another rider can take it. */
+export async function releaseJob(actor: Actor, reference: string, reason: ReleaseReason, requestId: string): Promise<void> {
+  const driverId = requireRiderId(actor);
+  if (!(reason in RELEASE_REASONS)) throw ValidationError("job.release_reason", "Choose a reason.");
+  await withTransaction({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
+    const d = await lockOwnJob(tx, actor, reference);
+    if (d.status !== "assigned" && d.status !== "at_pickup") {
+      throw ConflictError("job.cannot_release", "You have already collected this package. Deliver it, or call QuickReach for help.");
+    }
+    await tx`
+      update logistics.delivery_assignments set status = 'released', ended_at = now(), release_reason = ${reason}
+      where delivery_id = ${d.id} and driver_id = ${driverId} and status = 'accepted'`;
+    await tx`update logistics.delivery_stops set arrived_at = null where delivery_id = ${d.id} and kind = 'pickup'`;
+    await transition(tx, d.id, "unassign", { status: "searching_for_driver", assignedDriverId: null, assignedVehicleId: null }, reason);
+    await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.released", resourceType: "delivery", resourceId: d.id, after: { driverId, reason } });
+    await emitEvent(tx, { type: "delivery.unassigned", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, reason } });
+  });
+}
+
+// ------------------------------------------------------- business actions
+
+/** A business cancels a delivery that has not been collected yet. */
+export async function cancelDelivery(actor: Actor, organizationId: string, reference: string, requestId: string): Promise<void> {
+  authorize(actor, "deliveries.cancel", { organizationId });
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const d = await lockDelivery(tx, reference);
+    if (d.organization_id !== organizationId) throw NotFoundError("delivery");
+    if (d.status === "cancelled") return;
+    if (!["pending", "searching_for_driver", "assigned", "at_pickup"].includes(d.status)) {
+      throw ConflictError("delivery.cannot_cancel", "The rider has already collected this package, so it can't be cancelled. Call QuickReach.");
+    }
+    await tx`
+      update logistics.delivery_assignments set status = 'cancelled', ended_at = now()
+      where delivery_id = ${d.id} and status in ('accepted', 'offered')`;
+    await transition(tx, d.id, "cancel", { status: "cancelled" }, "cancelled_by_business");
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "delivery.cancelled", resourceType: "delivery", resourceId: d.id, before: { status: d.status } });
+    await emitEvent(tx, { type: "delivery.cancelled", aggregateType: "delivery", aggregateId: d.id, organizationId, payload: { reference } });
+  });
+}

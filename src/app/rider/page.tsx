@@ -3,9 +3,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { VEHICLE_LABELS, type VehicleType } from "@/modules/fleet";
 import { getMyRiderProfile } from "@/modules/fleet/server";
-import { requireSession } from "@/modules/identity/server";
+import { getActor, requireSession } from "@/modules/identity/server";
+import { getRiderDashboard } from "@/modules/logistics/server";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, buttonClasses, Card, StatusBadge } from "@/ui";
+import { RiderWork } from "./_components/rider-work";
 
 export const metadata: Metadata = { title: "Rider" };
 
@@ -13,6 +15,8 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
   const session = await requireSession("/rider");
   const [profile, query] = await Promise.all([getMyRiderProfile(session.userId), searchParams]);
   if (!profile) redirect("/rider/apply");
+  const actor = profile.status === "active" ? await getActor() : null;
+  const dashboard = actor ? await getRiderDashboard(actor) : null;
 
   return (
     <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6 px-4 py-8">
@@ -46,11 +50,7 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
           </Link>
         </Alert>
       )}
-      {profile.status === "active" && (
-        <Alert tone="success" title="You're approved">
-          Going online and receiving jobs is the next feature being built; it will appear on this page.
-        </Alert>
-      )}
+      {dashboard && <RiderWork dashboard={dashboard} />}
 
       {profile.vehicle && (
         <Card className="flex flex-col gap-1 text-sm">

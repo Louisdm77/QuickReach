@@ -1,6 +1,6 @@
 # Build status
 
-Last updated: 28 September 2026, city delivery area, prices, and business delivery requests.
+Last updated: 28 September 2026, riders taking and completing delivery jobs.
 
 ## Done and tested
 
@@ -27,6 +27,8 @@ Last updated: 28 September 2026, city delivery area, prices, and business delive
 | Delivery area and prices | `/ops/cities`: admins draw a circular delivery area (centre + radius), set simple prices (base fee, per km, minimum, optional maximum and surcharges for express, large and bulky), and open a city for pilot or live. A city cannot open without both. Price changes need a fresh authenticator code, keep older versions for history, and are audited | integration + screen render tests |
 | Pricing engine | Pure, itemised fee calculation in whole kobo: distance billed per started 100 m, surcharges, min and max, service fee. Distance is straight line x 1.35 until a maps provider is connected | 9 unit tests |
 | Delivery requests | Approved businesses that use delivery pick a branch, enter the customer's address, landmark, phone and map pin, and get a price worked out on the server (valid 15 minutes). Confirming creates the delivery once even if pressed twice, refuses changed details or drop-offs outside the area, and creates pickup and delivery codes (with a WhatsApp share link). The business sees a list of its deliveries and each one's progress | integration + screen render tests |
+| Rider jobs (pilot) | Approved riders go online at `/rider` and see waiting jobs in their city (pickup area, drop-off area, trip length, fee; the customer's street and phone only after accepting). First to accept gets the job, one job at a time. Collect with the business's pickup code, complete with the customer's delivery code (5 wrong tries locks the job); proof of delivery, status history, audit and events are recorded. A rider can hand a job back before pickup with a reason. The page refreshes itself | integration + screen render tests |
+| Business delivery tracking | The delivery page shows the rider's name, phone and vehicle once assigned, updates by itself, and lets the business cancel until the package is collected | integration + screen render tests |
 | Design system (start) | Colour tokens with dark mode, buttons, form fields with accessible errors, alerts, cards | used by all screens |
 
 ## Not built yet
@@ -36,8 +38,9 @@ Nothing below exists in working form. It is planned in the later phases.
 - Phone number + SMS code sign-in (needs an SMS provider).
 - Our own rate limiting on sign-in (Supabase's built-in limits apply for now).
 - Rider document uploads (checks are done in person for now).
-- Riders going online, receiving and accepting delivery jobs, entering pickup and delivery codes, proof of delivery. Until this exists, requested deliveries stay at "Finding a rider".
-- Cancelling a delivery request.
+- Automatic dispatch (offering each job to the best nearby rider). The pilot uses an open job list instead.
+- Live rider location and map tracking; failed-delivery and return flow (riders call QuickReach for now); photo proof; unlocking a job after too many wrong codes (needs an admin screen).
+- Notifying riders of new jobs by SMS or push (riders keep the page open for now).
 - Products and the marketplace, customer ordering.
 - Payment for deliveries (during the pilot, fees are settled outside the app).
 - Operations center live deliveries list, live map, orders and exceptions.

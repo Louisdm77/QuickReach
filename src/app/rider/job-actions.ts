@@ -1,0 +1,71 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { getActor } from "@/modules/identity/server";
+import {
+  acceptJob,
+  arriveAtPickup,
+  confirmDropoff,
+  confirmPickup,
+  RELEASE_REASONS,
+  releaseJob,
+  type ReleaseReason,
+  setRiderOnline,
+} from "@/modules/logistics/server";
+import { currentRequestId } from "@/platform/request";
+import { errorToFormState, type FormState, formText } from "../_lib/form-state";
+
+/**
+ * Rider job actions. The job reference comes from the form, so every service
+ * re-checks that the job belongs to (or is open to) the signed-in rider.
+ */
+async function run(operation: string, work: (actor: NonNullable<Awaited<ReturnType<typeof getActor>>>, requestId: string) => Promise<void>, message?: string): Promise<FormState> {
+  const actor = await getActor();
+  if (!actor) return { error: "Please sign in again." };
+  try {
+    await work(actor, await currentRequestId());
+  } catch (error) {
+    revalidatePath("/rider");
+    return errorToFormState(error, { operation });
+  }
+  revalidatePath("/rider");
+  return { ok: true, ...(message ? { message } : {}) };
+}
+
+const reference = (form: FormData) => formText(form, "reference").trim().toUpperCase();
+
+export async function setOnlineAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const online = formText(form, "online") === "1";
+  return run("rider_set_online", (actor, rid) => setRiderOnline(actor, online, rid));
+}
+
+export async function acceptJobAction(_prev: FormState, form: FormData): Promise<FormState> {
+  return run("rider_accept_job", (actor, rid) => acceptJob(actor, reference(form), rid));
+}
+
+export async function arriveAtPickupAction(_prev: FormState, form: FormData): Promise<FormState> {
+  return run("rider_arrive_pickup", (actor, rid) => arriveAtPickup(actor, reference(form), rid));
+}
+
+function readCode(form: FormData): string | null {
+  const code = formText(form, "code").replace(/\s/g, "");
+  return /^\d{4}$/.test(code) ? code : null;
+}
+
+export async function confirmPickupAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const code = readCode(form);
+  if (!code) return { fieldErrors: { code: "Enter the 4-digit pickup code." } };
+  return run("rider_confirm_pickup", (actor, rid) => confirmPickup(actor, reference(form), code, rid), "Package collected. Head to the customer.");
+}
+
+export async function confirmDropoffAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const code = readCode(form);
+  if (!code) return { fieldErrors: { code: "Enter the 4-digit delivery code." } };
+  return run("rider_confirm_dropoff", (actor, rid) => confirmDropoff(actor, reference(form), code, rid), "Delivered. Well done!");
+}
+
+export async function releaseJobAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const reason = formText(form, "reason");
+  if (!(reason in RELEASE_REASONS)) return { fieldErrors: { reason: "Choose a reason." } };
+  return run("rider_release_job", (actor, rid) => releaseJob(actor, reference(form), reason as ReleaseReason, rid), "Job handed back.");
+}

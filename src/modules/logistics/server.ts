@@ -1,4 +1,4 @@
-// Server-only entry point: business delivery requests and views.
+// Server-only entry point: business delivery requests, rider jobs and views.
 export {
   createDeliveryRequest,
   type DeliveryDetail,
@@ -8,3 +8,19 @@ export {
   quoteDelivery,
   type QuoteView,
 } from "./requests";
+export {
+  acceptJob,
+  arriveAtPickup,
+  cancelDelivery,
+  confirmDropoff,
+  confirmPickup,
+  getRiderDashboard,
+  MAX_CODE_ATTEMPTS,
+  type OpenJob,
+  RELEASE_REASONS,
+  releaseJob,
+  type ReleaseReason,
+  type RiderDashboard,
+  type RiderJob,
+  setRiderOnline,
+} from "./rider-jobs";

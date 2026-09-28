@@ -18,6 +18,11 @@ vi.mock("@/modules/identity/server", () => ({
   getActor: async () => who.actor,
   getProfile: async () => ({ displayName: "Test Person", email: "test@example.com", status: "active" }),
 }));
+// Rendered outside Next's app router, so give client components a router stub.
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} }),
+}));
 vi.mock("@/platform/supabase", () => ({
   supabaseServer: async () => ({ auth: { mfa: { listFactors: async () => ({ data: { totp: [], all: [] } }) } } }),
 }));
@@ -158,5 +163,48 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const biz = await render(BusinessPage({ params: Promise.resolve({ slug }), searchParams: Promise.resolve({}) } as never));
     expect(biz).toContain("Request a delivery");
     expect(biz).toContain(reference);
+    lastReference = reference;
+  });
+
+  let lastReference = "";
+
+  it("rider screens show open jobs and walk through the current job", async () => {
+    const sql = (await import("@/platform/db")).db();
+    const [driver] = await sql<{ id: string }[]>`select id from fleet.drivers where user_id = ${ownerId}`;
+    const admin: Actor = { userId: ownerId, platformRoles: [{ role: "super_admin", cityIds: null }], memberships: [], driverId: null, customerId: null, mfaVerifiedAt: new Date() };
+    const { reviewRider } = await import("@/modules/fleet/server");
+    await reviewRider(admin, driver!.id, { decision: "approve", note: null, checkedInPerson: true }, "req_screens");
+    const { buildActor } = await import("@/modules/identity");
+    const { loadActorRows } = await import("@/modules/identity/actor-repository");
+    who.actor = buildActor(await loadActorRows(ownerId), new Date());
+
+    const { default: RiderPage } = await import("./rider/page");
+    const renderRider = () => render(RiderPage({ searchParams: Promise.resolve({}) } as never));
+    expect(await renderRider()).toContain("Go online");
+
+    const logistics = await import("@/modules/logistics/server");
+    await logistics.setRiderOnline(who.actor!, true, "req_screens");
+    const board = await renderRider();
+    expect(board).toContain("Jobs waiting");
+    expect(board).toContain("Accept job");
+
+    await logistics.acceptJob(who.actor!, lastReference, "req_screens");
+    const job = await renderRider();
+    expect(job).toContain("Step 1 of 2");
+    expect(job).toContain("Pickup code");
+    expect(job).toContain("I can&#x27;t do this job");
+
+    const { default: DeliveryPage } = await import("./business/[slug]/deliveries/[reference]/page");
+    const detail = await render(DeliveryPage({ params: Promise.resolve({ slug, reference: lastReference }), searchParams: Promise.resolve({}) } as never));
+    expect(detail).toContain("Your rider");
+    expect(detail).toContain("Cancel this delivery");
+
+    const [{ pickup_code } = { pickup_code: "" }] = await sql<{ pickup_code: string }[]>`
+      select c.pickup_code from logistics.delivery_codes c join logistics.deliveries d on d.id = c.delivery_id where d.reference = ${lastReference}`;
+    await logistics.confirmPickup(who.actor!, lastReference, pickup_code, "req_screens");
+    const step2 = await renderRider();
+    expect(step2).toContain("Step 2 of 2");
+    expect(step2).toContain("5 Dugbe Market Road");
+    expect(step2).toContain("2 dresses");
   });
 });
