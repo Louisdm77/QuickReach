@@ -1,3 +1,5 @@
+import { MAP_TILES } from "../maps/tiles";
+
 /**
  * HTTP security headers (constitution section 43).
  *
@@ -16,7 +18,7 @@ export function buildContentSecurityPolicy(options: { nonce: string; isDev: bool
     "default-src": ["'self'"],
     "script-src": ["'self'", `'nonce-${options.nonce}'`, "'strict-dynamic'", ...(options.isDev ? ["'unsafe-eval'"] : [])],
     "style-src": ["'self'", `'nonce-${options.nonce}'`],
-    "img-src": ["'self'", "blob:", "data:"],
+    "img-src": ["'self'", "blob:", "data:", MAP_TILES.origin],
     "font-src": ["'self'"],
     "connect-src": connect,
     "worker-src": ["'self'"],

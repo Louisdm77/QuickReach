@@ -4,18 +4,44 @@ import { db, withTransaction } from "@/platform/db";
 import { recordAudit } from "@/platform/events";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 
-export type CityOption = { id: string; name: string; region: string; status: string };
+export type CityOption = {
+  id: string;
+  name: string;
+  region: string;
+  status: string;
+  center: { latitude: number; longitude: number };
+  /** The main delivery area as a circle, once operations has set one. */
+  deliveryArea: { latitude: number; longitude: number; radiusKm: number } | null;
+};
 
 /** Cities people can register in: every city in an active country, launched or not. */
 export async function listCities(): Promise<CityOption[]> {
-  const rows = await db()<CityOption[]>`
-    select c.id, c.name, r.name as region, c.status
+  const rows = await db()<{ id: string; name: string; region: string; status: string; lat: number; lng: number; area_lat: number | null; area_lng: number | null; radius_m: number | null }[]>`
+    select c.id, c.name, r.name as region, c.status,
+           extensions.st_y(c.center) as lat, extensions.st_x(c.center) as lng,
+           extensions.st_y(extensions.st_centroid(sa.boundary)) as area_lat,
+           extensions.st_x(extensions.st_centroid(sa.boundary)) as area_lng,
+           extensions.st_distance(extensions.st_centroid(sa.boundary)::extensions.geography,
+                                  extensions.st_boundary(sa.boundary)::extensions.geography) as radius_m
     from geo.cities c
     join geo.regions r on r.id = c.region_id
     join geo.countries co on co.code = r.country_code
+    left join lateral (
+      select boundary from geo.service_areas s where s.city_id = c.id and s.is_active order by s.created_at limit 1
+    ) sa on true
     where co.is_active
     order by c.name`;
-  return [...rows];
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    region: r.region,
+    status: r.status,
+    center: { latitude: r.lat, longitude: r.lng },
+    deliveryArea:
+      r.area_lat !== null && r.area_lng !== null && r.radius_m !== null
+        ? { latitude: r.area_lat, longitude: r.area_lng, radiusKm: Math.round(r.radius_m / 100) / 10 }
+        : null,
+  }));
 }
 
 // ------------------------------------------------------------ admin: cities

@@ -10,6 +10,7 @@ const url = process.env.TEST_DATABASE_URL;
 const BODIJA = { latitude: 7.4353, longitude: 3.9153 }; // branch
 const DUGBE = { latitude: 7.3886, longitude: 3.8912 }; // customer, ~5.9 km away
 const OYO_TOWN = { latitude: 7.8526, longitude: 3.9313 }; // ~46 km north, outside a 25 km area
+const OYO_TOWN_EDGE = { latitude: 7.6700, longitude: 3.9400 }; // ~32 km north: in the city, outside a 25 km area
 
 describe.skipIf(!url)("delivery requests (database)", () => {
   let geo: typeof import("@/modules/geo/server");
@@ -125,7 +126,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
   });
 
   it("refuses drop-offs outside the delivery area", async () => {
-    await expect(logistics.quoteDelivery(owner, orgId, request(OYO_TOWN), "req")).rejects.toThrow(/outside the area/);
+    await expect(logistics.quoteDelivery(owner, orgId, request(OYO_TOWN), "req")).rejects.toThrow(/customer's pin is outside the delivery area \(it is \d+\.\d km from the centre of Ibadan/);
   });
 
   it("will not use a quote for different delivery details", async () => {
@@ -274,5 +275,17 @@ describe.skipIf(!url)("delivery requests (database)", () => {
       select a.status from logistics.delivery_assignments a join logistics.deliveries d on d.id = a.delivery_id
       where d.reference = ${reference} and a.driver_id = ${next.driverId}`;
     expect(assignment?.status).toBe("cancelled");
+  });
+
+  it("lets the owner move a branch pin, and explains a branch outside the area", async () => {
+    const LAGOS = { latitude: 6.5244, longitude: 3.3792, accuracyM: null };
+    await expect(orgs.updateBranchLocation(owner, orgId, branchId, LAGOS, "req")).rejects.toThrow(/not in this branch's city/);
+    // Inside Ibadan but outside a 25 km area: allowed as a pin, refused for deliveries with a clear reason.
+    await orgs.updateBranchLocation(owner, orgId, branchId, { ...OYO_TOWN_EDGE, accuracyM: null }, "req");
+    await expect(logistics.quoteDelivery(owner, orgId, request(), "req")).rejects.toThrow(/pin for your branch "Bodija" is outside the delivery area/);
+    await orgs.updateBranchLocation(owner, orgId, branchId, { ...BODIJA, accuracyM: 10 }, "req");
+    await logistics.quoteDelivery(owner, orgId, request(), "req");
+    const stranger: Actor = { ...owner, userId: crypto.randomUUID(), memberships: [] };
+    await expect(orgs.updateBranchLocation(stranger, orgId, branchId, { ...BODIJA, accuracyM: null }, "req")).rejects.toThrow();
   });
 });

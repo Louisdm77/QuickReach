@@ -7,4 +7,5 @@ export {
   listVendorTypes,
   registerBusiness,
   reviewBusiness,
+  updateBranchLocation,
 } from "./service";

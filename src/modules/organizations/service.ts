@@ -112,7 +112,7 @@ export type BusinessOverview = {
   sellsOnMarketplace: boolean;
   usesLogistics: boolean;
   canManageBranches: boolean;
-  branches: { id: string; name: string; line1: string; area: string | null; landmark: string | null; city: string; phone: string | null }[];
+  branches: { id: string; name: string; line1: string; area: string | null; landmark: string | null; city: string; cityId: string; phone: string | null; latitude: number; longitude: number }[];
 };
 
 export async function getBusinessOverview(actor: Actor, slug: string): Promise<BusinessOverview> {
@@ -131,7 +131,8 @@ export async function getBusinessOverview(actor: Actor, slug: string): Promise<B
   if (!membership) throw NotFoundError("organization");
 
   const branches = await sql<BusinessOverview["branches"]>`
-    select b.id, b.name, a.line1, a.area, a.landmark, c.name as city, b.phone_e164 as phone
+    select b.id, b.name, a.line1, a.area, a.landmark, c.name as city, c.id as "cityId", b.phone_e164 as phone,
+           extensions.st_y(b.point) as latitude, extensions.st_x(b.point) as longitude
     from org.vendor_branches b
     join geo.addresses a on a.id = b.address_id
     join geo.cities c on c.id = b.city_id
@@ -163,6 +164,47 @@ export async function addBranch(actor: Actor, organizationId: string, input: Bra
     if (clash.length > 0) code = `${code.slice(0, 25)}-${n + 1}`;
     const branchId = await insertBranch(tx, organizationId, vendor!.id, input, code);
     await recordAudit(tx, { actorId: actor.userId, organizationId, action: "branch.created", resourceType: "branch", resourceId: branchId, after: { name: input.branchName } });
+  });
+}
+
+/**
+ * Move a branch's map pin (for example when it was set from the wrong place).
+ * The new point must still be in the branch's city. The old point is kept in
+ * the address's location history; deliveries already booked keep their own copy.
+ */
+export async function updateBranchLocation(
+  actor: Actor,
+  organizationId: string,
+  branchId: string,
+  location: { latitude: number; longitude: number; accuracyM: number | null },
+  requestId: string,
+): Promise<void> {
+  authorize(actor, "branches.manage", { organizationId, branchId });
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const [branch] = await tx<{ address_id: string; city_id: string; lat: number; lng: number }[]>`
+      select address_id, city_id, extensions.st_y(point) as lat, extensions.st_x(point) as lng
+      from org.vendor_branches where id = ${branchId} and organization_id = ${organizationId} and is_active for update`;
+    if (!branch) throw NotFoundError("branch");
+    const point = tx`extensions.st_setsrid(extensions.st_makepoint(${location.longitude}, ${location.latitude}), 4326)`;
+    const [near] = await tx<{ ok: boolean }[]>`select geo.is_near_city(${point}, ${branch.city_id}) as ok`;
+    if (!near?.ok) {
+      throw ValidationError("branch.location_outside_city", "That map location is not in this branch's city. Set the pin at the branch itself.", [
+        { field: "latitude", issue: "Location is outside the city." },
+      ]);
+    }
+    await tx`
+      insert into geo.locations (address_id, point, source, accuracy_m, captured_by)
+      values (${branch.address_id}, ${point}, ${location.accuracyM !== null ? "gps" : "map_pin"}, ${location.accuracyM}, ${actor.userId})`;
+    await tx`update org.vendor_branches set point = ${point} where id = ${branchId}`;
+    await recordAudit(tx, {
+      actorId: actor.userId,
+      organizationId,
+      action: "branch.location_updated",
+      resourceType: "branch",
+      resourceId: branchId,
+      before: { latitude: branch.lat, longitude: branch.lng },
+      after: { latitude: location.latitude, longitude: location.longitude },
+    });
   });
 }
 

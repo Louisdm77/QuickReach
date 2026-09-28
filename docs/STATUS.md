@@ -1,6 +1,6 @@
 # Build status
 
-Last updated: 28 September 2026, riders taking and completing delivery jobs.
+Last updated: 28 September 2026, maps for pins, delivery areas and jobs.
 
 ## Done and tested
 
@@ -29,6 +29,7 @@ Last updated: 28 September 2026, riders taking and completing delivery jobs.
 | Delivery requests | Approved businesses that use delivery pick a branch, enter the customer's address, landmark, phone and map pin, and get a price worked out on the server (valid 15 minutes). Confirming creates the delivery once even if pressed twice, refuses changed details or drop-offs outside the area, and creates pickup and delivery codes (with a WhatsApp share link). The business sees a list of its deliveries and each one's progress | integration + screen render tests |
 | Rider jobs (pilot) | Approved riders go online at `/rider` and see waiting jobs in their city (pickup area, drop-off area, trip length, fee; the customer's street and phone only after accepting). First to accept gets the job, one job at a time. Collect with the business's pickup code, complete with the customer's delivery code (5 wrong tries locks the job); proof of delivery, status history, audit and events are recorded. A rider can hand a job back before pickup with a reason. The page refreshes itself | integration + screen render tests |
 | Business delivery tracking | The delivery page shows the rider's name, phone and vehicle once assigned, updates by itself, and lets the business cancel until the package is collected | integration + screen render tests |
+| Maps | OpenStreetMap maps (Leaflet): tap to place a pin, with the delivery area drawn as a circle and an instant warning for pins outside it; branch pins can be moved from the business page; admins tap to set the area centre; delivery and rider job pages show pickup and drop-off on a map. Out-of-area errors say how far the pin is from the city centre | integration + screen render tests; checked in a production build |
 | Design system (start) | Colour tokens with dark mode, buttons, form fields with accessible errors, alerts, cards | used by all screens |
 
 ## Not built yet
@@ -47,6 +48,7 @@ Nothing below exists in working form. It is planned in the later phases.
 - Domain services for placing orders, dispatch, payments and settlements.
 - Paystack, SMS, maps and notification provider integrations.
 - The outbox worker and scheduled jobs.
+- Address search on the map, and a commercial map tile provider (the free OpenStreetMap tiles are for light pilot use only).
 - Delivery zones with their own prices, drawn (non-circular) areas, and commission rates. The actual Ibadan area and prices are set by the owner in `/ops`.
 
 ## Needs a decision or outside advice before launch

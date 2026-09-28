@@ -2,7 +2,7 @@ import { SIZE_OPTIONS } from "@/modules/logistics";
 import { RELEASE_REASONS, type RiderDashboard, type RiderJob } from "@/modules/logistics/server";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
-import { Alert, Card, DeliveryStatusBadge } from "@/ui";
+import { Alert, Card, DeliveryStatusBadge, MapView } from "@/ui";
 import { acceptJobAction, arriveAtPickupAction, confirmDropoffAction, confirmPickupAction, releaseJobAction, setOnlineAction } from "../job-actions";
 import { ActionButton, AutoRefresh } from "../../_components/action-button";
 import { CodeForm, ReleaseForm } from "./job-forms";
@@ -130,6 +130,17 @@ function ActiveJob({ job }: { job: RiderJob }) {
         {job.priority === "express" ? " · Express" : ""}
         {job.tripKm ? ` · about ${job.tripKm} km` : ""} · {format(fromDto(job.fee))}
       </p>
+
+      <MapView
+        center={{ latitude: job.pickup.latitude, longitude: job.pickup.longitude }}
+        markers={[
+          { latitude: job.pickup.latitude, longitude: job.pickup.longitude, label: "Pickup", tone: "pickup" },
+          { latitude: job.dropoff.latitude, longitude: job.dropoff.longitude, label: "Drop-off", tone: "dropoff" },
+        ]}
+        fit
+        label="Map of pickup and drop-off"
+        className="h-56"
+      />
 
       {collecting ? (
         <>

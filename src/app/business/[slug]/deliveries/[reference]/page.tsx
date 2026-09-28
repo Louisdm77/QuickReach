@@ -8,7 +8,7 @@ import { getBusinessOverview } from "@/modules/organizations/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
-import { Alert, Card, DeliveryStatusBadge, deliveryStatusLabel } from "@/ui";
+import { Alert, Card, DeliveryStatusBadge, deliveryStatusLabel, MapView } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../../../_components/action-button";
 import { cancelDeliveryAction } from "../../../delivery-actions";
 
@@ -103,6 +103,16 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
         d.status === "searching_for_driver" && (
           <p className="text-sm text-fg-muted">Looking for a rider near you. This page updates by itself.</p>
         )
+      )}
+
+      {d.stops.length > 0 && (
+        <MapView
+          center={{ latitude: d.stops[0]!.latitude, longitude: d.stops[0]!.longitude }}
+          markers={d.stops.map((st) => ({ latitude: st.latitude, longitude: st.longitude, label: st.kind === "pickup" ? "Pickup" : "Drop-off", tone: st.kind === "pickup" ? "pickup" : "dropoff" }))}
+          fit
+          label="Map of pickup and drop-off"
+          className="h-56"
+        />
       )}
 
       <Card className="flex flex-col gap-3 text-sm">

@@ -101,7 +101,7 @@ function fingerprint(organizationId: string, input: DeliveryRequestInput): strin
 
 async function priceFor(tx: Tx, ctx: Context, input: DeliveryRequestInput) {
   const dropoff = tx`extensions.st_setsrid(extensions.st_makepoint(${input.longitude}, ${input.latitude}), 4326)`;
-  const [geo] = await tx<{ area_id: string | null; pickup_inside: boolean; distance_m: number; local_time: string }[]>`
+  const [geo] = await tx<{ area_id: string | null; pickup_inside: boolean; distance_m: number; local_time: string; city: string; dropoff_from_city_m: number; pickup_from_city_m: number }[]>`
     select
       (select s.id from geo.service_areas s where s.city_id = ${ctx.branch.cityId} and s.is_active
          and extensions.st_covers(s.boundary, ${dropoff}) order by s.created_at limit 1) as area_id,
@@ -109,14 +109,26 @@ async function priceFor(tx: Tx, ctx: Context, input: DeliveryRequestInput) {
          where s.city_id = ${ctx.branch.cityId} and s.is_active and extensions.st_covers(s.boundary, b.point)) as pickup_inside,
       (select extensions.st_distance(b.point::extensions.geography, ${dropoff}::extensions.geography)
          from org.vendor_branches b where b.id = ${ctx.branch.id}) as distance_m,
-      to_char(now() at time zone ${ctx.branch.timeZone}, 'HH24:MI') as local_time`;
-  if (!geo?.area_id) {
-    throw ValidationError("delivery.outside_area", "That delivery location is outside the area QuickReach covers.", [
-      { field: "latitude", issue: "Outside the delivery area." },
-    ]);
-  }
+      to_char(now() at time zone ${ctx.branch.timeZone}, 'HH24:MI') as local_time,
+      c.name as city,
+      extensions.st_distance(c.center::extensions.geography, ${dropoff}::extensions.geography) as dropoff_from_city_m,
+      (select extensions.st_distance(c.center::extensions.geography, b.point::extensions.geography)
+         from org.vendor_branches b where b.id = ${ctx.branch.id}) as pickup_from_city_m
+    from geo.cities c where c.id = ${ctx.branch.cityId}`;
+  if (!geo) throw NotFoundError("city");
+  const away = (m: number) => (m < 100_000 ? (m / 1000).toFixed(1) : Math.round(m / 1000).toString());
   if (!geo.pickup_inside) {
-    throw ValidationError("delivery.pickup_outside_area", "This branch is outside the area QuickReach covers. Contact QuickReach.");
+    throw ValidationError(
+      "delivery.pickup_outside_area",
+      `The map pin for your branch "${ctx.branch.name}" is outside the delivery area (it is ${away(geo.pickup_from_city_m)} km from the centre of ${geo.city}). Fix the branch pin on your business page, then try again.`,
+    );
+  }
+  if (!geo.area_id) {
+    throw ValidationError(
+      "delivery.outside_area",
+      `The customer's pin is outside the delivery area (it is ${away(geo.dropoff_from_city_m)} km from the centre of ${geo.city}). Check the pin is at the customer's place.`,
+      [{ field: "latitude", issue: "Outside the delivery area. Move the pin to the customer's place." }],
+    );
   }
 
   const ruleSet = await loadActiveRuleSet(tx, ctx.branch.cityId);

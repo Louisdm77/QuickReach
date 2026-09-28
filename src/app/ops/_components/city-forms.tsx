@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
-import { Alert, Button, Field, SubmitButton } from "@/ui";
+import { useActionState, useState } from "react";
+import { Alert, Button, Field, MapView, SubmitButton } from "@/ui";
 import type { FormState } from "../../_lib/form-state";
 
 type Action = (prev: FormState, form: FormData) => Promise<FormState>;
@@ -30,20 +30,35 @@ function Result({ state, next }: { state: FormState; next: string }) {
 
 export function DeliveryAreaForm({ action, center, radiusKm, next }: { action: Action; center: { latitude: number; longitude: number }; radiusKm: number | null; next: string }) {
   const [state, formAction] = useActionState(action, {} as FormState);
+  // Controlled so the circle on the map follows the numbers, and tapping the map moves the centre.
+  const [lat, setLat] = useState(String(center.latitude));
+  const [lng, setLng] = useState(String(center.longitude));
+  const [radius, setRadius] = useState(radiusKm !== null ? String(radiusKm) : "20");
+  const circle = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && Number(radius) > 0
+    ? { latitude: Number(lat), longitude: Number(lng), radiusKm: Number(radius) }
+    : null;
   return (
     <form action={formAction} className="flex flex-col gap-3">
       <Result state={state} next={next} />
+      <MapView
+        center={center}
+        zoom={10}
+        circle={circle}
+        markers={circle ? [{ latitude: circle.latitude, longitude: circle.longitude, label: "Centre", tone: "pin" }] : []}
+        onPick={(p) => {
+          setLat(p.latitude.toFixed(6));
+          setLng(p.longitude.toFixed(6));
+        }}
+        fitOnce
+        label="Map of the delivery area. Tap to move the centre."
+        className="h-80"
+      />
+      <p className="text-sm text-fg-muted">Tap the map to move the centre. Change the radius to make the circle bigger or smaller, then save.</p>
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Centre latitude" name="latitude" inputMode="decimal" defaultValue={String(center.latitude)} />
-        <Field label="Centre longitude" name="longitude" inputMode="decimal" defaultValue={String(center.longitude)} />
-        <Field label="Radius (km)" name="radiusKm" inputMode="decimal" defaultValue={radiusKm !== null ? String(radiusKm) : "20"} error={state.fieldErrors?.radiusKm} />
+        <Field label="Centre latitude" name="latitude" inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} />
+        <Field label="Centre longitude" name="longitude" inputMode="decimal" value={lng} onChange={(e) => setLng(e.target.value)} />
+        <Field label="Radius (km)" name="radiusKm" inputMode="decimal" value={radius} onChange={(e) => setRadius(e.target.value)} error={state.fieldErrors?.radiusKm} />
       </div>
-      <p className="text-sm text-fg-muted">
-        Deliveries are accepted within this distance of the centre point.{" "}
-        <a className="text-primary underline" target="_blank" rel="noopener noreferrer" href={`https://www.google.com/maps?q=${center.latitude},${center.longitude}`}>
-          See the centre on a map
-        </a>
-      </p>
       <SubmitButton pendingLabel="Saving...">Save delivery area</SubmitButton>
     </form>
   );

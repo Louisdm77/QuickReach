@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { listCities } from "@/modules/geo/server";
 import { getActor, requireSession } from "@/modules/identity/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
 import { isAppError } from "@/platform/errors";
@@ -19,6 +20,9 @@ export default async function NewDeliveryPage({ params }: PageProps<"/business/[
     throw error;
   });
 
+  const cities = await listCities();
+  const areaOf = (cityId: string) => cities.find((c) => c.id === cityId)?.deliveryArea ?? null;
+
   return (
     <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-6 px-4 py-8">
       <header className="flex flex-col gap-1">
@@ -33,7 +37,7 @@ export default async function NewDeliveryPage({ params }: PageProps<"/business/[
       ) : !business.usesLogistics ? (
         <Alert tone="info">Deliveries are not switched on for this business. Contact QuickReach.</Alert>
       ) : (
-        <DeliveryRequestForm organizationId={business.id} slug={slug} branches={business.branches.map((b) => ({ id: b.id, name: b.name }))} />
+        <DeliveryRequestForm organizationId={business.id} slug={slug} branches={business.branches.map((b) => ({ id: b.id, name: b.name, latitude: b.latitude, longitude: b.longitude, area: areaOf(b.cityId) }))} />
       )}
     </main>
   );

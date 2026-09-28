@@ -3,9 +3,9 @@
 import type { Route } from "next";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { branchSchema, registerBusinessSchema } from "@/modules/organizations";
+import { branchSchema, locationSchema, registerBusinessSchema } from "@/modules/organizations";
 import { getActor, getSession } from "@/modules/identity/server";
-import { addBranch, registerBusiness } from "@/modules/organizations/server";
+import { addBranch, registerBusiness, updateBranchLocation } from "@/modules/organizations/server";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formChecked, formText, formValues, zodFieldErrors } from "../_lib/form-state";
 
@@ -62,4 +62,23 @@ export async function addBranchAction(organizationId: string, slug: string, _pre
   }
   revalidatePath(`/business/${slug}`);
   return { ok: true, message: `Branch "${parsed.data.branchName}" added.` };
+}
+
+/** Move a branch's map pin. The branch id comes from the form; the service checks it belongs to this business. */
+export async function moveBranchPinAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await getActor();
+  if (!actor) return { error: "Please sign in again." };
+  const parsed = locationSchema.safeParse({
+    latitude: formText(form, "latitude") || undefined,
+    longitude: formText(form, "longitude") || undefined,
+    accuracyM: formText(form, "accuracyM") || null,
+  });
+  if (!parsed.success) return { fieldErrors: { latitude: "Tap the map to place the pin first." } };
+  try {
+    await updateBranchLocation(actor, organizationId, formText(form, "branchId"), parsed.data, await currentRequestId());
+  } catch (error) {
+    return errorToFormState(error, { operation: "move_branch_pin" });
+  }
+  revalidatePath(`/business/${slug}`);
+  return { ok: true, message: "Branch pin updated." };
 }

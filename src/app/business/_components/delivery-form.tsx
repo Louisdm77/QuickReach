@@ -1,14 +1,17 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { SIZE_OPTIONS } from "@/modules/logistics";
+import { distanceKm } from "@/platform/maps";
 import { format, fromDto } from "@/platform/money";
 import { Alert, Button, Field, LocationPicker, SelectField, SubmitButton } from "@/ui";
 import { confirmDeliveryAction, type DeliveryFormState, quoteDeliveryAction } from "../delivery-actions";
 
-type Branch = { id: string; name: string };
+type Branch = { id: string; name: string; latitude: number; longitude: number; area: { latitude: number; longitude: number; radiusKm: number } | null };
 
 export function DeliveryRequestForm({ organizationId, slug, branches }: { organizationId: string; slug: string; branches: Branch[] }) {
+  const [branchId, setBranchId] = useState(branches[0]?.id ?? "");
+  const branch = branches.find((b) => b.id === branchId);
   const [quoted, quoteAction, quoting] = useActionState(quoteDeliveryAction.bind(null, organizationId), {} as DeliveryFormState);
   const [confirmed, confirmAction, confirming] = useActionState(confirmDeliveryAction.bind(null, organizationId, slug), {} as DeliveryFormState);
   // Show whichever step answered most recently (its message and the values it echoed back).
@@ -28,9 +31,16 @@ export function DeliveryRequestForm({ organizationId, slug, branches }: { organi
           name="branchId"
           required
           options={branches.map((b) => ({ value: b.id, label: b.name }))}
-          defaultValue={v?.branchId ?? branches[0]?.id}
+          value={branchId}
+          onChange={(e) => setBranchId(e.target.value)}
           error={e?.branchId}
         />
+        {branch?.area && distanceKm(branch.area, branch) > branch.area.radiusKm && (
+          <Alert tone="warning" title="This branch's pin is outside the delivery area">
+            Its map pin is {Math.round(distanceKm(branch.area, branch))} km from the centre of the area. If the pin is in the wrong place, fix it under
+            &quot;Pin in the wrong place?&quot; on your business page.
+          </Alert>
+        )}
       </section>
 
       <section className="flex flex-col gap-4">
@@ -41,8 +51,13 @@ export function DeliveryRequestForm({ organizationId, slug, branches }: { organi
         <Field label="Area (optional)" name="area" defaultValue={v?.area} error={e?.area} />
         <Field label="Landmark" name="landmark" required hint='For example "yellow gate opposite the church".' defaultValue={v?.landmark} error={e?.landmark} />
         <Field label="Instructions for the rider (optional)" name="instructions" defaultValue={v?.instructions} error={e?.instructions} />
-        <p className="text-sm text-fg-muted">Ask the customer to send their location on WhatsApp, then paste it below.</p>
-        <LocationPicker error={e?.latitude ?? e?.longitude} />
+        <LocationPicker
+          error={e?.latitude ?? e?.longitude}
+          area={branch?.area ?? null}
+          pickup={branch ? { latitude: branch.latitude, longitude: branch.longitude, label: branch.name } : null}
+          intro="Tap the map where the customer is. Zoom in to be exact. Or ask them to send their location on WhatsApp and paste it under Other ways."
+          gpsHint="Only if you are at the customer's place right now. Otherwise the pin lands where you are."
+        />
       </section>
 
       <section className="flex flex-col gap-4">

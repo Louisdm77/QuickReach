@@ -10,6 +10,7 @@ import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, buttonClasses, Card, DeliveryStatusBadge, StatusBadge } from "@/ui";
 import { AddBranchForm } from "../_components/add-branch-form";
+import { BranchPin } from "../_components/branch-pin-form";
 
 export const metadata: Metadata = { title: "Your business" };
 
@@ -120,6 +121,13 @@ export default async function BusinessPage({ params, searchParams }: PageProps<"
                 </p>
                 {b.landmark && <p className="text-fg-muted">Landmark: {b.landmark}</p>}
                 {b.phone && <p className="text-fg-muted">{formatPhoneNational(b.phone)}</p>}
+                <BranchPin
+                  organizationId={business.id}
+                  slug={business.slug}
+                  branch={{ id: b.id, name: b.name, latitude: b.latitude, longitude: b.longitude }}
+                  area={cities.find((c) => c.id === b.cityId)?.deliveryArea ?? null}
+                  canEdit={business.canManageBranches}
+                />
               </Card>
             </li>
           ))}

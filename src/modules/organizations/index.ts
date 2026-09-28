@@ -1,5 +1,6 @@
 export {
   branchSchema,
+  locationSchema,
   type BranchInput,
   phoneSchema,
   registerBusinessSchema,
