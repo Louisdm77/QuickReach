@@ -1,6 +1,6 @@
 -- Supabase Auth sign-ups create and maintain the QuickReach profile.
 begin;
-select plan(7);
+select plan(8);
 
 insert into auth.users (id, email, raw_user_meta_data)
 values ('11111111-1111-4111-8111-111111111111', 'Ada@Example.com', '{"display_name": "  Ada Obi  "}');
@@ -29,6 +29,11 @@ select is((select count(*)::int from identity.platform_role_grants
 select is((select count(*)::int from org.organization_members
            where user_id = '11111111-1111-4111-8111-111111111111'), 0,
   'signing up never grants organization access');
+
+insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data)
+values ('44444444-4444-4444-8444-444444444444', 'ngozi@gmail.example', now(), '{"full_name": "Ngozi Eze", "provider_id": "123"}');
+select is((select display_name from identity.users where id = '44444444-4444-4444-8444-444444444444'), 'Ngozi Eze',
+  'Google and Apple sign-ups use the name the provider sends');
 
 select * from finish();
 rollback;

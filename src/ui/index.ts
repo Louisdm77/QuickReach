@@ -7,4 +7,4 @@ export { LocationPicker, parseCoordinates } from "./location-picker";
 export { Checkbox, SelectField, StatusBadge } from "./select";
 export { DeliveryProgress, DeliveryStatusBadge, deliveryStatusLabel } from "./delivery-status";
 export { type MapMarker, MapView } from "./map/map-view";
-export { Logo } from "./logo";
+export { Logo, LogoMark } from "./logo";

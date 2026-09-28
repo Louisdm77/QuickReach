@@ -9,7 +9,7 @@ export default async function LandingPage() {
   return (
     <div className="flex min-h-full flex-1 flex-col bg-surface">
       <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-4">
-        <Logo />
+        <Logo size="lg" />
         <Link href="/sign-in" className="text-sm font-semibold text-primary">
           Sign in
         </Link>

@@ -4,6 +4,7 @@ import { safeNextPath } from "@/modules/identity";
 import { getSession } from "@/modules/identity/server";
 import { Alert, AuthShell } from "@/ui";
 import { SignInForm } from "../_components/account-forms";
+import { SocialButtons } from "../_components/social-buttons";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -12,6 +13,7 @@ const NOTICES: Record<string, { tone: "success" | "danger" | "info"; text: strin
   link_invalid: { tone: "danger", text: "That link is invalid or has expired. Please request a new one." },
   account_unavailable: { tone: "danger", text: "This account is not available. Contact QuickReach support." },
   confirmed: { tone: "success", text: "Your email is confirmed. Sign in to continue." },
+  social_failed: { tone: "danger", text: "That didn't work. Please try again, or use your email and password." },
 };
 
 export default async function SignInPage({ searchParams }: PageProps<"/sign-in">) {
@@ -25,6 +27,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   return (
     <AuthShell title="Sign in" subtitle="Welcome back to QuickReach.">
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+      <SocialButtons next={next} />
       <SignInForm next={next} />
     </AuthShell>
   );

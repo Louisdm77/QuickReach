@@ -1,6 +1,6 @@
 # Build status
 
-Last updated: 28 September 2026, one role per account, simpler screens, admin deliveries view.
+Last updated: 28 September 2026, Google and Apple sign-in, new brand mark.
 
 ## Done and tested
 
@@ -33,6 +33,8 @@ Last updated: 28 September 2026, one role per account, simpler screens, admin de
 | One role per account | An account is an admin, a business, or a rider, never two. Enforced by the database (migration 1200, which also closed the admin's own test business, cancelled its open deliveries and removed its rider record) and with clear messages in the app. New accounts choose "I have a business" or "I want to deliver"; signing in sends each person to their own area | pgTAP + integration + screen render tests |
 | Simpler screens | One frame for every area (logo, Admin / Business / Rider label, Account); business area with Deliveries and Branches tabs, deliveries first; delivery page with a 4-step progress bar; rider job page step by step; account page for settings and sign out; new front page. Marketplace choice hidden until it exists | screen render tests; screenshots reviewed |
 | Admin deliveries | `/ops/deliveries`: everything happening now or in the last 24 hours, stuck and locked jobs first, updating every 20 seconds. Admins can unlock codes, remove an unresponsive rider, or cancel before pickup, each with a recorded reason | integration + screen render tests |
+| Google and Apple sign-in | "Continue with Google / Apple" on sign-in and sign-up. Each button appears only once that provider is switched on in Supabase (read from Supabase's public settings). Names from Google/Apple fill the profile (migration 1300) | unit + pgTAP; hand-off to Supabase checked locally. Needs provider setup in Supabase (Google: free; Apple: paid Apple Developer account) |
+| Brand | New mark (a parcel with motion lines) and bold two-tone wordmark, used in every header, the browser tab icon, and phone home-screen icons (web app manifest) | screenshots reviewed |
 | Design system (start) | Colour tokens with dark mode, buttons, form fields with accessible errors, alerts, cards | used by all screens |
 
 ## Not built yet
