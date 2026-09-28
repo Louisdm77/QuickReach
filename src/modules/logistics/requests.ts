@@ -361,6 +361,8 @@ export type DeliveryDetail = DeliverySummary & {
   packageDescription: string | null;
   /** The rider doing the job, once one has accepted and until it is finished. */
   rider: { name: string; phone: string | null; vehicle: string | null } | null;
+  /** A rider took the job and handed it back; it is waiting for another rider. */
+  handedBack: boolean;
   canCancel: boolean;
   /** Secret key of the customer's tracking link (/t/<token>). */
   trackingToken: string;
@@ -376,11 +378,12 @@ export type DeliveryDetail = DeliverySummary & {
 export async function getOrganizationDelivery(actor: Actor, organizationId: string, reference: string): Promise<DeliveryDetail> {
   authorize(actor, "deliveries.view", { organizationId });
   const sql = db();
-  const [d] = await sql<{ id: string; reference: string; status: string; priority: string; size_class: string; currency: string; fee: bigint; created_at: Date; branch: string | null; pickup_code: string | null; dropoff_code: string | null; package_description: string | null; tracking_token: string; rider_name: string | null; rider_phone: string | null; rider_vehicle: string | null; breakdown: { lines?: { label: string; amount_minor: string }[] } | null }[]>`
+  const [d] = await sql<{ id: string; reference: string; status: string; priority: string; size_class: string; currency: string; fee: bigint; created_at: Date; branch: string | null; pickup_code: string | null; dropoff_code: string | null; package_description: string | null; tracking_token: string; rider_name: string | null; rider_phone: string | null; rider_vehicle: string | null; handed_back: boolean; breakdown: { lines?: { label: string; amount_minor: string }[] } | null }[]>`
     select d.id, d.reference, d.status, d.priority, d.size_class, d.currency, d.fee_minor as fee, d.created_at, b.name as branch,
            c.pickup_code, c.dropoff_code, q.breakdown, r.package_description, d.tracking_token,
            ru.display_name as rider_name, dr.contact_phone_e164 as rider_phone,
-           nullif(concat_ws(' ', v.color, v.make, v.model, v.plate_number::text), '') as rider_vehicle
+           nullif(concat_ws(' ', v.color, v.make, v.model, v.plate_number::text), '') as rider_vehicle,
+           exists (select 1 from logistics.delivery_assignments a where a.delivery_id = d.id and a.status = 'released') as handed_back
     from logistics.deliveries d
     left join fleet.drivers dr on dr.id = d.assigned_driver_id
     left join identity.users ru on ru.id = dr.user_id
@@ -414,6 +417,7 @@ export async function getOrganizationDelivery(actor: Actor, organizationId: stri
         ? { name: d.rider_name, phone: d.rider_phone, vehicle: d.rider_vehicle }
         : null,
     canCancel: ["pending", "searching_for_driver", "assigned", "at_pickup"].includes(d.status),
+    handedBack: d.handed_back && d.status === "searching_for_driver",
     trackingToken: d.tracking_token,
     riderPosition: await riderPositionFor(d.id),
     payment: await deliveryPaymentInfo(d.id),

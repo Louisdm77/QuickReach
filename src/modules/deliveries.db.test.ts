@@ -261,11 +261,23 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const back = await logistics.getOrganizationDelivery(owner, orgId, reference);
     expect(back.status).toBe("searching_for_driver");
     expect(back.rider).toBeNull();
-    // The rider who handed it back does not see it again; others do.
-    expect((await logistics.getRiderDashboard(rider)).openJobs.some((j) => j.reference === reference)).toBe(false);
+    expect(back.handedBack).toBe(true);
+    // Straight back to other riders (and free online riders get a text); the rider who handed it back
+    // doesn't see it for a while, then does again if nobody took it.
     const next = await makeRider();
     await logistics.setRiderOnline(next, true, "req");
+    expect((await logistics.getRiderDashboard(next)).openJobs.some((j) => j.reference === reference)).toBe(true);
+    expect((await logistics.getRiderDashboard(rider)).openJobs.some((j) => j.reference === reference)).toBe(false);
+    const [texts] = await sql<{ n: number }[]>`
+      select count(*)::int as n from engagement.notifications n
+      join platform.outbox_events e on e.id = n.source_event_id
+      where n.template_code = 'rider.new_job' and e.aggregate_id = ${back.id} and e.event_type = 'delivery.unassigned' and n.recipient_user_id = ${rider.userId}`;
+    expect(texts?.n).toBe(0); // not the rider who handed it back
+    await sql`update logistics.delivery_assignments set ended_at = now() - interval '20 minutes'
+              where driver_id = ${rider.driverId} and status = 'released'`;
+    expect((await logistics.getRiderDashboard(rider)).openJobs.some((j) => j.reference === reference)).toBe(true);
     await logistics.acceptJob(next, reference, "req");
+    expect((await logistics.getOrganizationDelivery(owner, orgId, reference)).handedBack).toBe(false);
 
     const stranger: Actor = { ...owner, userId: crypto.randomUUID(), memberships: [] };
     await expect(logistics.cancelDelivery(stranger, orgId, reference, "req")).rejects.toThrow();

@@ -18,7 +18,20 @@ export async function notifyDeliveryReleased(tx: Tx, deliveryId: string, sourceE
     where d.id = ${deliveryId}`;
   if (!d) return;
   await queueSms(tx, { template: "delivery.customer_on_the_way", phone: d.phone, organizationId: d.organization_id, sourceEventId, variables: { deliveryId } });
+  await alertFreeRiders(tx, deliveryId, sourceEventId);
+}
 
+/**
+ * Text online riders in the city who are free that a job is waiting (at most
+ * one such text per rider every few minutes). Riders who already said no to
+ * this job are left out.
+ */
+export async function alertFreeRiders(tx: Tx, deliveryId: string, sourceEventId: string): Promise<void> {
+  const [d] = await tx<{ city_id: string; area: string | null; line1: string }[]>`
+    select d.city_id, p.area, p.line1 from logistics.deliveries d
+    join logistics.delivery_stops p on p.delivery_id = d.id and p.kind = 'pickup'
+    where d.id = ${deliveryId}`;
+  if (!d) return;
   const riders = await tx<{ user_id: string; phone: string }[]>`
     select dr.user_id, dr.contact_phone_e164 as phone
     from fleet.drivers dr
@@ -28,6 +41,8 @@ export async function notifyDeliveryReleased(tx: Tx, deliveryId: string, sourceE
                       and j.status in ('assigned', 'at_pickup', 'picked_up', 'in_transit'))
       and not exists (select 1 from engagement.notifications n where n.recipient_user_id = dr.user_id
                       and n.template_code = 'rider.new_job' and n.created_at > now() - make_interval(mins => ${RIDER_ALERT_GAP_MIN}))
+      and not exists (select 1 from logistics.delivery_assignments a where a.delivery_id = ${deliveryId} and a.driver_id = dr.id
+                      and a.status in ('released', 'declined'))
     limit 50`;
   for (const r of riders) {
     await queueSms(tx, { template: "rider.new_job", phone: r.phone, userId: r.user_id, sourceEventId, variables: { area: d.area ?? d.line1 } });

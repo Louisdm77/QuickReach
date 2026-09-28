@@ -19,6 +19,7 @@ export {
   getRiderHistory,
   MAX_CODE_ATTEMPTS,
   type OpenJob,
+  HANDED_BACK_HIDDEN_MIN,
   RELEASE_REASONS,
   releaseJob,
   type ReleaseReason,

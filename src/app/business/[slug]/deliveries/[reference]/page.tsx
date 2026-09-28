@@ -137,7 +137,13 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
         </Card>
       ) : (
         d.status === "searching_for_driver" && (
-          <p className="text-sm text-fg-muted">Looking for a rider near you. This page updates by itself.</p>
+          d.handedBack ? (
+            <Alert tone="info" title="The rider couldn't do this one">
+              It&apos;s not cancelled: it went straight back to the other riders, and we&apos;re finding a new rider now. This page updates by itself.
+            </Alert>
+          ) : (
+            <p className="text-sm text-fg-muted">Looking for a rider near you. This page updates by itself.</p>
+          )
         )
       )}
 

@@ -7,7 +7,7 @@ import { recordRiderEarning } from "@/modules/payments/server";
 import { type CurrencyCode, money, type MoneyDto } from "@/platform/money";
 import type { DeliveryStatus } from "./delivery-machine";
 import { sendRefundAfterCancel, settleOnCancel } from "./delivery-payment";
-import { notifyPickedUp } from "./notify";
+import { alertFreeRiders, notifyPickedUp } from "./notify";
 import { onOrderDelivered, onOrderPickedUp } from "./order-deliveries";
 import { type Locked, lockDelivery, transition } from "./transitions";
 
@@ -168,9 +168,12 @@ async function listOpenJobs(rider: RiderRow): Promise<OpenJob[]> {
     left join pricing.price_quotes q on q.id = d.price_quote_id
     where d.status = 'searching_for_driver' and d.city_id = ${rider.city_id}
       and (d.required_vehicle_type is null or d.required_vehicle_type = ${rider.vehicle_type})
+      -- "Not for me" hides a job for good; a job this rider handed back comes
+      -- back for them too if nobody else has taken it after a while.
       and not exists (
         select 1 from logistics.delivery_assignments a
-        where a.delivery_id = d.id and a.driver_id = ${rider.id} and a.status in ('released', 'declined'))
+        where a.delivery_id = d.id and a.driver_id = ${rider.id}
+          and (a.status = 'declined' or (a.status = 'released' and a.ended_at > now() - make_interval(mins => ${HANDED_BACK_HIDDEN_MIN}))))
     order by d.priority = 'express' desc, d.status_changed_at
     limit 20`;
   return rows.map((r) => ({
@@ -373,6 +376,9 @@ export async function declineJob(actor: Actor, reference: string, requestId: str
   });
 }
 
+/** A rider who hands a job back doesn't see it again for this many minutes. */
+export const HANDED_BACK_HIDDEN_MIN = 15;
+
 export const RELEASE_REASONS = {
   cannot_reach_pickup: "I can't get to the pickup",
   vehicle_problem: "Problem with my motorcycle",
@@ -397,7 +403,9 @@ export async function releaseJob(actor: Actor, reference: string, reason: Releas
     await tx`update logistics.delivery_stops set arrived_at = null where delivery_id = ${d.id} and kind = 'pickup'`;
     await transition(tx, d.id, "unassign", { status: "searching_for_driver", assignedDriverId: null, assignedVehicleId: null }, reason);
     await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.released", resourceType: "delivery", resourceId: d.id, after: { driverId, reason } });
-    await emitEvent(tx, { type: "delivery.unassigned", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, reason } });
+    const eventId = await emitEvent(tx, { type: "delivery.unassigned", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, reason } });
+    // Straight back to the job list, and other free riders get a text.
+    await alertFreeRiders(tx, d.id, eventId);
   });
 }
 

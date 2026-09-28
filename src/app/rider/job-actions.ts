@@ -83,7 +83,9 @@ export async function declineJobAction(_prev: FormState, form: FormData): Promis
 export async function releaseJobAction(_prev: FormState, form: FormData): Promise<FormState> {
   const reason = formText(form, "reason");
   if (!(reason in RELEASE_REASONS)) return { fieldErrors: { reason: "Choose a reason." } };
-  return run("rider_release_job", (actor, rid) => releaseJob(actor, reference(form), reason as ReleaseReason, rid), "Job handed back.");
+  const result = await run("rider_release_job", (actor, rid) => releaseJob(actor, reference(form), reason as ReleaseReason, rid));
+  if (result.ok) redirect("/rider?handed_back=1");
+  return result;
 }
 
 /**

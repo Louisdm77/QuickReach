@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { VEHICLE_LABELS, type VehicleType } from "@/modules/fleet";
 import { getMyRiderProfile, myDocuments } from "@/modules/fleet/server";
 import { getActor, requireSession } from "@/modules/identity/server";
-import { getRiderDashboard } from "@/modules/logistics/server";
+import { getRiderDashboard, HANDED_BACK_HIDDEN_MIN } from "@/modules/logistics/server";
 import { getRiderEarnings } from "@/modules/payments/server";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
@@ -37,6 +37,11 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
   return (
     <>
       {query.applied && <Alert tone="success" title="Application sent">Next, upload your documents below.</Alert>}
+      {query.handed_back && (
+        <Alert tone="info" title="Job handed back">
+          It&apos;s back on the job list, and other riders have been told, so another rider can take it. It won&apos;t show for you for {HANDED_BACK_HIDDEN_MIN} minutes.
+        </Alert>
+      )}
 
       {profile.status === "pending_verification" && (
         <>
