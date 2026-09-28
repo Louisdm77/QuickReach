@@ -54,7 +54,7 @@ export async function getOperationsOverview(actor: Actor): Promise<OperationsOve
       order by c.name`,
     sql<{ status: string; n: number }[]>`
       select o.status, count(*)::int as n from org.organizations o
-      where o.is_demo = false and (${all} or exists (
+      where o.is_demo = false and exists (select 1 from org.vendors v where v.organization_id = o.id) and (${all} or exists (
         select 1 from org.vendor_branches b where b.organization_id = o.id and b.city_id = any(${sql.array(cityIds)}::uuid[])))
       group by o.status`,
     sql<{ status: string; n: number }[]>`

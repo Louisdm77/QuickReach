@@ -5,7 +5,8 @@ import { getBusinessOverview } from "@/modules/organizations/server";
 import { getBusinessEarnings } from "@/modules/payments/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
-import { Alert, Card } from "@/ui";
+import { Alert } from "@/ui";
+import { loadPayoutPanel, PayoutPanel } from "../../../_components/payout-panel";
 
 export const metadata: Metadata = { title: "Money" };
 
@@ -30,8 +31,9 @@ export default async function BusinessMoneyPage({ params }: PageProps<"/business
     throw error;
   });
   let money;
+  let panel;
   try {
-    money = await getBusinessEarnings(actor, business.id);
+    [money, panel] = await Promise.all([getBusinessEarnings(actor, business.id), loadPayoutPanel(actor, { kind: "organization", organizationId: business.id })]);
   } catch {
     return <Alert tone="info">Your role in this business doesn&apos;t include money.</Alert>;
   }
@@ -41,16 +43,13 @@ export default async function BusinessMoneyPage({ params }: PageProps<"/business
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-bold">Money</h1>
         <p className="text-fg-muted">
-          When customers order from your shop, you get the full price of your items. QuickReach keeps only the delivery fee. We send your money to your bank
-          account.
+          When customers order from your shop, you get the full price of your items. QuickReach keeps only the delivery fee. Once an order is delivered, the
+          money is in your balance and you can withdraw it to your bank.
         </p>
       </div>
 
-      <Card className="flex flex-col gap-1 border-2 border-primary">
-        <span className="text-sm text-fg-muted">QuickReach owes you</span>
-        <span className="text-3xl font-extrabold tabular-nums">{format(fromDto(money.owed))}</span>
-        <span className="text-xs text-fg-muted">For orders already delivered.</span>
-      </Card>
+      <PayoutPanel data={panel} who={{ kind: "organization", organizationId: business.id, slug: business.slug }} />
+
       <dl className="grid grid-cols-2 gap-3">
         <div className="flex flex-col gap-1 rounded-[var(--radius-md)] border border-border bg-bg p-4">
           <dt className="text-sm text-fg-muted">On the way</dt>
@@ -89,26 +88,6 @@ export default async function BusinessMoneyPage({ params }: PageProps<"/business
         )}
       </section>
 
-      <section className="flex flex-col gap-2" aria-labelledby="paid-h">
-        <h2 id="paid-h" className="font-semibold">
-          Paid to you
-        </h2>
-        {money.payouts.length === 0 ? (
-          <p className="text-sm text-fg-muted">Nothing sent yet.</p>
-        ) : (
-          <ul className="flex flex-col divide-y divide-border rounded-[var(--radius-lg)] border border-border bg-bg text-sm">
-            {money.payouts.map((p, i) => (
-              <li key={`${p.at.toISOString()}-${i}`} className="flex items-center justify-between gap-3 p-3">
-                <span className="flex flex-col">
-                  <span className="font-medium">{day.format(p.at)}</span>
-                  {p.note && <span className="text-fg-muted">{p.note}</span>}
-                </span>
-                <span className="font-bold tabular-nums">{format(fromDto(p.amount))}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
     </>
   );
 }

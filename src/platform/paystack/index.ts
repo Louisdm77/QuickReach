@@ -11,6 +11,17 @@ const BASE = "https://api.paystack.co";
 
 export class PaystackError extends Error {
   override name = "PaystackError";
+  /** HTTP status of Paystack's answer; 0 when there was no answer (timeout or network). */
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+  /** Paystack clearly said no (so nothing happened on their side). */
+  get refused(): boolean {
+    return this.status >= 400 && this.status < 500;
+  }
 }
 
 /** True when Paystack keys are configured for this environment. */
@@ -28,16 +39,21 @@ function secret(): string {
 }
 
 async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers: { authorization: `Bearer ${secret()}`, "content-type": "application/json" },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    signal: AbortSignal.timeout(10_000),
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${secret()}`, "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(10_000),
+      cache: "no-store",
+    });
+  } catch (error) {
+    throw new PaystackError(`paystack ${path} gave no answer: ${error instanceof Error ? error.message : "unknown"}`, 0);
+  }
   const json = (await res.json().catch(() => null)) as { status?: boolean; message?: string; data?: T } | null;
   if (!res.ok || !json?.status || json.data === undefined) {
-    throw new PaystackError(`paystack ${path} failed (${res.status}): ${json?.message ?? "no message"}`);
+    throw new PaystackError(`paystack ${path} failed (${res.status}): ${json?.message ?? "no message"}`, res.status);
   }
   return json.data;
 }
@@ -83,6 +99,50 @@ export async function createRefund(input: { reference: string; amountMinor: bigi
     amount: input.amountMinor.toString(),
     merchant_note: input.merchantNote,
   });
+}
+
+// ------------------------------------------------------------ transfers
+
+export type Bank = { name: string; code: string };
+let bankCache: { at: number; banks: Bank[] } | null = null;
+
+/** Nigerian banks Paystack can send money to (cached for 12 hours). */
+export async function listBanks(): Promise<Bank[]> {
+  if (bankCache && Date.now() - bankCache.at < 12 * 60 * 60 * 1000) return bankCache.banks;
+  const data = await call<{ name: string; code: string; active: boolean; is_deleted?: boolean }[]>("GET", "/bank?country=nigeria&currency=NGN&perPage=200");
+  const banks = data.filter((b) => b.active && !b.is_deleted).map((b) => ({ name: b.name, code: b.code }));
+  bankCache = { at: Date.now(), banks };
+  return banks;
+}
+
+/** The name on a bank account, from the bank (so money never goes to a mistyped account). */
+export async function resolveAccount(accountNumber: string, bankCode: string): Promise<{ accountName: string }> {
+  const data = await call<{ account_name: string }>("GET", `/bank/resolve?account_number=${encodeURIComponent(accountNumber)}&bank_code=${encodeURIComponent(bankCode)}`);
+  return { accountName: data.account_name };
+}
+
+export async function createTransferRecipient(input: { name: string; accountNumber: string; bankCode: string; currency: string }): Promise<{ recipientCode: string; bankName: string }> {
+  const data = await call<{ recipient_code: string; details?: { bank_name?: string } }>("POST", "/transferrecipient", {
+    type: "nuban",
+    name: input.name,
+    account_number: input.accountNumber,
+    bank_code: input.bankCode,
+    currency: input.currency,
+  });
+  return { recipientCode: data.recipient_code, bankName: data.details?.bank_name ?? "" };
+}
+
+/** Sends money from the QuickReach Paystack balance. `reference` makes a retry safe. */
+export async function initiateTransfer(input: { amountMinor: bigint; currency: string; recipientCode: string; reference: string; reason: string }): Promise<{ transferCode: string; status: string }> {
+  const data = await call<{ transfer_code: string; status: string }>("POST", "/transfer", {
+    source: "balance",
+    amount: input.amountMinor.toString(),
+    currency: input.currency,
+    recipient: input.recipientCode,
+    reference: input.reference,
+    reason: input.reason,
+  });
+  return { transferCode: data.transfer_code, status: data.status };
 }
 
 /** Paystack signs each webhook body with HMAC-SHA512 using the secret key. */

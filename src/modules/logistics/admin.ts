@@ -67,7 +67,7 @@ export async function listDeliveriesForOps(actor: Actor, view: "open" | "today")
     pay_status: string | null;
     refund_status: string | null;
   }[]>`
-    select d.reference, d.status, c.name as city, o.display_name as business,
+    select d.reference, d.status, c.name as city, case when o.slug = 'personal-sends' then p.contact_name || ' (personal send)' else o.display_name end as business,
            p.area as pickup_area, p.line1 as pickup_line1, x.area as dropoff_area, x.line1 as dropoff_line1,
            x.contact_name as recipient_name, x.contact_phone_e164 as recipient_phone,
            u.display_name as rider_name, dr.contact_phone_e164 as rider_phone,

@@ -28,11 +28,12 @@ export function SignInForm({ next }: { next: string }) {
   );
 }
 
-export function SignUpForm() {
+export function SignUpForm({ role }: { role: string }) {
   const [state, action] = useActionState(signUpAction, initial);
   if (state.message) return <Alert tone="success" title="Almost done">{state.message}</Alert>;
   return (
     <form action={action} className="flex flex-col gap-4" noValidate>
+      <input type="hidden" name="role" value={role} />
       {state.error && <Alert tone="danger">{state.error}</Alert>}
       <Field label="Your name" name="displayName" autoComplete="name" required defaultValue={state.values?.displayName} error={state.fieldErrors?.displayName} />
       <Field label="Email" name="email" type="email" autoComplete="email" required defaultValue={state.values?.email} error={state.fieldErrors?.email} />

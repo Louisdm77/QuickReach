@@ -40,13 +40,19 @@ async function render(template: string, v: Record<string, string>): Promise<stri
     if (!o || o.status !== "pending") return null;
     return `QuickReach: new order ${o.reference}. Open your Orders tab to accept it.`;
   }
-  const [d] = await sql<{ business: string; token: string; code: string | null; status: string }[]>`
-    select o.display_name as business, d.tracking_token as token, c.dropoff_code as code, d.status
+  const [d] = await sql<{ business: string; token: string; code: string | null; status: string; sender: string | null }[]>`
+    select o.display_name as business, d.tracking_token as token, c.dropoff_code as code, d.status,
+           case when o.slug = 'personal-sends' then p.contact_name end as sender
     from logistics.deliveries d join org.organizations o on o.id = d.organization_id
+    join logistics.delivery_stops p on p.delivery_id = d.id and p.kind = 'pickup'
     left join logistics.delivery_codes c on c.delivery_id = d.id
     where d.id = ${v.deliveryId ?? ""}`;
   if (!d || d.status === "cancelled") return null; // nothing to announce any more
   const link = `${coreEnv().APP_URL}/t/${d.token}`;
+  if (template === "delivery.customer_on_the_way" && d.sender) {
+    return `QuickReach: ${d.sender} sent you a package. Track it: ${link} When you receive it, give the rider this code: ${d.code}`;
+  }
+  if (template === "delivery.customer_picked_up" && d.sender) return `QuickReach: the rider has the package from ${d.sender} and is on the way. Track it: ${link}`;
   if (template === "delivery.customer_on_the_way") {
     return `${d.business}: your order is being delivered by QuickReach. Track it: ${link} When you receive it, give the rider this code: ${d.code}`;
   }

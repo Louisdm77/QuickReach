@@ -25,6 +25,14 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
         <p className="text-fg-muted">Choose a shop, add what you want, pay online, and a rider brings it to you.</p>
       </div>
 
+      <Link href="/send/new" className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border-2 border-primary/40 bg-primary/5 p-4">
+        <span className="flex flex-col">
+          <span className="font-bold">Send a package to someone</span>
+          <span className="text-sm text-fg-muted">A rider collects it from you and delivers it anywhere in town.</span>
+        </span>
+        <span className="font-semibold text-primary">Send →</span>
+      </Link>
+
       <form className="flex flex-col gap-2 sm:flex-row sm:items-end" role="search">
         {cities.length > 1 && (
           <label className="flex flex-col gap-1 text-sm font-medium">

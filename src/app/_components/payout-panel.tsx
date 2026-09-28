@@ -1,0 +1,105 @@
+import type { Actor } from "@/modules/access";
+import { bankList, getPayoutAccount, listWithdrawals, type PayoutOwner, payoutSummary } from "@/modules/payments/server";
+import { format, fromDto, toMajorString } from "@/platform/money";
+import { paystackConfigured } from "@/platform/paystack";
+import { Card } from "@/ui";
+import { saveBankAccountAction, withdrawAction } from "../_lib/withdraw-actions";
+import { BankAccountForm, WithdrawForm } from "./payout-forms";
+
+const day = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" });
+const STATUS: Record<string, [string, string]> = {
+  processing: ["On its way", "text-warning"],
+  paid: ["Sent", "text-success"],
+  failed: ["Failed, money returned to your balance", "text-danger"],
+  reversed: ["Returned by the bank, money back in your balance", "text-danger"],
+};
+
+/**
+ * "Your balance": what QuickReach owes, the bank account, withdrawing, and
+ * past payments. Used by riders (Earnings) and businesses (Money).
+ */
+export async function loadPayoutPanel(actor: Actor, owner: PayoutOwner) {
+  const enabled = paystackConfigured();
+  const [summary, account, history, banks] = await Promise.all([
+    payoutSummary(actor, owner),
+    getPayoutAccount(actor, owner),
+    listWithdrawals(actor, owner),
+    enabled ? bankList() : Promise.resolve([]),
+  ]);
+  return { summary, account, history, banks, enabled };
+}
+
+export function PayoutPanel({
+  data: { summary, account, history, banks, enabled },
+  who,
+}: {
+  data: Awaited<ReturnType<typeof loadPayoutPanel>>;
+  who: { kind: "driver" } | { kind: "organization"; organizationId: string; slug: string };
+}) {
+  const available = fromDto(summary.available);
+  const minimum = fromDto(summary.minimum);
+  const canWithdraw = enabled && account && available.amountMinor >= minimum.amountMinor && fromDto(summary.onTheWay).amountMinor === 0n;
+
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="balance-h">
+      <Card className="flex flex-col gap-4 border-2 border-primary">
+        <div>
+          <h2 id="balance-h" className="text-sm text-fg-muted">
+            Your balance
+          </h2>
+          <p className="text-3xl font-extrabold tabular-nums">{format(available)}</p>
+          {fromDto(summary.onTheWay).amountMinor > 0n && <p className="text-sm text-warning">{format(fromDto(summary.onTheWay))} on its way to your bank</p>}
+        </div>
+
+        {!enabled ? (
+          <p className="text-sm text-fg-muted">Withdrawing to your bank isn&apos;t switched on yet. QuickReach pays you by bank transfer in the meantime.</p>
+        ) : (
+          <>
+            {account ? (
+              <div className="rounded-[var(--radius-md)] bg-surface p-3 text-sm">
+                <p className="text-fg-muted">Money goes to</p>
+                <p className="font-semibold">
+                  {account.accountName} · {account.bankName} ••••{account.last4}
+                </p>
+              </div>
+            ) : (
+              <p className="text-sm font-medium">Add your bank account to withdraw your money.</p>
+            )}
+            {banks.length > 0 ? (
+              <BankAccountForm action={saveBankAccountAction.bind(null, who)} banks={banks} hasAccount={Boolean(account)} />
+            ) : (
+              <p className="text-sm text-danger">We couldn&apos;t load the list of banks. Please refresh the page.</p>
+            )}
+            {canWithdraw ? (
+              <WithdrawForm action={withdrawAction.bind(null, who, available.currency)} available={toMajorString(available).replace(/\.00$/, "")} />
+            ) : (
+              account &&
+              fromDto(summary.onTheWay).amountMinor === 0n && (
+                <p className="text-sm text-fg-muted">You can withdraw once your balance is at least {format(minimum, "en-NG", { hideZeroMinor: true })}.</p>
+              )
+            )}
+          </>
+        )}
+      </Card>
+
+      {history.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <h3 className="font-semibold">Money sent to you</h3>
+          <ul className="flex flex-col divide-y divide-border rounded-[var(--radius-lg)] border border-border bg-bg text-sm">
+            {history.map((w) => (
+              <li key={w.id} className="flex items-start justify-between gap-3 p-3">
+                <span className="flex flex-col">
+                  <span className="font-medium">{day.format(w.at)}</span>
+                  <span className={STATUS[w.status]?.[1] ?? "text-fg-muted"}>{STATUS[w.status]?.[0] ?? w.status}</span>
+                  {w.to && <span className="text-fg-muted">To {w.to}</span>}
+                  {w.note && <span className="text-fg-muted">Bank transfer by QuickReach: {w.note}</span>}
+                </span>
+                <span className="font-bold tabular-nums">{format(fromDto(w.amount))}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}

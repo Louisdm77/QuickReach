@@ -36,7 +36,12 @@ export function LocationPicker({
   gpsHint = "Only if you are standing at the place right now.",
   intro = "Move the map until the red pin is exactly on the place, or tap the place. Zoom in to be exact.",
   search,
+  fieldPrefix = "",
+  legend = "Exact location",
 }: {
+  legend?: string;
+  /** Names the hidden fields `${prefix}Latitude` etc., so one form can hold two pickers. */
+  fieldPrefix?: string;
   error?: string | undefined;
   defaultValue?: Point | null;
   /** The delivery area, drawn as a circle. */
@@ -141,21 +146,24 @@ export function LocationPicker({
   const markers: MapMarker[] = [
     ...(pickup ? [{ latitude: pickup.latitude, longitude: pickup.longitude, label: pickup.label, tone: "pickup" as const }] : []),
   ];
-  const errorId = error ? "location-error" : undefined;
+  const field = (name: string) => (fieldPrefix ? `${fieldPrefix}${name[0]!.toUpperCase()}${name.slice(1)}` : name);
+  const errorId = error ? `${fieldPrefix || "location"}-error` : undefined;
+  const searchId = `${fieldPrefix || "place"}-search`;
+  const resultsId = `${fieldPrefix || "place"}-results`;
   return (
     <fieldset className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-border p-4" aria-describedby={errorId}>
-      <legend className="px-1 text-sm font-medium">Exact location</legend>
+      <legend className="px-1 text-sm font-medium">{legend}</legend>
       <p className="text-sm text-fg-muted">
         {intro}
         {area ? " The green circle is the area QuickReach delivers to." : ""}
       </p>
       {search && (
         <div className="relative flex flex-col gap-1.5">
-          <label htmlFor="place-search" className="text-sm font-medium">
+          <label htmlFor={searchId} className="text-sm font-medium">
             Search an address or landmark
           </label>
           <input
-            id="place-search"
+            id={searchId}
             type="search"
             value={query}
             onChange={(e) => {
@@ -168,10 +176,10 @@ export function LocationPicker({
             placeholder="For example: Bodija Market, or 12 Ring Road"
             autoComplete="off"
             className="min-h-12 rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 text-base"
-            aria-controls="place-results"
+            aria-controls={resultsId}
           />
           {(searching || results) && (
-            <div id="place-results" className="rounded-[var(--radius-md)] border border-border bg-bg shadow-sm" role="listbox" aria-label="Search results">
+            <div id={resultsId} className="rounded-[var(--radius-md)] border border-border bg-bg shadow-sm" role="listbox" aria-label="Search results">
               {searching && !results && <p className="p-3 text-sm text-fg-muted">Searching...</p>}
               {results?.length === 0 && (
                 <p className="p-3 text-sm text-fg-muted">No matches. Try a nearby landmark or the area name, or move the map to the place.</p>
@@ -254,9 +262,9 @@ export function LocationPicker({
           {error}
         </p>
       )}
-      <input type="hidden" name="latitude" value={point?.latitude ?? ""} />
-      <input type="hidden" name="longitude" value={point?.longitude ?? ""} />
-      <input type="hidden" name="accuracyM" value={point?.accuracyM ?? ""} />
+      <input type="hidden" name={field("latitude")} value={point?.latitude ?? ""} />
+      <input type="hidden" name={field("longitude")} value={point?.longitude ?? ""} />
+      <input type="hidden" name={field("accuracyM")} value={point?.accuracyM ?? ""} />
     </fieldset>
   );
 }

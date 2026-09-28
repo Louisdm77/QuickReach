@@ -377,6 +377,13 @@ export type DeliveryDetail = DeliverySummary & {
 
 export async function getOrganizationDelivery(actor: Actor, organizationId: string, reference: string): Promise<DeliveryDetail> {
   authorize(actor, "deliveries.view", { organizationId });
+  const [found] = await db()<{ id: string }[]>`select id from logistics.deliveries where organization_id = ${organizationId} and reference = ${reference}`;
+  if (!found) throw NotFoundError("delivery");
+  return deliveryDetail(found.id);
+}
+
+/** Everything about one delivery, for the person who booked it. Callers check access first. */
+export async function deliveryDetail(deliveryId: string): Promise<DeliveryDetail> {
   const sql = db();
   const [d] = await sql<{ id: string; reference: string; status: string; priority: string; size_class: string; currency: string; fee: bigint; created_at: Date; branch: string | null; pickup_code: string | null; dropoff_code: string | null; package_description: string | null; tracking_token: string; rider_name: string | null; rider_phone: string | null; rider_vehicle: string | null; handed_back: boolean; breakdown: { lines?: { label: string; amount_minor: string }[] } | null }[]>`
     select d.id, d.reference, d.status, d.priority, d.size_class, d.currency, d.fee_minor as fee, d.created_at, b.name as branch,
@@ -392,7 +399,7 @@ export async function getOrganizationDelivery(actor: Actor, organizationId: stri
     left join org.vendor_branches b on b.id = d.pickup_branch_id
     left join logistics.delivery_codes c on c.delivery_id = d.id
     left join pricing.price_quotes q on q.id = d.price_quote_id
-    where d.organization_id = ${organizationId} and d.reference = ${reference}`;
+    where d.id = ${deliveryId}`;
   if (!d) throw NotFoundError("delivery");
   const [stops, history] = await Promise.all([
     sql<DeliveryDetail["stops"]>`

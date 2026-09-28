@@ -41,3 +41,32 @@ export type DeliveryRequestInput = z.infer<typeof deliveryRequestSchema>;
  * fake jobs); verification removes the limit.
  */
 export const UNVERIFIED_DAILY_LIMIT = 5;
+
+const lat = z.coerce.number({ message: "Set the location on the map." }).min(-90).max(90);
+const lng = z.coerce.number({ message: "Set the location on the map." }).min(-180).max(180);
+const accuracy = z.coerce.number().int().min(0).max(100_000).nullable().catch(null);
+
+/** What a person types to send a package to someone. Prices are never part of it. */
+export const sendPackageSchema = z.object({
+  senderName: z.string().trim().min(2, "Enter your name.").max(80),
+  senderPhone: phoneSchema,
+  pickupLine1: z.string().trim().min(3, "Enter the pickup address.").max(300),
+  pickupArea: optionalText(120),
+  pickupLandmark: z.string().trim().min(3, "Add a landmark the rider can find.").max(200),
+  pickupLatitude: lat,
+  pickupLongitude: lng,
+  pickupAccuracyM: accuracy,
+  recipientName: z.string().trim().min(2, "Enter the name of the person receiving it.").max(80),
+  recipientPhone: phoneSchema,
+  line1: z.string().trim().min(3, "Enter the delivery address.").max(300),
+  area: optionalText(120),
+  landmark: z.string().trim().min(3, "Add a landmark the rider can find.").max(200),
+  instructions: optionalText(300),
+  latitude: lat,
+  longitude: lng,
+  accuracyM: accuracy,
+  sizeClass: z.enum(["envelope", "small", "medium", "large"], { message: "Choose the package size." }),
+  packageDescription: z.string().trim().min(2, "Say what you're sending, for example: a phone charger.").max(200),
+});
+
+export type SendPackageInput = z.infer<typeof sendPackageSchema>;

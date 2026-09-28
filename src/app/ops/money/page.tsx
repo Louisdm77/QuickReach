@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getActor } from "@/modules/identity/server";
-import { type DayFigures, getMoneyReport } from "@/modules/payments/server";
+import { type DayFigures, getMoneyReport, listRecentWithdrawals } from "@/modules/payments/server";
 import { type CurrencyCode, format, fromDto, money } from "@/platform/money";
 import { Alert, Card } from "@/ui";
 
@@ -18,6 +18,7 @@ export default async function OpsMoneyPage() {
   } catch {
     return <Alert tone="info">Your role doesn&apos;t include money reports.</Alert>;
   }
+  const withdrawals = await listRecentWithdrawals(actor).catch(() => []);
   const c = report.currency;
   const m = (v: bigint) => format(money(v, c), "en-NG", { hideZeroMinor: true });
 
@@ -82,6 +83,31 @@ export default async function OpsMoneyPage() {
           </div>
         </details>
       </section>
+
+      {withdrawals.length > 0 && (
+        <section className="flex flex-col gap-2" aria-labelledby="withdrawals-heading">
+          <h2 id="withdrawals-heading" className="font-semibold">
+            Withdrawals on their way or failed
+          </h2>
+          <p className="text-sm text-fg-muted">Riders and businesses withdraw to their own bank accounts through Paystack. Keep enough money in the Paystack balance.</p>
+          <ul className="flex flex-col overflow-hidden rounded-[var(--radius-lg)] border border-border bg-bg text-sm">
+            {withdrawals.map((w) => (
+              <li key={w.id} className={`flex items-start justify-between gap-3 border-b border-border p-3 last:border-b-0 ${w.status === "failed" || w.status === "reversed" ? "bg-danger/5" : ""}`}>
+                <span className="flex flex-col">
+                  <span className="font-medium">
+                    {w.who} <span className="text-xs font-normal text-fg-muted">({w.kind})</span>
+                  </span>
+                  <span className="text-fg-muted">
+                    {dateTime.format(w.at)} · {w.status === "processing" || w.status === "pending" ? "On its way" : w.status === "failed" ? "Failed, returned to their balance" : "Reversed by the bank, returned to their balance"}
+                    {w.failure ? ` · ${w.failure}` : ""}
+                  </span>
+                </span>
+                <span className="font-bold tabular-nums">{format(fromDto(w.amount))}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <section className="flex flex-col gap-2" aria-labelledby="payouts-heading">

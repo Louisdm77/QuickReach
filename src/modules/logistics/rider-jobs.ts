@@ -159,7 +159,7 @@ export async function getRiderDashboard(actor: Actor): Promise<RiderDashboard> {
 
 async function listOpenJobs(rider: RiderRow): Promise<OpenJob[]> {
   const rows = await db()<{ reference: string; business: string; pickup_area: string | null; pickup_line1: string; pickup_landmark: string | null; dropoff_area: string | null; size_class: string; priority: string; distance_m: number | null; fee: bigint; currency: string; since: Date }[]>`
-    select d.reference, o.display_name as business, p.area as pickup_area, p.line1 as pickup_line1, p.landmark as pickup_landmark,
+    select d.reference, case when o.slug = 'personal-sends' then p.contact_name || ' (personal send)' else o.display_name end as business, p.area as pickup_area, p.line1 as pickup_line1, p.landmark as pickup_landmark,
            x.area as dropoff_area, d.size_class, d.priority, q.distance_m, coalesce(d.rider_pay_minor, 0) as fee, d.currency, d.status_changed_at as since
     from logistics.deliveries d
     join org.organizations o on o.id = d.organization_id
@@ -193,7 +193,9 @@ async function listOpenJobs(rider: RiderRow): Promise<OpenJob[]> {
 async function findActiveJob(driverId: string): Promise<RiderJob | null> {
   const sql = db();
   const [d] = await sql<{ id: string; reference: string; status: DeliveryStatus; business: string; size_class: string; priority: string; package_description: string | null; fee: bigint; currency: string; distance_m: number | null; pickup_attempts: number; dropoff_attempts: number }[]>`
-    select d.id, d.reference, d.status, o.display_name as business, d.size_class, d.priority, r.package_description,
+    select d.id, d.reference, d.status,
+           case when o.slug = 'personal-sends' then (select ps.contact_name from logistics.delivery_stops ps where ps.delivery_id = d.id and ps.kind = 'pickup') || ' (personal send)'
+                else o.display_name end as business, d.size_class, d.priority, r.package_description,
            coalesce(d.rider_pay_minor, 0) as fee, d.currency, q.distance_m, coalesce(c.pickup_attempts, 0)::int as pickup_attempts,
            coalesce(c.dropoff_attempts, 0)::int as dropoff_attempts
     from logistics.deliveries d
@@ -465,7 +467,7 @@ export async function getRiderHistory(actor: Actor, limit = 100): Promise<RiderH
     currency: string;
   }[]>`
     select d.reference, coalesce(a.responded_at, a.offered_at) as taken_at, a.ended_at, a.status as assignment_status, a.release_reason,
-           d.status as delivery_status, o.display_name as business,
+           d.status as delivery_status, case when o.slug = 'personal-sends' then p.contact_name || ' (personal send)' else o.display_name end as business,
            coalesce(p.area, p.line1) as pickup_area, coalesce(x.area, x.line1) as dropoff_area, d.rider_pay_minor as pay, d.currency
     from logistics.delivery_assignments a
     join logistics.deliveries d on d.id = a.delivery_id

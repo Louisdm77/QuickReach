@@ -15,7 +15,7 @@ const who: { userId: string; actor: Actor | null } = { userId: "", actor: null }
 
 vi.mock("@/modules/identity/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/modules/identity/server")>()),
-  getSession: async () => ({ userId: who.userId, email: null, assuranceLevel: "aal2", mfaVerifiedAt: new Date() }),
+  getSession: async () => (who.userId ? { userId: who.userId, email: null, assuranceLevel: "aal2", mfaVerifiedAt: new Date() } : null),
   requireSession: async () => ({ userId: who.userId, email: null, assuranceLevel: "aal2", mfaVerifiedAt: new Date() }),
   requirePlatformStaff: async () => ({ session: { userId: who.userId }, actor: who.actor }),
   getActor: async () => who.actor,
@@ -89,7 +89,17 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const html = await render(Start());
     expect(html).toContain("I have a business");
     expect(html).toContain("I want to deliver");
-    expect(html).toContain("I want to buy");
+    expect(html).toContain("I want to buy or send");
+    // Signing up starts with the same choice, then the account form for it.
+    who.userId = ""; // signed out
+    const { default: SignUp } = await import("./(auth)/sign-up/page");
+    const choose = await render(SignUp({ searchParams: Promise.resolve({}) } as never));
+    expect(choose).toContain("What do you want to do?");
+    expect(choose).toContain("/sign-up?as=rider");
+    // (The page with the form also has the async Google button, which this simple renderer can't draw; the form itself is checked.)
+    const { SignUpForm } = await import("./(auth)/_components/account-forms");
+    expect(await render(<SignUpForm role="rider" />)).toContain('name="role" value="rider"');
+    await as(newcomerId);
   });
 
   it("a business owner registers and waits for approval", async () => {
@@ -274,7 +284,8 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     expect(history).toContain("Screen Test Foods");
     const { default: Earnings } = await import("./rider/earnings/page");
     const earnings = await render(Earnings());
-    expect(earnings).toContain("QuickReach owes you");
+    expect(earnings).toContain("Your balance");
+    expect(earnings).toContain("Withdrawing to your bank isn&#x27;t switched on yet"); // no Paystack keys in this test
     expect(earnings).toContain("Screen Test Foods");
 
     await as(adminId);
@@ -341,6 +352,29 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
       expect(detail).toContain("2 × Screen Test Amala");
       expect(detail).toContain("Screen Buyer");
 
+      // Sending a package to someone.
+      const { default: NewSend } = await import("./send/new/page");
+      const sendForm = await render(NewSend());
+      expect(sendForm).toContain("Pickup location");
+      expect(sendForm).toContain("Drop-off location");
+      expect(sendForm).toContain('name="pickupLatitude"');
+      const sendInput = {
+        senderName: "Screen Buyer", senderPhone: "+2348059990000", pickupLine1: "7 Ring Road", pickupArea: "Ring Road", pickupLandmark: "Near the roundabout",
+        pickupLatitude: 7.3686, pickupLongitude: 3.8712, pickupAccuracyM: null, recipientName: "Screen Friend", recipientPhone: "+2348059991234",
+        line1: "2 Bodija Estate", area: "Bodija", landmark: "Near the gate", instructions: null, latitude: 7.4352, longitude: 3.9133, accuracyM: null,
+        sizeClass: "envelope" as const, packageDescription: "Birthday card",
+      };
+      const sendQuote = await logistics.quotePersonalDelivery(buyer, sendInput, "req_screens");
+      const { reference: sendRef } = await logistics.createPersonalDelivery(buyer, sendQuote.quoteId, sendInput, "req_screens");
+      const { default: Sends } = await import("./send/page");
+      const sends = await render(Sends());
+      expect(sends).toContain("To Screen Friend");
+      expect(sends).toContain("Waiting for payment");
+      const { default: SendDetail } = await import("./send/[reference]/page");
+      const sendPage = await render(SendDetail({ params: Promise.resolve({ reference: sendRef }), searchParams: Promise.resolve({}) } as never));
+      expect(sendPage).toContain("Birthday card");
+      expect(sendPage).toContain("Pay now");
+
       await as(ownerId);
       const { default: ShopOrders } = await import("./business/[slug]/orders/page");
       const fresh = await render(ShopOrders({ params: Promise.resolve({ slug }) } as never));
@@ -351,7 +385,8 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
       expect(await render(ShopOrders({ params: Promise.resolve({ slug }) } as never))).toContain("Ready for pickup");
       const { default: BusinessMoney } = await import("./business/[slug]/money/page");
       const money = await render(BusinessMoney({ params: Promise.resolve({ slug }) } as never));
-      expect(money).toContain("QuickReach owes you");
+      expect(money).toContain("Your balance");
+      expect(money).toContain("Add your bank account"); // Paystack keys are set here
       expect(money).toContain(orderRef);
 
       await as(adminId);

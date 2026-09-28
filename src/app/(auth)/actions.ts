@@ -15,6 +15,7 @@ import { getSession } from "@/modules/identity/server";
 import { coreEnv } from "@/platform/config/env";
 import { logger } from "@/platform/logging";
 import { supabaseServer } from "@/platform/supabase";
+import { FIRST_PAGE, isSignUpRole } from "../_components/role-choices";
 
 /**
  * Account server actions. Every input is re-validated here (the browser checks
@@ -52,11 +53,14 @@ export async function signUpAction(_prev: FormState, form: FormData): Promise<Fo
   const parsed = signUpSchema.safeParse({ ...values, password: text(form, "password"), confirmPassword: text(form, "confirmPassword") });
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
 
+  // What they chose before signing up decides where the new account goes first.
+  const role = text(form, "role");
+  const first = isSignUpRole(role) ? FIRST_PAGE[role] : "/start";
   const supabase = await supabaseServer();
   const { data, error } = await supabase.auth.signUp({
     email: parsed.data.email,
     password: parsed.data.password,
-    options: { data: { display_name: parsed.data.displayName }, emailRedirectTo: callbackUrl("/home") },
+    options: { data: { display_name: parsed.data.displayName, ...(isSignUpRole(role) ? { intended_role: role } : {}) }, emailRedirectTo: callbackUrl(first) },
   });
   if (error) {
     log.warn({ operation: "sign_up", code: error.code, status: error.status }, "sign up failed");
@@ -66,7 +70,7 @@ export async function signUpAction(_prev: FormState, form: FormData): Promise<Fo
     return { error: "We couldn't create your account right now. Please try again.", values };
   }
   // When email confirmation is switched off (test environments), the person is signed in straight away.
-  if (data.session) redirect("/start" as Route);
+  if (data.session) redirect(first as Route);
   // Same message whether or not the address already had an account.
   return { message: "Check your email for a link to confirm your address. The link works in this browser only." };
 }

@@ -1,5 +1,5 @@
 import "server-only";
-import type { Sql, Tx } from "@/platform/db";
+import { db, type Sql, type Tx } from "@/platform/db";
 import { AppError } from "@/platform/errors";
 
 /**
@@ -31,4 +31,16 @@ export async function assertCanBecome(sql: Sql | Tx, userId: string, wanted: Acc
       `This is ${WHAT[current]}. Each account can only be one thing, so please sign up with a different email for this.`,
     );
   }
+}
+
+/** What someone chose ("buy or send", "business", "deliver") before signing up with email, if anything. */
+export async function getIntendedRole(userId: string): Promise<"customer" | "business" | "rider" | null> {
+  let role: string | null | undefined;
+  try {
+    const [row] = await db()<{ role: string | null }[]>`select raw_user_meta_data ->> 'intended_role' as role from auth.users where id = ${userId}`;
+    role = row?.role;
+  } catch {
+    return null; // only a convenience: without it, people choose again on the start page
+  }
+  return role === "customer" || role === "business" || role === "rider" ? role : null;
 }

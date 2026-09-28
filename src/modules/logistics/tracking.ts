@@ -104,7 +104,7 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
     x_lat: number;
     x_lng: number;
   }[]>`
-    select d.id, d.status, o.display_name as business, d.created_at, d.delivered_at, d.status_changed_at,
+    select d.id, d.status, case when o.slug = 'personal-sends' then p.contact_name else o.display_name end as business, d.created_at, d.delivered_at, d.status_changed_at,
            u.display_name as rider_name, nullif(concat_ws(' ', v.color, v.make, v.model), '') as vehicle,
            extensions.st_y(p.point) as p_lat, extensions.st_x(p.point) as p_lng,
            x.area, x.line1, extensions.st_y(x.point) as x_lat, extensions.st_x(x.point) as x_lng

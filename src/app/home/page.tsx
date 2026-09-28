@@ -1,8 +1,9 @@
 import type { Route } from "next";
 import { redirect } from "next/navigation";
 import { getMyRiderProfile } from "@/modules/fleet/server";
-import { getActor, requireSession } from "@/modules/identity/server";
+import { getActor, getIntendedRole, requireSession } from "@/modules/identity/server";
 import { listMyBusinesses } from "@/modules/organizations/server";
+import { FIRST_PAGE } from "../_components/role-choices";
 
 /**
  * Sends each person to their own area after signing in: admins to the admin
@@ -18,5 +19,7 @@ export default async function HomeRedirect() {
   if (open[0]) redirect(`/business/${open[0].slug}` as Route);
   if (rider && rider.status !== "offboarded") redirect("/rider");
   if (actor?.customerId) redirect("/shop");
-  redirect("/start");
+  // No role yet: go where they said they wanted to go when they signed up.
+  const intended = await getIntendedRole(session.userId);
+  redirect(intended ? FIRST_PAGE[intended] : "/start");
 }

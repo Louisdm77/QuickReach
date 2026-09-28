@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { JSONValue } from "postgres";
 import { type Actor, authorize } from "@/modules/access";
 import {
+  applyTransferEvent,
   cancelOpenIntents,
   createDeliveryIntent,
   finishWebhookEvent,
@@ -41,7 +42,7 @@ const CHECKOUT_MINUTES = 30;
 
 export const paymentsRequired = (): boolean => paystackConfigured();
 
-type PendingDelivery = { id: string; organization_id: string; status: string; reference: string; currency: string; fee_minor: bigint; slug: string };
+export type PendingDelivery = { id: string; organization_id: string; status: string; reference: string; currency: string; fee_minor: bigint; slug: string };
 
 async function loadForPayment(tx: Tx, organizationId: string, reference: string): Promise<PendingDelivery> {
   const [d] = await tx<PendingDelivery[]>`
@@ -56,21 +57,39 @@ async function loadForPayment(tx: Tx, organizationId: string, reference: string)
 /** Returns the Paystack page to send the business to (reusing a still-valid one). */
 export async function startDeliveryCheckout(actor: Actor, organizationId: string, reference: string, requestId: string): Promise<{ checkoutUrl: string }> {
   authorize(actor, "deliveries.create", { organizationId });
+  return openDeliveryCheckout(
+    actor.userId,
+    (tx) => loadForPayment(tx, organizationId, reference),
+    (d) => `/business/${d.slug}/deliveries/${d.reference}?payment=return`,
+    requestId,
+  );
+}
+
+/**
+ * Opens (or reuses) Paystack's payment page for a delivery waiting for
+ * payment. `load` finds and locks the delivery for the person paying.
+ */
+export async function openDeliveryCheckout(
+  payerUserId: string,
+  load: (tx: Tx) => Promise<PendingDelivery>,
+  callbackPath: (d: PendingDelivery) => string,
+  requestId: string,
+): Promise<{ checkoutUrl: string }> {
   if (!paymentsRequired()) throw new AppError("conflict", "payment.not_enabled", "Online payment isn't switched on yet.");
-  const prepared = await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
-    const d = await loadForPayment(tx, organizationId, reference);
+  const prepared = await withTransaction({ actorId: payerUserId, actorType: "user", requestId }, async (tx) => {
+    const d = await load(tx);
     if (d.status !== "pending") throw ConflictError("payment.not_needed", "This delivery doesn't need paying for.");
     const latest = await latestDeliveryIntent(tx, d.id);
     if (latest?.status === "successful") throw ConflictError("payment.already_paid", "This delivery is already paid for.");
     if (latest && latest.status === "initiated" && latest.checkout_url && latest.expires_at.getTime() > Date.now() + 2 * 60_000) {
       return { kind: "reuse", url: latest.checkout_url } as const;
     }
-    const [who] = await tx<{ email: string | null }[]>`select email::text as email from identity.users where id = ${actor.userId}`;
+    const [who] = await tx<{ email: string | null }[]>`select email::text as email from identity.users where id = ${payerUserId}`;
     const providerRef = `QRP-${randomBytes(9).toString("base64url")}`;
     const intent = await createDeliveryIntent(tx, {
-      organizationId,
+      organizationId: d.organization_id,
       deliveryId: d.id,
-      payerUserId: actor.userId,
+      payerUserId,
       reference: providerRef,
       currency: d.currency,
       amountMinor: d.fee_minor,
@@ -87,10 +106,10 @@ export async function startDeliveryCheckout(actor: Actor, organizationId: string
     amountMinor: intent.amount_minor,
     currency: intent.currency,
     reference: intent.provider_reference,
-    callbackUrl: `${coreEnv().APP_URL}/business/${delivery.slug}/deliveries/${delivery.reference}?payment=return`,
+    callbackUrl: `${coreEnv().APP_URL}${callbackPath(delivery)}`,
     metadata: { delivery_reference: delivery.reference, payment_intent_id: intent.id },
   });
-  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, (tx) => setCheckoutUrl(tx, intent.id, authorizationUrl));
+  await withTransaction({ actorId: payerUserId, actorType: "user", requestId }, (tx) => setCheckoutUrl(tx, intent.id, authorizationUrl));
   return { checkoutUrl: authorizationUrl };
 }
 
@@ -210,6 +229,12 @@ export async function handlePaystackWebhook(rawBody: string, signature: string |
       const ref = (data.transaction_reference ?? (data.transaction as { reference?: string } | undefined)?.reference) as string | undefined;
       if (ref) await recordRefundProcessed(tx, { reference: ref, amountMinor: BigInt(Number(data.amount ?? 0)), providerRefundId: String(data.id ?? "") });
       return finishWebhookEvent(tx, stored, ref ? "processed" : "ignored");
+    }
+    // Withdrawals to riders' and businesses' bank accounts.
+    if ((type === "transfer.success" || type === "transfer.failed" || type === "transfer.reversed") && typeof data.reference === "string") {
+      const reason = typeof data.reason === "string" && type !== "transfer.success" ? data.reason : null;
+      const applied = await applyTransferEvent(tx, type, data.reference, reason);
+      return finishWebhookEvent(tx, stored, applied ? "processed" : "ignored");
     }
     return finishWebhookEvent(tx, stored, "ignored");
   });
