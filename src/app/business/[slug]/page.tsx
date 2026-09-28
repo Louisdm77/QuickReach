@@ -3,11 +3,12 @@ import type { Route } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getActor } from "@/modules/identity/server";
+import { UNVERIFIED_DAILY_LIMIT } from "@/modules/logistics";
 import { listOrganizationDeliveries } from "@/modules/logistics/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
-import { Alert, buttonClasses, Card, DeliveryStatusBadge } from "@/ui";
+import { Alert, buttonClasses, DeliveryStatusBadge } from "@/ui";
 
 export const metadata: Metadata = { title: "Deliveries" };
 
@@ -22,7 +23,7 @@ export default async function BusinessHome({ params, searchParams }: PageProps<"
     if (isAppError(error) && error.kind === "not_found") notFound();
     throw error;
   });
-  const canDeliver = business.status === "active" && business.usesLogistics;
+  const canDeliver = (business.status === "active" || business.status === "pending_verification") && business.usesLogistics;
   const [query, deliveries] = await Promise.all([
     searchParams,
     canDeliver ? listOrganizationDeliveries(actor, business.id, 30).catch(() => []) : Promise.resolve([]),
@@ -31,23 +32,12 @@ export default async function BusinessHome({ params, searchParams }: PageProps<"
   const active = deliveries.filter((d) => ACTIVE.includes(d.status));
   const past = deliveries.filter((d) => !ACTIVE.includes(d.status));
 
-  if (business.status !== "active") {
+  if (business.status !== "active" && business.status !== "pending_verification") {
     return (
       <>
-        {query.registered && <Alert tone="success" title="Application sent">Thanks! QuickReach will check your details.</Alert>}
-        {business.status === "pending_verification" && (
-          <Card className="flex flex-col gap-3">
-            <p className="text-sm font-semibold uppercase tracking-wide text-warning">Waiting for approval</p>
-            <h1 className="text-xl font-bold">We&apos;re checking your business</h1>
-            <p className="text-fg-muted">QuickReach may call your branch number. Once approved, you can request deliveries right here.</p>
-            <Link href={`${base}/branches` as Route} className="text-sm font-semibold text-primary">
-              Check your branch pin is right →
-            </Link>
-          </Card>
-        )}
         {business.status === "rejected" && (
-          <Alert tone="danger" title="Not approved">
-            {business.reviewNote ?? "Contact QuickReach for details."}
+          <Alert tone="danger" title="Blocked">
+            {business.reviewNote ?? "This business can't request deliveries. Contact QuickReach."}
           </Alert>
         )}
         {business.status === "suspended" && <Alert tone="danger" title="Suspended">Contact QuickReach.</Alert>}
@@ -57,11 +47,21 @@ export default async function BusinessHome({ params, searchParams }: PageProps<"
   }
 
   if (!canDeliver) {
-    return <Alert tone="info" title="Approved">Deliveries are not switched on for this business. Contact QuickReach.</Alert>;
+    return <Alert tone="info">Deliveries are not switched on for this business. Contact QuickReach.</Alert>;
   }
 
   return (
     <>
+      {query.registered && (
+        <Alert tone="success" title="You're all set">
+          Your business is ready. Request your first delivery below.
+        </Alert>
+      )}
+      {business.status === "pending_verification" && (
+        <Alert tone="info" title="Not verified yet">
+          You can request up to {UNVERIFIED_DAILY_LIMIT} deliveries a day. QuickReach will call you to verify your business, which removes the limit.
+        </Alert>
+      )}
       <Link href={`${base}/deliveries/new` as Route} className={`${buttonClasses("primary", true)} min-h-14 text-base`}>
         + Request a delivery
       </Link>

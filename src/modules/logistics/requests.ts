@@ -10,7 +10,7 @@ import { AppError, ConflictError, NotFoundError, ValidationError } from "@/platf
 import { canonicalJson } from "@/platform/idempotency";
 import { referenceCode } from "@/platform/ids";
 import { type CurrencyCode, type MoneyDto, toDto } from "@/platform/money";
-import type { DeliveryRequestInput } from "./validation";
+import { type DeliveryRequestInput, UNVERIFIED_DAILY_LIMIT } from "./validation";
 
 /**
  * Deliveries requested directly by a business (orders from WhatsApp,
@@ -75,14 +75,29 @@ async function loadContext(tx: Tx, organizationId: string, branchId: string): Pr
 }
 
 function assertCanRequest(ctx: Context): void {
-  if (ctx.orgStatus !== "active") {
-    throw new AppError("forbidden", "delivery.business_not_approved", "Your business must be approved by QuickReach before you can request deliveries.");
+  if (ctx.orgStatus !== "active" && ctx.orgStatus !== "pending_verification") {
+    throw new AppError("forbidden", "delivery.business_blocked", "This business can't request deliveries. Contact QuickReach.");
   }
   if (!ctx.usesLogistics) {
     throw new AppError("forbidden", "delivery.logistics_not_enabled", "Deliveries are not switched on for this business. Contact QuickReach.");
   }
   if (ctx.branch.cityStatus !== "pilot" && ctx.branch.cityStatus !== "live") {
     throw new AppError("forbidden", "delivery.city_not_open", "QuickReach deliveries have not opened in this city yet.");
+  }
+}
+
+async function assertUnderDailyLimit(tx: Tx, ctx: Context): Promise<void> {
+  if (ctx.orgStatus === "active") return;
+  const [{ today } = { today: 0 }] = await tx<{ today: number }[]>`
+    select count(*)::int as today from logistics.deliveries
+    where organization_id = ${ctx.organizationId}
+      and created_at >= date_trunc('day', now() at time zone ${ctx.branch.timeZone}) at time zone ${ctx.branch.timeZone}`;
+  if (today >= UNVERIFIED_DAILY_LIMIT) {
+    throw new AppError(
+      "forbidden",
+      "delivery.unverified_daily_limit",
+      `Businesses that aren't verified yet can request ${UNVERIFIED_DAILY_LIMIT} deliveries a day. QuickReach will verify you soon, which removes the limit.`,
+    );
   }
 }
 
@@ -166,6 +181,7 @@ export async function quoteDelivery(actor: Actor, organizationId: string, input:
   return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const ctx = await loadContext(tx, organizationId, input.branchId);
     assertCanRequest(ctx);
+    await assertUnderDailyLimit(tx, ctx);
     const { quote, ruleSetId, distanceM } = await priceFor(tx, ctx, input);
 
     const breakdown: JSONValue = {
@@ -230,6 +246,9 @@ export async function createDeliveryRequest(
 
     const ctx = await loadContext(tx, organizationId, input.branchId);
     assertCanRequest(ctx);
+    // Lock the business so two quick confirms can't both slip under the daily limit.
+    await tx`select 1 from org.organizations where id = ${organizationId} for update`;
+    await assertUnderDailyLimit(tx, ctx);
     const { serviceAreaId } = await priceFor(tx, ctx, input); // re-checks the area is still served
 
     let externalRefId: string | null = null;

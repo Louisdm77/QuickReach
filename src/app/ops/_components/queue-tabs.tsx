@@ -1,7 +1,19 @@
 import Link from "next/link";
 import type { Route } from "next";
 
-export function QueueTabs({ base, view, pendingCount }: { base: string; view: "pending" | "reviewed"; pendingCount: number | null }) {
+export function QueueTabs({
+  base,
+  view,
+  pendingCount,
+  pendingLabel = "Waiting for review",
+  reviewedLabel = "Recently reviewed",
+}: {
+  base: string;
+  view: "pending" | "reviewed";
+  pendingCount: number | null;
+  pendingLabel?: string;
+  reviewedLabel?: string;
+}) {
   const tab = (key: "pending" | "reviewed", label: string) => (
     <Link
       href={(key === "pending" ? base : `${base}?view=reviewed`) as Route}
@@ -13,8 +25,8 @@ export function QueueTabs({ base, view, pendingCount }: { base: string; view: "p
   );
   return (
     <div className="flex gap-2">
-      {tab("pending", pendingCount === null ? "Waiting for review" : `Waiting for review (${pendingCount})`)}
-      {tab("reviewed", "Recently reviewed")}
+      {tab("pending", pendingCount === null ? pendingLabel : `${pendingLabel} (${pendingCount})`)}
+      {tab("reviewed", reviewedLabel)}
     </div>
   );
 }

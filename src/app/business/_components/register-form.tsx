@@ -38,7 +38,7 @@ export function RegisterBusinessForm({ cities, vendorTypes }: { cities: CityOpti
         <BranchFields cities={cities} values={v} errors={e} />
       </section>
 
-      <SubmitButton pendingLabel="Sending...">Send for approval</SubmitButton>
+      <SubmitButton pendingLabel="Setting up...">Create my business</SubmitButton>
     </form>
   );
 }

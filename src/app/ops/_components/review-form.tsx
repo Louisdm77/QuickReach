@@ -11,9 +11,15 @@ import type { FormState } from "../../_lib/form-state";
 export function ReviewForm({
   action,
   requireInPersonCheck = false,
+  approveLabel = "Approve",
+  rejectLabel = "Not approved",
+  notePlaceholder = "Required if not approving: tell them what to fix.",
 }: {
   action: (prev: FormState, form: FormData) => Promise<FormState>;
   requireInPersonCheck?: boolean;
+  approveLabel?: string;
+  rejectLabel?: string;
+  notePlaceholder?: string;
 }) {
   const [state, formAction, pending] = useActionState(action, {} as FormState);
   if (state.ok) return <Alert tone="success">{state.message}</Alert>;
@@ -34,17 +40,17 @@ export function ReviewForm({
           rows={2}
           maxLength={1000}
           className="rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 text-base"
-          placeholder="Required if not approving: tell them what to fix."
+          placeholder={notePlaceholder}
           aria-invalid={state.fieldErrors?.note ? true : undefined}
         />
         {state.fieldErrors?.note && <span className="text-danger">{state.fieldErrors.note}</span>}
       </label>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" name="decision" value="approve" disabled={pending}>
-          Approve
+          {approveLabel}
         </Button>
         <Button type="submit" name="decision" value="reject" variant="secondary" disabled={pending}>
-          Not approved
+          {rejectLabel}
         </Button>
       </div>
     </form>

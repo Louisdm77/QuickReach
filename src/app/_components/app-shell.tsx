@@ -28,7 +28,7 @@ export function AppShell({
   area?: Area;
   homeHref: string;
   /** Shown under the logo, for example the business name. */
-  title?: string;
+  title?: React.ReactNode;
   tabs?: Tab[];
   wide?: boolean;
   children: React.ReactNode;
@@ -55,7 +55,7 @@ export function AppShell({
         </div>
         {(title || tabs) && (
           <div className={`mx-auto w-full ${width} px-4`}>
-            {title && <p className="truncate pb-1 text-xl font-bold">{title}</p>}
+            {title && <div className="truncate pb-1 text-xl font-bold">{title}</div>}
             {tabs && <TabNav tabs={tabs} label={`${area ?? "Main"} sections`} />}
           </div>
         )}

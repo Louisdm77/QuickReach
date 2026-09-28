@@ -36,7 +36,7 @@ export default async function OpsOverviewPage() {
   type Href = "/ops/businesses" | "/ops/riders" | "/ops/deliveries";
   const candidates: ({ text: string; href?: Href } | null)[] = [
     overview.businesses.pendingVerification > 0
-      ? { text: `${overview.businesses.pendingVerification} businesses waiting for review`, href: "/ops/businesses" as const }
+      ? { text: `${overview.businesses.pendingVerification} new businesses to verify`, href: "/ops/businesses" as const }
       : null,
     overview.riders.pendingVerification > 0
       ? { text: `${overview.riders.pendingVerification} riders waiting for review`, href: "/ops/riders" as const }
@@ -99,7 +99,7 @@ export default async function OpsOverviewPage() {
           Businesses and riders
         </h2>
         <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
-          <Stat label="Approved businesses" value={overview.businesses.active} note={`${overview.businesses.pendingVerification} waiting for review`} />
+          <Stat label="Verified businesses" value={overview.businesses.active} note={`${overview.businesses.pendingVerification} not verified yet`} />
           <Stat label="Approved riders" value={overview.riders.active} note={`${overview.riders.pendingVerification} waiting for review`} />
           <Stat label="Riders online now" value={overview.riders.online} />
         </dl>

@@ -27,8 +27,8 @@ export default async function NewDeliveryPage({ params }: PageProps<"/business/[
       <PageTitle back={{ href: `/business/${slug}`, label: "All deliveries" }} sub="For an order from WhatsApp, Instagram, a phone call or your shop.">
         Request a delivery
       </PageTitle>
-      {business.status !== "active" ? (
-        <Alert tone="info">You can request deliveries once QuickReach has approved your business.</Alert>
+      {business.status !== "active" && business.status !== "pending_verification" ? (
+        <Alert tone="info">This business can&apos;t request deliveries. Contact QuickReach.</Alert>
       ) : !business.usesLogistics ? (
         <Alert tone="info">Deliveries are not switched on for this business. Contact QuickReach.</Alert>
       ) : (

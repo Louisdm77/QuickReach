@@ -35,6 +35,7 @@ Last updated: 28 September 2026, Google and Apple sign-in, new brand mark.
 | Admin deliveries | `/ops/deliveries`: everything happening now or in the last 24 hours, stuck and locked jobs first, updating every 20 seconds. Admins can unlock codes, remove an unresponsive rider, or cancel before pickup, each with a recorded reason | integration + screen render tests |
 | Google and Apple sign-in | "Continue with Google / Apple" on sign-in and sign-up. Each button appears only once that provider is switched on in Supabase (read from Supabase's public settings). Names from Google/Apple fill the profile (migration 1300) | unit + pgTAP; hand-off to Supabase checked locally. Needs provider setup in Supabase (Google: free; Apple: paid Apple Developer account) |
 | Brand | New mark (a parcel with motion lines) and bold two-tone wordmark, used in every header, the browser tab icon, and phone home-screen icons (web app manifest) | screenshots reviewed |
+| Business verification | New businesses request deliveries straight away, up to 5 a day, until an admin verifies them ("Verify" gives a Verified badge and removes the limit; "Block" stops them with a reason) | integration + screen render tests |
 | Design system (start) | Colour tokens with dark mode, buttons, form fields with accessible errors, alerts, cards | used by all screens |
 
 ## Not built yet

@@ -136,9 +136,9 @@ export function launchReadiness(city: CityReadiness, overview: OperationsOvervie
     },
     {
       key: "businesses",
-      label: "Approved businesses",
+      label: "Verified businesses",
       done: overview.businesses.active > 0,
-      detail: `${overview.businesses.active} approved, ${overview.businesses.pendingVerification} waiting`,
+      detail: `${overview.businesses.active} verified, ${overview.businesses.pendingVerification} not verified yet`,
     },
     {
       key: "status",

@@ -79,11 +79,10 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     ...overrides,
   });
 
-  it("refuses requests until the business is approved and the city is open", async () => {
-    await expect(logistics.quoteDelivery(owner, orgId, request(), "req")).rejects.toThrow(/approved/);
-    await orgs.reviewBusiness(admin, orgId, { decision: "approve", note: null }, "req");
+  it("refuses requests until the city is open", async () => {
     await sql`update geo.cities set status = 'planned' where id = ${ibadanId}`;
     await expect(logistics.quoteDelivery(owner, orgId, request(), "req")).rejects.toThrow(/not opened/);
+    await orgs.reviewBusiness(admin, orgId, { decision: "approve", note: null }, "req");
   });
 
   it("will not open a city without an area and prices", async () => {
@@ -328,5 +327,39 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await expect(
       fleet.applyAsRider(owner.userId, { phone: "+2348031230098", cityId: city!.id, vehicleType: "motorcycle", plateNumber: "OWN-123", make: null, model: null, color: null }, "req"),
     ).rejects.toThrow(/This is a business account/);
+  });
+
+  it("lets new businesses start at once, 5 a day until verified; blocked ones can't", async () => {
+    const newOwnerId = crypto.randomUUID();
+    await sql`insert into auth.users (id, email, email_confirmed_at) values (${newOwnerId}, ${`new-${newOwnerId.slice(0, 8)}@example.com`}, now())`;
+    const { slug } = await orgs.registerBusiness(
+      newOwnerId,
+      { businessName: "Brand New Shop", vendorType: "social_seller", sellsOnMarketplace: false, usesLogistics: true, branchName: "Main", cityId: ibadanId, line1: "9 Bodija Road", area: "Bodija", landmark: "Near the church", phone: "+2348031239999", ...BODIJA, accuracyM: 15 },
+      "req",
+    );
+    const [org] = await sql<{ id: string; branch: string }[]>`
+      select o.id, (select id from org.vendor_branches b where b.organization_id = o.id limit 1) as branch from org.organizations o where o.slug = ${slug}`;
+    const newOwner: Actor = { userId: newOwnerId, platformRoles: [], memberships: [{ organizationId: org!.id, role: "owner", branchIds: null }], driverId: null, customerId: null, mfaVerifiedAt: null };
+    const req = () => request({ branchId: org!.branch });
+    for (let i = 0; i < 5; i++) {
+      const q = await logistics.quoteDelivery(newOwner, org!.id, req(), "req");
+      await logistics.createDeliveryRequest(newOwner, org!.id, q.quoteId, req(), "req");
+    }
+    await expect(logistics.quoteDelivery(newOwner, org!.id, req(), "req")).rejects.toThrow(/5 deliveries a day/);
+    await orgs.reviewBusiness(admin, org!.id, { decision: "approve", note: null }, "req");
+    await logistics.quoteDelivery(newOwner, org!.id, req(), "req"); // verified: no limit
+
+    const blockedId = crypto.randomUUID();
+    await sql`insert into auth.users (id, email, email_confirmed_at) values (${blockedId}, ${`blk-${blockedId.slice(0, 8)}@example.com`}, now())`;
+    const b = await orgs.registerBusiness(
+      blockedId,
+      { businessName: "Blocked Shop", vendorType: "social_seller", sellsOnMarketplace: false, usesLogistics: true, branchName: "Main", cityId: ibadanId, line1: "1 Road", area: null, landmark: "Near the gate", phone: "+2348031238888", ...BODIJA, accuracyM: null },
+      "req",
+    );
+    const [borg] = await sql<{ id: string; branch: string }[]>`
+      select o.id, (select id from org.vendor_branches x where x.organization_id = o.id limit 1) as branch from org.organizations o where o.slug = ${b.slug}`;
+    await orgs.reviewBusiness(admin, borg!.id, { decision: "reject", note: "Fake details" }, "req");
+    const blocked: Actor = { ...newOwner, userId: blockedId, memberships: [{ organizationId: borg!.id, role: "owner", branchIds: null }] };
+    await expect(logistics.quoteDelivery(blocked, borg!.id, request({ branchId: borg!.branch }), "req")).rejects.toThrow(/can't request deliveries/);
   });
 });

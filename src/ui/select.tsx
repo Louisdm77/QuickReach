@@ -87,3 +87,16 @@ export function StatusBadge({ status }: { status: string }) {
     </span>
   );
 }
+
+/** A business's standing, in the words businesses and admins use. */
+export function BusinessBadge({ status }: { status: string }) {
+  const map: Record<string, [string, string]> = {
+    pending_verification: ["Not verified yet", "bg-warning/15 text-warning"],
+    active: ["✓ Verified", "bg-success/15 text-success"],
+    rejected: ["Blocked", "bg-danger/15 text-danger"],
+    suspended: ["Suspended", "bg-danger/15 text-danger"],
+    closed: ["Closed", "bg-surface text-fg-muted"],
+  };
+  const [label, tone] = map[status] ?? [status.replaceAll("_", " "), "bg-surface text-fg-muted"];
+  return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${tone}`}>{label}</span>;
+}

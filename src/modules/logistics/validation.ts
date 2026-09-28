@@ -34,3 +34,10 @@ export const deliveryRequestSchema = z.object({
 });
 
 export type DeliveryRequestInput = z.infer<typeof deliveryRequestSchema>;
+
+/**
+ * New businesses can request deliveries straight away. Until QuickReach
+ * verifies them they are limited to this many a day (protects riders from
+ * fake jobs); verification removes the limit.
+ */
+export const UNVERIFIED_DAILY_LIMIT = 5;

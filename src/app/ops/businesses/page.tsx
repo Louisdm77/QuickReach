@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { getActor } from "@/modules/identity/server";
 import { listBusinessApplications } from "@/modules/organizations/server";
 import { formatPhoneNational } from "@/platform/phone";
-import { Alert, Card, StatusBadge } from "@/ui";
+import { Alert, BusinessBadge, Card } from "@/ui";
 import { reviewBusinessAction } from "../actions";
 import { QueueTabs } from "../_components/queue-tabs";
 import { ReviewForm } from "../_components/review-form";
@@ -27,12 +27,12 @@ export default async function OpsBusinessesPage({ searchParams }: PageProps<"/op
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-3">
         <h1 className="text-2xl font-bold">Businesses</h1>
-        <p className="text-sm text-fg-muted">Check each business before it can take orders or request riders. Call the branch number and check the map pin.</p>
-        <QueueTabs base="/ops/businesses" view={view} pendingCount={view === "pending" ? applications.length : null} />
+        <p className="text-sm text-fg-muted">New businesses can already request up to 5 deliveries a day. Call them and check the map pin, then verify them to remove the limit, or block them.</p>
+        <QueueTabs base="/ops/businesses" view={view} pendingCount={view === "pending" ? applications.length : null} pendingLabel="Not verified yet" reviewedLabel="Recently checked" />
       </div>
 
       {applications.length === 0 && (
-        <p className="text-sm text-fg-muted">{view === "pending" ? "No businesses are waiting for review." : "No businesses reviewed yet."}</p>
+        <p className="text-sm text-fg-muted">{view === "pending" ? "Every business is checked." : "No businesses checked yet."}</p>
       )}
 
       <ul className="flex flex-col gap-4">
@@ -48,7 +48,7 @@ export default async function OpsBusinessesPage({ searchParams }: PageProps<"/op
                     {a.sellsOnMarketplace ? " · Marketplace" : ""}
                   </p>
                 </div>
-                <StatusBadge status={a.status} />
+                <BusinessBadge status={a.status} />
               </div>
 
               <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
@@ -64,12 +64,12 @@ export default async function OpsBusinessesPage({ searchParams }: PageProps<"/op
                   <dd>{a.contactPhone ? <a className="text-primary" href={`tel:${a.contactPhone}`}>{formatPhoneNational(a.contactPhone)}</a> : "Not given"}</dd>
                 </div>
                 <div>
-                  <dt className="text-fg-muted">Applied</dt>
+                  <dt className="text-fg-muted">Joined</dt>
                   <dd>{dateTime.format(a.createdAt)}</dd>
                 </div>
                 {a.reviewedAt && (
                   <div>
-                    <dt className="text-fg-muted">Reviewed</dt>
+                    <dt className="text-fg-muted">Checked</dt>
                     <dd>{dateTime.format(a.reviewedAt)}</dd>
                   </div>
                 )}
@@ -98,7 +98,7 @@ export default async function OpsBusinessesPage({ searchParams }: PageProps<"/op
               </div>
 
               {a.reviewNote && <p className="text-sm"><span className="text-fg-muted">Note: </span>{a.reviewNote}</p>}
-              {a.status === "pending_verification" && <ReviewForm action={reviewBusinessAction.bind(null, a.id)} />}
+              {a.status === "pending_verification" && <ReviewForm action={reviewBusinessAction.bind(null, a.id)} approveLabel="Verify" rejectLabel="Block" notePlaceholder="Required if blocking: the reason (the business will see it)." />}
             </Card>
           </li>
         ))}

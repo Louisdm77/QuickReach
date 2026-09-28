@@ -22,7 +22,7 @@ export default async function RegisterBusinessPage() {
   const [cities, vendorTypes] = await Promise.all([listCities(), listVendorTypes()]);
   return (
     <AppShell area="Business" homeHref="/home">
-      <PageTitle back={{ href: "/home", label: "Back" }} sub="We check every business before it can request deliveries. It usually takes a day.">
+      <PageTitle back={{ href: "/home", label: "Back" }} sub="You can request deliveries as soon as you finish. QuickReach will call to verify you.">
         Register your business
       </PageTitle>
       <RegisterBusinessForm cities={cities} vendorTypes={vendorTypes} />

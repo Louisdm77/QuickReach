@@ -29,7 +29,7 @@ export async function reviewBusinessAction(organizationId: string, _prev: FormSt
   }
   revalidatePath("/ops/businesses");
   revalidatePath("/ops");
-  return { ok: true, message: parsed.data.decision === "approve" ? "Approved." : "Marked as not approved." };
+  return { ok: true, message: parsed.data.decision === "approve" ? "Verified. Their daily limit is removed." : "Blocked. They can no longer request deliveries." };
 }
 
 export async function reviewRiderAction(driverId: string, _prev: FormState, form: FormData): Promise<FormState> {

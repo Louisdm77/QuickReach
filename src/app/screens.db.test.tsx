@@ -112,7 +112,8 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
       BusinessLayout({ params: Promise.resolve({ slug }), children: await BusinessHome({ params: Promise.resolve({ slug }), searchParams: Promise.resolve({ registered: "1" }) } as never) } as never),
     );
     expect(page).toContain("Screen Test Foods");
-    expect(page).toContain("Waiting for approval");
+    expect(page).toContain("Not verified yet");
+    expect(page).toContain("Request a delivery");
     expect(page).toContain("Branches");
     const { default: Branches } = await import("./business/[slug]/branches/page");
     expect(await render(Branches({ params: Promise.resolve({ slug }) } as never))).toContain("Beside the bank");
