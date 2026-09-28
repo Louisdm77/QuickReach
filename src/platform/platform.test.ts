@@ -5,7 +5,7 @@ import { parseCoreEnv, parsePaymentsEnv } from "./config/env";
 import { AppError, ConflictError, NotFoundError, RateLimitedError, toErrorResponse } from "./errors";
 import { assertValidIdempotencyKey, canonicalJson, decide, fingerprint } from "./idempotency";
 import { isUuid, referenceCode, requestId, uuidv7 } from "./ids";
-import { createLogger } from "./logging";
+import { createLogger, resolveLogLevel } from "./logging";
 
 describe("error responses", () => {
   it("never leaks internals from unknown errors", () => {
@@ -140,5 +140,22 @@ describe("server environment", () => {
     expect(() => parsePaymentsEnv({ APP_ENV: "staging", ...live })).toThrow(/live payment keys/);
     expect(parsePaymentsEnv({ APP_ENV: "staging", ...test }).PAYSTACK_SECRET_KEY).toBe("sk_test_x");
     expect(parsePaymentsEnv({ APP_ENV: "production", ...live }).PAYSTACK_SECRET_KEY).toBe("sk_live_x");
+  });
+});
+
+describe("log level", () => {
+  it.each([
+    [undefined, "info"],
+    ["", "info"],
+    ["debug", "debug"],
+    [" WARN ", "warn"],
+    ['"info"', "info"],
+    ["verbose", "info"],
+  ])("%j -> %s", (raw, expected) => {
+    expect(resolveLogLevel(raw)).toBe(expected);
+  });
+
+  it("never throws when creating the logger, whatever LOG_LEVEL holds", () => {
+    expect(() => createLogger({ level: "not-a-level" })).not.toThrow();
   });
 });

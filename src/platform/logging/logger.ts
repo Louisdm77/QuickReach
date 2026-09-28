@@ -49,10 +49,21 @@ export const REDACTED_PATHS = [
   "*.nin",
 ] as const;
 
+const LEVELS = ["fatal", "error", "warn", "info", "debug", "trace", "silent"] as const;
+
+/**
+ * Logging must never take the app down: an unknown or badly pasted LOG_LEVEL
+ * (for example with quotes, spaces or capitals) falls back to "info".
+ */
+export function resolveLogLevel(raw: string | undefined): string {
+  const cleaned = (raw ?? "").trim().replace(/^["']|["']$/g, "").trim().toLowerCase();
+  return (LEVELS as readonly string[]).includes(cleaned) ? cleaned : "info";
+}
+
 export function createLogger(options: { level?: string; destination?: pino.DestinationStream } = {}): Logger {
   return pino(
     {
-      level: options.level ?? process.env.LOG_LEVEL ?? "info",
+      level: resolveLogLevel(options.level ?? process.env.LOG_LEVEL),
       base: { service: "quickreach", env: process.env.APP_ENV ?? "development" },
       timestamp: pino.stdTimeFunctions.isoTime,
       redact: { paths: [...REDACTED_PATHS], censor: "[redacted]" },
