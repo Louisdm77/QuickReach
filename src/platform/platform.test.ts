@@ -1,7 +1,7 @@
 import { Writable } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { parseCoreEnv, parsePaymentsEnv } from "./config/env";
+import { parseCoreEnv, parsePaymentsEnv, supabaseConnection } from "./config/env";
 import { AppError, ConflictError, NotFoundError, RateLimitedError, toErrorResponse } from "./errors";
 import { assertValidIdempotencyKey, canonicalJson, decide, fingerprint } from "./idempotency";
 import { isUuid, referenceCode, requestId, uuidv7 } from "./ids";
@@ -110,8 +110,8 @@ describe("server environment", () => {
   const core = {
     APP_ENV: "development",
     APP_URL: "http://localhost:3000",
-    NEXT_PUBLIC_SUPABASE_URL: "https://x.supabase.co",
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon-key-0123456789abcdef",
+    SUPABASE_URL: "https://x.supabase.co",
+    SUPABASE_ANON_KEY: "anon-key-0123456789abcdef",
     DATABASE_URL: "postgresql://localhost/db",
   };
 
@@ -121,12 +121,20 @@ describe("server environment", () => {
 
   it("refuses to start without the database, without printing secret values", () => {
     const { DATABASE_URL: _omit, ...missing } = core;
-    expect(() => parseCoreEnv({ ...missing, NEXT_PUBLIC_SUPABASE_ANON_KEY: "SUPERSECRETVALUE-123456" })).toThrow(/DATABASE_URL/);
+    expect(() => parseCoreEnv({ ...missing, SUPABASE_ANON_KEY: "SUPERSECRETVALUE-123456" })).toThrow(/DATABASE_URL/);
     try {
-      parseCoreEnv({ ...missing, NEXT_PUBLIC_SUPABASE_ANON_KEY: "SUPERSECRETVALUE-123456" });
+      parseCoreEnv({ ...missing, SUPABASE_ANON_KEY: "SUPERSECRETVALUE-123456" });
     } catch (e) {
       expect(String(e)).not.toContain("SUPERSECRETVALUE");
     }
+  });
+
+  it("still accepts the older NEXT_PUBLIC_ Supabase names", () => {
+    const { SUPABASE_URL: u, SUPABASE_ANON_KEY: k, ...rest } = core;
+    const env = parseCoreEnv({ ...rest, NEXT_PUBLIC_SUPABASE_URL: u, NEXT_PUBLIC_SUPABASE_ANON_KEY: k });
+    expect(env.SUPABASE_URL).toBe(u);
+    expect(supabaseConnection({ NEXT_PUBLIC_SUPABASE_URL: u }).url).toBe(u);
+    expect(supabaseConnection({ SUPABASE_URL: "https://new.supabase.co", NEXT_PUBLIC_SUPABASE_URL: u }).url).toBe("https://new.supabase.co");
   });
 
   it("refuses plain http in production", () => {
@@ -157,5 +165,20 @@ describe("log level", () => {
 
   it("never throws when creating the logger, whatever LOG_LEVEL holds", () => {
     expect(() => createLogger({ level: "not-a-level" })).not.toThrow();
+  });
+});
+
+describe("settings tolerate a messy LOG_LEVEL", () => {
+  it("does not reject the core config because of LOG_LEVEL", () => {
+    expect(() =>
+      parseCoreEnv({
+        APP_ENV: "staging",
+        APP_URL: "https://quickreach-three.vercel.app",
+        SUPABASE_URL: "https://x.supabase.co",
+        SUPABASE_ANON_KEY: "anon-key-0123456789abcdef",
+        DATABASE_URL: "postgresql://localhost/db",
+        LOG_LEVEL: '"info"',
+      }),
+    ).not.toThrow();
   });
 });

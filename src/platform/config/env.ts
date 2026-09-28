@@ -1,5 +1,8 @@
 import "server-only";
 import { z } from "zod";
+import { withLegacySupabaseNames } from "./connection";
+
+export { supabaseConnection } from "./connection";
 
 /**
  * Server environment, validated on first use.
@@ -25,10 +28,13 @@ const coreSchema = z
   .object({
     APP_ENV: z.enum(["development", "staging", "production"]),
     APP_URL: z.url(),
-    LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
-    NEXT_PUBLIC_SUPABASE_URL: z.url(),
-    // Supabase "anon" or "publishable" key. Public by design: RLS protects the data.
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(20),
+    // Optional and forgiving: the logger falls back to "info" for any unrecognised value.
+    LOG_LEVEL: z.string().optional(),
+    // Supabase project URL and "anon"/"publishable" key. Only used on the server
+    // (no browser code talks to Supabase), so they carry no NEXT_PUBLIC_ prefix
+    // and can be stored as Sensitive in Vercel.
+    SUPABASE_URL: z.url(),
+    SUPABASE_ANON_KEY: z.string().min(20),
     // Server-only pooled Postgres connection (Supabase transaction pooler, port 6543).
     DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, "must be a postgres:// connection string"),
   })
@@ -39,7 +45,9 @@ const coreSchema = z
   });
 
 export type CoreEnv = z.infer<typeof coreSchema>;
-export const parseCoreEnv = (source: Record<string, string | undefined>): CoreEnv => parse(coreSchema, source, "core");
+
+export const parseCoreEnv = (source: Record<string, string | undefined>): CoreEnv =>
+  parse(coreSchema, withLegacySupabaseNames(source), "core");
 
 let core: CoreEnv | undefined;
 export function coreEnv(): CoreEnv {

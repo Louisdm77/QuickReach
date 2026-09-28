@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
+import { supabaseConnection } from "@/platform/config/connection";
 import { isValidRequestId, requestId } from "@/platform/ids";
 import { buildContentSecurityPolicy, newNonce } from "@/platform/security";
 
@@ -16,10 +17,11 @@ export async function proxy(request: NextRequest) {
   const incoming = request.headers.get("x-request-id");
   const id = incoming && isValidRequestId(incoming) ? incoming : requestId();
   const nonce = newNonce();
+  const { url, anonKey: key } = supabaseConnection();
   const csp = buildContentSecurityPolicy({
     nonce,
     isDev: process.env.NODE_ENV === "development",
-    supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    supabaseUrl: url,
   });
 
   const requestHeaders = new Headers(request.headers);
@@ -28,8 +30,6 @@ export async function proxy(request: NextRequest) {
   requestHeaders.set("Content-Security-Policy", csp);
 
   let refreshedCookies: { name: string; value: string; options: Record<string, unknown> }[] = [];
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (url && key) {
     const supabase = createServerClient(url, key, {
       // Same options as src/platform/supabase/server.ts: auth cookies are never readable by page scripts.

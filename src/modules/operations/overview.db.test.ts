@@ -16,8 +16,8 @@ describe.skipIf(!url)("operations overview (database)", () => {
   beforeAll(async () => {
     vi.stubEnv("APP_ENV", "development");
     vi.stubEnv("APP_URL", "http://localhost:3000");
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://localhost:54321");
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "local-test-anon-key-000000");
+    vi.stubEnv("SUPABASE_URL", "http://localhost:54321");
+    vi.stubEnv("SUPABASE_ANON_KEY", "local-test-anon-key-000000");
     vi.stubEnv("DATABASE_URL", url ?? "");
     ({ getOperationsOverview } = await import("./overview"));
     const { db } = await import("@/platform/db");
