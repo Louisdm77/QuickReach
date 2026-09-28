@@ -421,4 +421,44 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     expect(row!.pay).toBe((row!.fee * 7500n + 5000n) / 10000n);
     await pricing.savePriceSettings(admin, ibadanId, { baseFeeMinor: 50_000n, perKmMinor: 15_000n, minimumMinor: 100_000n, maximumMinor: 600_000n, expressSurchargeMinor: 70_000n, largeSurchargeMinor: 40_000n, bulkySurchargeMinor: null }, "req");
   });
+
+  it("tracks the rider for the customer only while the job is active", async () => {
+    const rider = await makeRider();
+    const at = (lat: number, secondsAgo = 0) => ({ latitude: lat, longitude: 3.92, accuracyM: 15, headingDeg: 90, speedKmh: 25, recordedAt: new Date(Date.now() - secondsAgo * 1000) });
+    // Offline riders' positions are not stored.
+    expect((await logistics.reportRiderPosition(rider, at(7.43))).stored).toBe(false);
+    await logistics.setRiderOnline(rider, true, "req");
+    expect((await logistics.reportRiderPosition(rider, at(7.43))).stored).toBe(true);
+    expect((await logistics.reportRiderPosition(rider, at(7.431))).stored).toBe(false); // too soon after the last one
+    expect((await logistics.reportRiderPosition(rider, at(7.44, 600))).stored).toBe(false); // too old
+    await expect(logistics.reportRiderPosition(owner, at(7.43))).rejects.toThrow();
+
+    const reference = await newDelivery();
+    const detail = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    expect(detail.trackingToken).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(await logistics.getTrackingView("not-a-real-token-xxxxxx")).toBeNull();
+
+    const waiting = await logistics.getTrackingView(detail.trackingToken);
+    expect(waiting?.status).toBe("searching_for_driver");
+    expect(waiting?.rider).toBeNull();
+    expect(waiting?.riderPosition).toBeNull();
+
+    await logistics.acceptJob(rider, reference, "req");
+    const onJob = await logistics.getTrackingView(detail.trackingToken);
+    expect(onJob?.rider?.firstName).toBeTruthy();
+    expect(onJob?.riderPosition?.latitude).toBeCloseTo(7.43, 3);
+    expect((await logistics.getOrganizationDelivery(owner, orgId, reference)).riderPosition).not.toBeNull();
+    // Nothing private on the public page: no phone numbers, codes or street address.
+    const json = JSON.stringify(onJob);
+    expect(json).not.toContain("8059998888");
+    expect(json).not.toContain(detail.dropoffCode!);
+    expect(json).not.toContain("5 Dugbe Market Road");
+
+    await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
+    await logistics.confirmDropoff(rider, reference, detail.dropoffCode!, "req");
+    const done = await logistics.getTrackingView(detail.trackingToken);
+    expect(done?.status).toBe("delivered");
+    expect(done?.riderPosition).toBeNull();
+    expect(done?.rider).toBeNull();
+  });
 });

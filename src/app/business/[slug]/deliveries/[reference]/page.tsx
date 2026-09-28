@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getActor } from "@/modules/identity/server";
+import { coreEnv } from "@/platform/config/env";
 import { SIZE_OPTIONS } from "@/modules/logistics";
 import { getOrganizationDelivery } from "@/modules/logistics/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
@@ -27,6 +28,7 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
   const business = await getBusinessOverview(actor, slug).catch(orNotFound);
   const [d, query] = await Promise.all([getOrganizationDelivery(actor, business.id, reference).catch(orNotFound), searchParams]);
   const dropoff = d.stops.find((s) => s.kind === "dropoff");
+  const trackingUrl = `${coreEnv().APP_URL}/t/${d.trackingToken}`;
 
   return (
     <>
@@ -74,7 +76,7 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
                   target="_blank"
                   rel="noopener noreferrer"
                   href={`https://wa.me/${dropoff.contactPhone.replace("+", "")}?text=${encodeURIComponent(
-                    `Hello ${d.recipientName}, your order from ${business.name} is on its way with QuickReach (delivery ${d.reference}). When the rider arrives, give them this code: ${d.dropoffCode}`,
+                    `Hello ${d.recipientName}, your order from ${business.name} is on its way with QuickReach. Follow it here: ${trackingUrl}\n\nWhen the rider arrives, give them this code: ${d.dropoffCode}`,
                   )}`}
                 >
                   Send on WhatsApp
@@ -83,6 +85,14 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
             </Card>
           )}
         </div>
+      )}
+
+      {!["delivered", "cancelled", "returned", "dispute_resolved"].includes(d.status) && (
+        <Card className="flex flex-col gap-2 text-sm">
+          <p className="font-semibold">Tracking link for your customer</p>
+          <p className="break-all rounded-[var(--radius-md)] bg-surface px-3 py-2 font-mono text-xs">{trackingUrl}</p>
+          <p className="text-fg-muted">They can watch the rider on a map. It&apos;s included when you tap &quot;Send on WhatsApp&quot; above.</p>
+        </Card>
       )}
 
       {d.rider ? (
@@ -105,7 +115,10 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
       {d.stops.length > 0 && (
         <MapView
           center={{ latitude: d.stops[0]!.latitude, longitude: d.stops[0]!.longitude }}
-          markers={d.stops.map((st) => ({ latitude: st.latitude, longitude: st.longitude, label: st.kind === "pickup" ? "Pickup" : "Drop-off", tone: st.kind === "pickup" ? "pickup" : "dropoff" }))}
+          markers={[
+            ...d.stops.map((st) => ({ latitude: st.latitude, longitude: st.longitude, label: st.kind === "pickup" ? "Pickup" : "Drop-off", tone: st.kind === "pickup" ? ("pickup" as const) : ("dropoff" as const) })),
+            ...(d.riderPosition ? [{ latitude: d.riderPosition.latitude, longitude: d.riderPosition.longitude, label: "Rider", tone: "rider" as const }] : []),
+          ]}
           fit
           label="Map of pickup and drop-off"
           className="h-56"

@@ -13,6 +13,7 @@ import {
   RELEASE_REASONS,
   releaseJob,
   type ReleaseReason,
+  reportRiderPosition,
   setRiderOnline,
 } from "@/modules/logistics/server";
 import { currentRequestId } from "@/platform/request";
@@ -81,4 +82,31 @@ export async function releaseJobAction(_prev: FormState, form: FormData): Promis
   const reason = formText(form, "reason");
   if (!(reason in RELEASE_REASONS)) return { fieldErrors: { reason: "Choose a reason." } };
   return run("rider_release_job", (actor, rid) => releaseJob(actor, reference(form), reason as ReleaseReason, rid), "Job handed back.");
+}
+
+/**
+ * The rider's phone reports where it is (every ~15 seconds while online).
+ * Plain values only; the service checks the rider, the time and the numbers.
+ */
+export async function reportLocationAction(report: { latitude: number; longitude: number; accuracyM: number | null; headingDeg: number | null; speedKmh: number | null; recordedAt: number }): Promise<{ ok: boolean }> {
+  const actor = await getActor();
+  if (!actor?.driverId) return { ok: false };
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const latitude = num(report?.latitude);
+  const longitude = num(report?.longitude);
+  const recordedAt = num(report?.recordedAt);
+  if (latitude === null || longitude === null || recordedAt === null) return { ok: false };
+  try {
+    const { stored } = await reportRiderPosition(actor, {
+      latitude,
+      longitude,
+      accuracyM: num(report.accuracyM),
+      headingDeg: num(report.headingDeg),
+      speedKmh: num(report.speedKmh),
+      recordedAt: new Date(recordedAt),
+    });
+    return { ok: stored };
+  } catch {
+    return { ok: false };
+  }
 }

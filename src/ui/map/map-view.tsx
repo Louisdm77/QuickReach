@@ -5,12 +5,13 @@ import type * as Leaflet from "leaflet";
 import { useEffect, useRef, useState } from "react";
 import { type Circle, type LatLng, MAP_TILES } from "@/platform/maps";
 
-export type MapMarker = LatLng & { label: string; tone: "pickup" | "dropoff" | "pin" };
+export type MapMarker = LatLng & { label: string; tone: "pickup" | "dropoff" | "pin" | "rider" };
 
 const TONE_VAR: Record<MapMarker["tone"], [string, string]> = {
   pickup: ["--qr-primary", "#0f6b4a"],
   dropoff: ["--qr-danger", "#c0362c"],
   pin: ["--qr-danger", "#c0362c"],
+  rider: ["--qr-accent", "#f2a007"],
 };
 
 function cssColor(variable: string, fallback: string): string {
@@ -97,7 +98,7 @@ export function MapView({
     }
     for (const mk of markers) {
       const [variable, fallback] = TONE_VAR[mk.tone];
-      L.circleMarker([mk.latitude, mk.longitude], { radius: mk.tone === "pin" ? 10 : 8, color: "#ffffff", weight: 3, fillColor: cssColor(variable, fallback), fillOpacity: 1 })
+      L.circleMarker([mk.latitude, mk.longitude], { radius: mk.tone === "pin" || mk.tone === "rider" ? 10 : 8, color: "#ffffff", weight: 3, fillColor: cssColor(variable, fallback), fillOpacity: 1 })
         .bindTooltip(mk.label, { permanent: markers.length > 1, direction: "top", offset: [0, -8] })
         .addTo(group);
       bounds.push([mk.latitude, mk.longitude]);

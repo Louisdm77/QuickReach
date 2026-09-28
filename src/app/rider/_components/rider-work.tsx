@@ -6,6 +6,7 @@ import { Alert, Card, DeliveryStatusBadge, MapView } from "@/ui";
 import { acceptJobAction, arriveAtPickupAction, confirmDropoffAction, confirmPickupAction, declineJobAction, releaseJobAction, setOnlineAction } from "../job-actions";
 import { ActionButton, AutoRefresh } from "../../_components/action-button";
 import { CodeForm, ReleaseForm } from "./job-forms";
+import { LocationReporter } from "./location-reporter";
 
 const sizeLabel = (size: string) => SIZE_OPTIONS.find((o) => o.value === size)?.label ?? size;
 const minutesAgo = (d: Date) => Math.max(0, Math.round((Date.now() - d.getTime()) / 60_000));
@@ -17,6 +18,7 @@ export function RiderWork({ dashboard }: { dashboard: RiderDashboard }) {
   return (
     <div className="flex flex-col gap-5">
       {(online || activeJob) && <AutoRefresh seconds={activeJob ? 30 : 15} />}
+      {(online || activeJob) && <LocationReporter />}
 
       <Card className={`flex flex-col gap-3 ${online ? "border-success/50 bg-success/5" : ""}`}>
         <div className="flex items-center justify-between gap-3">

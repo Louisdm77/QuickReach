@@ -10,6 +10,7 @@ import { AppError, ConflictError, NotFoundError, ValidationError } from "@/platf
 import { canonicalJson } from "@/platform/idempotency";
 import { referenceCode } from "@/platform/ids";
 import { applyBasisPoints, type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money";
+import { type LivePosition, riderPositionFor } from "./tracking";
 import { type DeliveryRequestInput, UNVERIFIED_DAILY_LIMIT } from "./validation";
 
 /**
@@ -360,6 +361,9 @@ export type DeliveryDetail = DeliverySummary & {
   /** The rider doing the job, once one has accepted and until it is finished. */
   rider: { name: string; phone: string | null; vehicle: string | null } | null;
   canCancel: boolean;
+  /** Secret key of the customer's tracking link (/t/<token>). */
+  trackingToken: string;
+  riderPosition: LivePosition | null;
   pickupCode: string | null;
   dropoffCode: string | null;
   stops: { kind: string; line1: string; area: string | null; landmark: string | null; instructions: string | null; contactName: string; contactPhone: string; latitude: number; longitude: number }[];
@@ -370,9 +374,9 @@ export type DeliveryDetail = DeliverySummary & {
 export async function getOrganizationDelivery(actor: Actor, organizationId: string, reference: string): Promise<DeliveryDetail> {
   authorize(actor, "deliveries.view", { organizationId });
   const sql = db();
-  const [d] = await sql<{ id: string; reference: string; status: string; priority: string; size_class: string; currency: string; fee: bigint; created_at: Date; branch: string | null; pickup_code: string | null; dropoff_code: string | null; package_description: string | null; rider_name: string | null; rider_phone: string | null; rider_vehicle: string | null; breakdown: { lines?: { label: string; amount_minor: string }[] } | null }[]>`
+  const [d] = await sql<{ id: string; reference: string; status: string; priority: string; size_class: string; currency: string; fee: bigint; created_at: Date; branch: string | null; pickup_code: string | null; dropoff_code: string | null; package_description: string | null; tracking_token: string; rider_name: string | null; rider_phone: string | null; rider_vehicle: string | null; breakdown: { lines?: { label: string; amount_minor: string }[] } | null }[]>`
     select d.id, d.reference, d.status, d.priority, d.size_class, d.currency, d.fee_minor as fee, d.created_at, b.name as branch,
-           c.pickup_code, c.dropoff_code, q.breakdown, r.package_description,
+           c.pickup_code, c.dropoff_code, q.breakdown, r.package_description, d.tracking_token,
            ru.display_name as rider_name, dr.contact_phone_e164 as rider_phone,
            nullif(concat_ws(' ', v.color, v.make, v.model, v.plate_number::text), '') as rider_vehicle
     from logistics.deliveries d
@@ -408,6 +412,8 @@ export async function getOrganizationDelivery(actor: Actor, organizationId: stri
         ? { name: d.rider_name, phone: d.rider_phone, vehicle: d.rider_vehicle }
         : null,
     canCancel: ["pending", "searching_for_driver", "assigned", "at_pickup"].includes(d.status),
+    trackingToken: d.tracking_token,
+    riderPosition: await riderPositionFor(d.id),
     recipientName: dropoff?.contactName ?? "",
     dropoff: dropoff ? [dropoff.line1, dropoff.area].filter(Boolean).join(", ") : "",
     fee: { amount_minor: d.fee.toString(), currency },

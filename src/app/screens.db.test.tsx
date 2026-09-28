@@ -230,7 +230,15 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
 
     await as(ownerId);
     const { default: DeliveryPage } = await import("./business/[slug]/deliveries/[reference]/page");
-    expect(await render(DeliveryPage({ params: Promise.resolve({ slug, reference }), searchParams: Promise.resolve({}) } as never))).toContain("Your rider");
+    const withRider = await render(DeliveryPage({ params: Promise.resolve({ slug, reference }), searchParams: Promise.resolve({}) } as never));
+    expect(withRider).toContain("Your rider");
+    expect(withRider).toContain("Tracking link for your customer");
+    const [{ token } = { token: "" }] = await sql<{ token: string }[]>`select tracking_token as token from logistics.deliveries where reference = ${reference}`;
+    const { default: Tracking } = await import("./t/[token]/page");
+    const tracking = await render(Tracking({ params: Promise.resolve({ token }) } as never));
+    expect(tracking).toContain("A rider is on the way to collect your package");
+    expect(tracking).toContain("Screen Test Foods");
+    expect(tracking).not.toContain("0805 999 8888");
 
     await as(adminId);
     const { default: OpsDeliveries } = await import("./ops/deliveries/page");
