@@ -5,3 +5,4 @@ export { Field } from "./field";
 export { SubmitButton } from "./submit-button";
 export { LocationPicker, parseCoordinates } from "./location-picker";
 export { Checkbox, SelectField, StatusBadge } from "./select";
+export { DeliveryStatusBadge, deliveryStatusLabel } from "./delivery-status";

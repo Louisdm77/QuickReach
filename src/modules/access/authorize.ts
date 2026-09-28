@@ -1,4 +1,4 @@
-import { ForbiddenError } from "@/platform/errors";
+import { AppError, ForbiddenError } from "@/platform/errors";
 import {
   CUSTOMER_PERMISSIONS,
   DRIVER_PERMISSIONS,
@@ -99,11 +99,11 @@ export function decide(actor: Actor, permission: Permission, resource: ResourceS
 export function authorize(actor: Actor, permission: Permission, resource: ResourceScope = {}, now: Date = new Date()): void {
   const decision = decide(actor, permission, resource, now);
   if (!decision.allowed) {
-    throw ForbiddenError(decision.reason === "step_up_required" ? "auth.step_up_required" : "auth.forbidden", {
-      permission,
-      reason: decision.reason,
-      userId: actor.userId,
-    });
+    const context = { permission, reason: decision.reason, userId: actor.userId };
+    if (decision.reason === "step_up_required") {
+      throw new AppError("forbidden", "auth.step_up_required", "For your security, confirm your authenticator code again, then try once more.", { context });
+    }
+    throw ForbiddenError("auth.forbidden", context);
   }
 }
 

@@ -45,15 +45,24 @@ describe.skipIf(!url)("operations overview (database)", () => {
     // At least the two seeded ones (other test files may add more to the shared database).
     expect(o.businesses.active).toBeGreaterThanOrEqual(2);
     expect(o.riders.active).toBeGreaterThanOrEqual(2);
+    // Other test files share this database, so compare with the database's own counts.
+    const sql = (await import("@/platform/db")).db();
+    const [expected] = await sql<{ unassigned: number; active: number }[]>`
+      select count(*) filter (where status = 'searching_for_driver')::int as unassigned,
+             count(*) filter (where status in ('assigned','at_pickup','picked_up','in_transit','failed','returning'))::int as active
+      from logistics.deliveries where not is_demo`;
     expect(o.orders.open).toBe(3);
-    expect(o.deliveries.unassigned).toBe(1);
-    expect(o.deliveries.active).toBe(1);
+    expect(o.deliveries.unassigned).toBe(expected!.unassigned);
+    expect(o.deliveries.active).toBe(expected!.active);
   });
 
   it("limits city staff to their own city", async () => {
     const ibadan = await getOperationsOverview(actor([{ role: "ops_agent", cityIds: [ibadanId] }]));
     expect(ibadan.cities.map((c) => c.name)).toEqual(["Ibadan"]);
-    expect(ibadan.deliveries.unassigned).toBe(1);
+    const sql = (await import("@/platform/db")).db();
+    const [inIbadan] = await sql<{ n: number }[]>`
+      select count(*)::int as n from logistics.deliveries where city_id = ${ibadanId} and status = 'searching_for_driver'`;
+    expect(ibadan.deliveries.unassigned).toBe(inIbadan!.n);
 
     const lagos = await getOperationsOverview(actor([{ role: "ops_agent", cityIds: [lagosId] }]));
     expect(lagos.cities.map((c) => c.name)).toEqual(["Lagos"]);
@@ -63,8 +72,9 @@ describe.skipIf(!url)("operations overview (database)", () => {
 
   it("reports an unconfigured city as not ready", async () => {
     const o = await getOperationsOverview(actor([{ role: "super_admin", cityIds: null }]));
-    const ibadan = o.cities.find((c) => c.name === "Ibadan");
-    expect(ibadan).toMatchObject({ status: "planned", activeServiceAreas: 0, activePricingRuleSets: 0 });
+    // Lagos is never configured by any test.
+    const lagos = o.cities.find((c) => c.name === "Lagos");
+    expect(lagos).toMatchObject({ status: "planned", activeServiceAreas: 0, activePricingRuleSets: 0 });
   });
 
   it("refuses roles without reporting access", async () => {

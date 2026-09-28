@@ -7,6 +7,7 @@ const ITEMS = [
   { href: "/ops", label: "Overview" },
   { href: "/ops/businesses", label: "Businesses" },
   { href: "/ops/riders", label: "Riders" },
+  { href: "/ops/cities", label: "Cities & prices" },
 ] as const;
 
 export function OpsNav() {

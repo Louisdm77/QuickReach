@@ -1,6 +1,6 @@
 # Build status
 
-Last updated: 28 September 2026, business and rider onboarding with admin approval.
+Last updated: 28 September 2026, city delivery area, prices, and business delivery requests.
 
 ## Done and tested
 
@@ -24,6 +24,9 @@ Last updated: 28 September 2026, business and rider onboarding with admin approv
 | Business registration | Any signed-in person can register a business with its first branch (address, landmark, phone, GPS or pasted map pin checked to be inside the chosen city), becomes its owner, and can add branches; business page shows review status | integration + screen render tests |
 | Rider applications | Apply with phone, city, vehicle and plate (only vehicle types switched on, motorcycles at launch); re-apply after a rejection; rider page shows status | integration + screen render tests |
 | Admin approvals | `/ops/businesses` and `/ops/riders` queues: approve or reject with a note, riders only after confirming in-person document checks; city-limited reviewers only see their cities; decisions are one-time, audited and emitted as events | integration tests |
+| Delivery area and prices | `/ops/cities`: admins draw a circular delivery area (centre + radius), set simple prices (base fee, per km, minimum, optional maximum and surcharges for express, large and bulky), and open a city for pilot or live. A city cannot open without both. Price changes need a fresh authenticator code, keep older versions for history, and are audited | integration + screen render tests |
+| Pricing engine | Pure, itemised fee calculation in whole kobo: distance billed per started 100 m, surcharges, min and max, service fee. Distance is straight line x 1.35 until a maps provider is connected | 9 unit tests |
+| Delivery requests | Approved businesses that use delivery pick a branch, enter the customer's address, landmark, phone and map pin, and get a price worked out on the server (valid 15 minutes). Confirming creates the delivery once even if pressed twice, refuses changed details or drop-offs outside the area, and creates pickup and delivery codes (with a WhatsApp share link). The business sees a list of its deliveries and each one's progress | integration + screen render tests |
 | Design system (start) | Colour tokens with dark mode, buttons, form fields with accessible errors, alerts, cards | used by all screens |
 
 ## Not built yet
@@ -32,17 +35,20 @@ Nothing below exists in working form. It is planned in the later phases.
 
 - Phone number + SMS code sign-in (needs an SMS provider).
 - Our own rate limiting on sign-in (Supabase's built-in limits apply for now).
-- Rider document uploads (checks are done in person for now), riders going online and receiving jobs.
-- Businesses requesting deliveries, products and the marketplace, customer ordering.
-- Operations center live map, orders and exceptions.
-- Domain services that write data (placing orders, creating deliveries, dispatch, payments, settlements).
+- Rider document uploads (checks are done in person for now).
+- Riders going online, receiving and accepting delivery jobs, entering pickup and delivery codes, proof of delivery. Until this exists, requested deliveries stay at "Finding a rider".
+- Cancelling a delivery request.
+- Products and the marketplace, customer ordering.
+- Payment for deliveries (during the pilot, fees are settled outside the app).
+- Operations center live deliveries list, live map, orders and exceptions.
+- Domain services for placing orders, dispatch, payments and settlements.
 - Paystack, SMS, maps and notification provider integrations.
 - The outbox worker and scheduled jobs.
-- Ibadan service-area boundary, delivery zones, delivery pricing and commission rates (need operations and commercial input).
+- Delivery zones with their own prices, drawn (non-circular) areas, and commission rates. The actual Ibadan area and prices are set by the owner in `/ops`.
 
 ## Needs a decision or outside advice before launch
 
 - Legal and tax advice: NDPA data protection obligations and retention periods, VAT on platform fees, PCN/NAFDAC rules before any pharmacy features.
 - Emails: Supabase's built-in email only delivers to the Supabase account owner's address and a few per hour. Before friends test, connect an email service (for example Resend) in Supabase.
 - Accounts in the owner's name: Supabase, Vercel and Paystack test mode are created. Still needed: an SMS provider, Google Maps, and Paystack live mode (needs CAC documents).
-- The migrations have been tested on plain PostgreSQL + PostGIS. They have not yet been applied to the real Supabase project; the first run of the "Deploy database migrations" workflow will confirm it.
+- Each new migration must be applied to Supabase with the "Deploy database migrations" workflow after it is pushed.

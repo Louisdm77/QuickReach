@@ -1,1 +1,1 @@
-export type { CityOption } from "./service";
+export type { CityAdmin, CityOption, CityStatus } from "./service";

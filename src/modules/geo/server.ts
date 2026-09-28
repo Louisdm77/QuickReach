@@ -1,2 +1,11 @@
 // Server-only entry point.
-export { type CityOption, listCities } from "./service";
+export {
+  type CityAdmin,
+  type CityOption,
+  CITY_STATUSES,
+  type CityStatus,
+  listCities,
+  listCitiesForAdmin,
+  setCityStatus,
+  setDeliveryArea,
+} from "./service";

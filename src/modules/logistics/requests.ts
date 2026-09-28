@@ -1,0 +1,377 @@
+import "server-only";
+import { createHash, randomInt } from "node:crypto";
+import type { JSONValue } from "postgres";
+import { type Actor, authorize } from "@/modules/access";
+import { estimatedRoadDistanceM, priceDelivery, PricingError, type Quote } from "@/modules/pricing";
+import { loadActiveRuleSet } from "@/modules/pricing/server";
+import { db, type Tx, withTransaction } from "@/platform/db";
+import { emitEvent, recordAudit } from "@/platform/events";
+import { AppError, ConflictError, NotFoundError, ValidationError } from "@/platform/errors";
+import { canonicalJson } from "@/platform/idempotency";
+import { referenceCode } from "@/platform/ids";
+import { type CurrencyCode, type MoneyDto, toDto } from "@/platform/money";
+import type { DeliveryRequestInput } from "./validation";
+
+/**
+ * Deliveries requested directly by a business (orders from WhatsApp,
+ * Instagram, phone or walk-in). Two steps: quote, then confirm the quote.
+ * The price always comes from the server-side quote, never from the form.
+ */
+
+const QUOTE_TTL_MINUTES = 15;
+const LAUNCH_VEHICLE = "motorcycle";
+
+type Context = {
+  organizationId: string;
+  orgStatus: string;
+  usesLogistics: boolean;
+  branch: { id: string; name: string; cityId: string; timeZone: string; cityStatus: string; line1: string; area: string | null; landmark: string | null; phone: string | null; lat: number; lng: number };
+};
+
+async function loadContext(tx: Tx, organizationId: string, branchId: string): Promise<Context> {
+  const [row] = await tx<{
+    org_status: string;
+    uses_logistics: boolean;
+    branch_id: string;
+    branch_name: string;
+    city_id: string;
+    time_zone: string;
+    city_status: string;
+    line1: string;
+    area: string | null;
+    landmark: string | null;
+    phone: string | null;
+    lat: number;
+    lng: number;
+  }[]>`
+    select o.status as org_status, v.uses_logistics, b.id as branch_id, b.name as branch_name, b.city_id,
+           c.time_zone, c.status as city_status, a.line1, a.area, a.landmark, b.phone_e164 as phone,
+           extensions.st_y(b.point) as lat, extensions.st_x(b.point) as lng
+    from org.organizations o
+    join org.vendors v on v.organization_id = o.id
+    join org.vendor_branches b on b.organization_id = o.id and b.id = ${branchId} and b.is_active
+    join geo.addresses a on a.id = b.address_id
+    join geo.cities c on c.id = b.city_id
+    where o.id = ${organizationId}`;
+  if (!row) throw NotFoundError("branch");
+  return {
+    organizationId,
+    orgStatus: row.org_status,
+    usesLogistics: row.uses_logistics,
+    branch: {
+      id: row.branch_id,
+      name: row.branch_name,
+      cityId: row.city_id,
+      timeZone: row.time_zone,
+      cityStatus: row.city_status,
+      line1: row.line1,
+      area: row.area,
+      landmark: row.landmark,
+      phone: row.phone,
+      lat: row.lat,
+      lng: row.lng,
+    },
+  };
+}
+
+function assertCanRequest(ctx: Context): void {
+  if (ctx.orgStatus !== "active") {
+    throw new AppError("forbidden", "delivery.business_not_approved", "Your business must be approved by QuickReach before you can request deliveries.");
+  }
+  if (!ctx.usesLogistics) {
+    throw new AppError("forbidden", "delivery.logistics_not_enabled", "Deliveries are not switched on for this business. Contact QuickReach.");
+  }
+  if (ctx.branch.cityStatus !== "pilot" && ctx.branch.cityStatus !== "live") {
+    throw new AppError("forbidden", "delivery.city_not_open", "QuickReach deliveries have not opened in this city yet.");
+  }
+}
+
+/** Identifies exactly what was priced, so a quote can only be used for the same delivery. */
+function fingerprint(organizationId: string, input: DeliveryRequestInput): string {
+  const facts = {
+    organizationId,
+    branchId: input.branchId,
+    lat: input.latitude.toFixed(6),
+    lng: input.longitude.toFixed(6),
+    sizeClass: input.sizeClass,
+    priority: input.priority,
+  };
+  return createHash("sha256").update(canonicalJson(facts)).digest("hex");
+}
+
+async function priceFor(tx: Tx, ctx: Context, input: DeliveryRequestInput) {
+  const dropoff = tx`extensions.st_setsrid(extensions.st_makepoint(${input.longitude}, ${input.latitude}), 4326)`;
+  const [geo] = await tx<{ area_id: string | null; pickup_inside: boolean; distance_m: number; local_time: string }[]>`
+    select
+      (select s.id from geo.service_areas s where s.city_id = ${ctx.branch.cityId} and s.is_active
+         and extensions.st_covers(s.boundary, ${dropoff}) order by s.created_at limit 1) as area_id,
+      exists (select 1 from geo.service_areas s join org.vendor_branches b on b.id = ${ctx.branch.id}
+         where s.city_id = ${ctx.branch.cityId} and s.is_active and extensions.st_covers(s.boundary, b.point)) as pickup_inside,
+      (select extensions.st_distance(b.point::extensions.geography, ${dropoff}::extensions.geography)
+         from org.vendor_branches b where b.id = ${ctx.branch.id}) as distance_m,
+      to_char(now() at time zone ${ctx.branch.timeZone}, 'HH24:MI') as local_time`;
+  if (!geo?.area_id) {
+    throw ValidationError("delivery.outside_area", "That delivery location is outside the area QuickReach covers.", [
+      { field: "latitude", issue: "Outside the delivery area." },
+    ]);
+  }
+  if (!geo.pickup_inside) {
+    throw ValidationError("delivery.pickup_outside_area", "This branch is outside the area QuickReach covers. Contact QuickReach.");
+  }
+
+  const ruleSet = await loadActiveRuleSet(tx, ctx.branch.cityId);
+  if (!ruleSet) throw new AppError("forbidden", "delivery.no_prices", "Delivery prices have not been set for this city yet.");
+
+  const distanceM = estimatedRoadDistanceM(geo.distance_m);
+  let quote: Quote;
+  try {
+    quote = priceDelivery(ruleSet.rules, {
+      currency: ruleSet.currency as CurrencyCode,
+      distanceM,
+      sizeClass: input.sizeClass,
+      priority: input.priority,
+      vehicleType: LAUNCH_VEHICLE,
+      dropoffZoneId: null,
+      localTime: geo.local_time,
+    });
+  } catch (error) {
+    if (error instanceof PricingError) throw new AppError("internal", "delivery.pricing_misconfigured", "We can't price deliveries right now. Please try again later.", { cause: error });
+    throw error;
+  }
+  return { quote, ruleSetId: ruleSet.id, distanceM, serviceAreaId: geo.area_id };
+}
+
+export type QuoteView = {
+  quoteId: string;
+  total: MoneyDto;
+  lines: { label: string; amount: MoneyDto }[];
+  distanceKm: string;
+  expiresAt: Date;
+};
+
+export async function quoteDelivery(actor: Actor, organizationId: string, input: DeliveryRequestInput, requestId: string): Promise<QuoteView> {
+  authorize(actor, "deliveries.create", { organizationId, branchId: input.branchId });
+  return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const ctx = await loadContext(tx, organizationId, input.branchId);
+    assertCanRequest(ctx);
+    const { quote, ruleSetId, distanceM } = await priceFor(tx, ctx, input);
+
+    const breakdown: JSONValue = {
+      estimatedDistance: true,
+      billableKm: quote.billableKm,
+      lines: quote.lines.map((l) => ({ kind: l.kind, label: l.label, amount_minor: l.amount.amountMinor.toString() })),
+    };
+    const [row] = await tx<{ id: string; expires_at: Date }[]>`
+      insert into pricing.price_quotes
+        (organization_id, rule_set_id, purpose, currency, delivery_fee_minor, service_fee_minor, total_minor,
+         distance_m, breakdown, expires_at, input_fingerprint, pickup_branch_id)
+      values (${organizationId}, ${ruleSetId}, 'delivery_request', ${quote.total.currency},
+              ${quote.deliveryFee.amountMinor}, ${quote.serviceFee.amountMinor}, ${quote.total.amountMinor},
+              ${distanceM}, ${tx.json(breakdown)}, now() + make_interval(mins => ${QUOTE_TTL_MINUTES}),
+              ${fingerprint(organizationId, input)}, ${input.branchId})
+      returning id, expires_at`;
+    return {
+      quoteId: row!.id,
+      total: toDto(quote.total),
+      lines: quote.lines.map((l) => ({ label: l.label, amount: toDto(l.amount) })),
+      distanceKm: quote.billableKm,
+      expiresAt: row!.expires_at,
+    };
+  });
+}
+
+function twoDifferentCodes(): { pickup: string; dropoff: string } {
+  const code = () => randomInt(0, 10_000).toString().padStart(4, "0");
+  const pickup = code();
+  let dropoff = code();
+  while (dropoff === pickup) dropoff = code();
+  return { pickup, dropoff };
+}
+
+/**
+ * Confirm a quote and create the delivery. Safe to repeat: confirming the same
+ * quote twice returns the delivery created the first time.
+ */
+export async function createDeliveryRequest(
+  actor: Actor,
+  organizationId: string,
+  quoteId: string,
+  input: DeliveryRequestInput,
+  requestId: string,
+): Promise<{ reference: string }> {
+  authorize(actor, "deliveries.create", { organizationId, branchId: input.branchId });
+  return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const [quote] = await tx<{ id: string; expired: boolean; consumed_at: Date | null; input_fingerprint: string | null; currency: string; delivery_fee_minor: bigint; service_fee_minor: bigint; total_minor: bigint }[]>`
+      select id, expires_at <= now() as expired, consumed_at, input_fingerprint, currency, delivery_fee_minor, service_fee_minor, total_minor
+      from pricing.price_quotes
+      where id = ${quoteId} and organization_id = ${organizationId} and purpose = 'delivery_request'
+      for update`;
+    if (!quote) throw NotFoundError("quote");
+    if (quote.consumed_at) {
+      const [existing] = await tx<{ reference: string }[]>`select reference from logistics.deliveries where price_quote_id = ${quoteId}`;
+      if (existing) return { reference: existing.reference };
+    }
+    if (quote.expired) throw ConflictError("delivery.quote_expired", "This price has expired. Get a new price and confirm again.");
+    if (quote.input_fingerprint !== fingerprint(organizationId, input)) {
+      throw ConflictError("delivery.quote_mismatch", "The delivery details changed after the price was given. Get a new price and confirm again.");
+    }
+
+    const ctx = await loadContext(tx, organizationId, input.branchId);
+    assertCanRequest(ctx);
+    const { serviceAreaId } = await priceFor(tx, ctx, input); // re-checks the area is still served
+
+    let externalRefId: string | null = null;
+    if (input.externalReference) {
+      const [ref] = await tx<{ id: string }[]>`
+        insert into commerce.external_order_references (organization_id, source, external_id)
+        values (${organizationId}, 'other', ${input.externalReference})
+        on conflict (organization_id, source, external_id) do nothing
+        returning id`;
+      if (!ref) throw ConflictError("delivery.duplicate_order_reference", `You already requested a delivery for order "${input.externalReference}".`);
+      externalRefId = ref.id;
+    }
+
+    await tx`update pricing.price_quotes set consumed_at = now() where id = ${quoteId}`;
+    const [request] = await tx<{ id: string }[]>`
+      insert into logistics.delivery_requests
+        (reference, organization_id, branch_id, source, external_reference_id, requested_by_user_id, notes, package_description)
+      values (${referenceCode("DR")}, ${organizationId}, ${input.branchId}, 'dashboard', ${externalRefId}, ${actor.userId},
+              ${input.instructions}, ${input.packageDescription})
+      returning id`;
+
+    const reference = referenceCode("QD");
+    const [delivery] = await tx<{ id: string }[]>`
+      insert into logistics.deliveries
+        (reference, organization_id, delivery_request_id, pickup_branch_id, city_id, service_area_id, priority,
+         required_vehicle_type, size_class, payer, currency, fee_minor, price_quote_id, proof_required)
+      values (${reference}, ${organizationId}, ${request!.id}, ${input.branchId}, ${ctx.branch.cityId}, ${serviceAreaId},
+              ${input.priority}, ${LAUNCH_VEHICLE}, ${input.sizeClass}, 'vendor', ${quote.currency}, ${quote.total_minor},
+              ${quoteId}, 'otp')
+      returning id`;
+
+    const b = ctx.branch;
+    await tx`
+      insert into logistics.delivery_stops
+        (delivery_id, organization_id, kind, sequence, line1, area, landmark, point, location_source, contact_name, contact_phone_e164)
+      values (${delivery!.id}, ${organizationId}, 'pickup', 1, ${b.line1}, ${b.area}, ${b.landmark},
+              extensions.st_setsrid(extensions.st_makepoint(${b.lng}, ${b.lat}), 4326), 'branch', ${b.name}, ${b.phone ?? input.recipientPhone})`;
+    await tx`
+      insert into logistics.delivery_stops
+        (delivery_id, organization_id, kind, sequence, line1, area, landmark, instructions, point, location_source,
+         location_accuracy_m, contact_name, contact_phone_e164)
+      values (${delivery!.id}, ${organizationId}, 'dropoff', 1, ${input.line1}, ${input.area}, ${input.landmark}, ${input.instructions},
+              extensions.st_setsrid(extensions.st_makepoint(${input.longitude}, ${input.latitude}), 4326),
+              ${input.accuracyM !== null ? "gps" : "map_pin"}, ${input.accuracyM}, ${input.recipientName}, ${input.recipientPhone})`;
+
+    const codes = twoDifferentCodes();
+    await tx`insert into logistics.delivery_codes (delivery_id, pickup_code, dropoff_code) values (${delivery!.id}, ${codes.pickup}, ${codes.dropoff})`;
+
+    // Ready for a rider straight away (pending -> searching_for_driver).
+    await tx`select set_config('app.transition_event', 'request_driver', true)`;
+    await tx`update logistics.deliveries set status = 'searching_for_driver' where id = ${delivery!.id}`;
+    await tx`select set_config('app.transition_event', '', true)`;
+
+    await recordAudit(tx, {
+      actorId: actor.userId,
+      organizationId,
+      action: "delivery.requested",
+      resourceType: "delivery",
+      resourceId: delivery!.id,
+      after: { reference, feeMinor: quote.total_minor.toString(), currency: quote.currency },
+    });
+    await emitEvent(tx, { type: "delivery.requested", aggregateType: "delivery", aggregateId: delivery!.id, organizationId, payload: { reference } });
+    return { reference };
+  });
+}
+
+// ------------------------------------------------------------------- views
+
+export type DeliverySummary = {
+  reference: string;
+  status: string;
+  recipientName: string;
+  dropoff: string;
+  fee: MoneyDto;
+  createdAt: Date;
+  branchName: string | null;
+};
+
+export async function listOrganizationDeliveries(actor: Actor, organizationId: string, limit = 50): Promise<DeliverySummary[]> {
+  authorize(actor, "deliveries.view", { organizationId });
+  const rows = await db()<{ reference: string; status: string; recipient: string; dropoff: string; currency: string; fee: bigint; created_at: Date; branch: string | null }[]>`
+    select d.reference, d.status, s.contact_name as recipient, concat_ws(', ', s.line1, s.area) as dropoff,
+           d.currency, d.fee_minor as fee, d.created_at, b.name as branch
+    from logistics.deliveries d
+    join logistics.delivery_stops s on s.delivery_id = d.id and s.kind = 'dropoff'
+    left join org.vendor_branches b on b.id = d.pickup_branch_id
+    where d.organization_id = ${organizationId}
+    order by d.created_at desc
+    limit ${limit}`;
+  return rows.map((r) => ({
+    reference: r.reference,
+    status: r.status,
+    recipientName: r.recipient,
+    dropoff: r.dropoff,
+    fee: { amount_minor: r.fee.toString(), currency: r.currency as CurrencyCode },
+    createdAt: r.created_at,
+    branchName: r.branch,
+  }));
+}
+
+export type DeliveryDetail = DeliverySummary & {
+  id: string;
+  priority: string;
+  sizeClass: string;
+  packageDescription: string | null;
+  pickupCode: string | null;
+  dropoffCode: string | null;
+  stops: { kind: string; line1: string; area: string | null; landmark: string | null; instructions: string | null; contactName: string; contactPhone: string; latitude: number; longitude: number }[];
+  history: { status: string; event: string; at: Date }[];
+  breakdown: { label: string; amount: MoneyDto }[];
+};
+
+export async function getOrganizationDelivery(actor: Actor, organizationId: string, reference: string): Promise<DeliveryDetail> {
+  authorize(actor, "deliveries.view", { organizationId });
+  const sql = db();
+  const [d] = await sql<{ id: string; reference: string; status: string; priority: string; size_class: string; currency: string; fee: bigint; created_at: Date; branch: string | null; pickup_code: string | null; dropoff_code: string | null; package_description: string | null; breakdown: { lines?: { label: string; amount_minor: string }[] } | null }[]>`
+    select d.id, d.reference, d.status, d.priority, d.size_class, d.currency, d.fee_minor as fee, d.created_at, b.name as branch,
+           c.pickup_code, c.dropoff_code, q.breakdown, r.package_description
+    from logistics.deliveries d
+    left join logistics.delivery_requests r on r.id = d.delivery_request_id
+    left join org.vendor_branches b on b.id = d.pickup_branch_id
+    left join logistics.delivery_codes c on c.delivery_id = d.id
+    left join pricing.price_quotes q on q.id = d.price_quote_id
+    where d.organization_id = ${organizationId} and d.reference = ${reference}`;
+  if (!d) throw NotFoundError("delivery");
+  const [stops, history] = await Promise.all([
+    sql<DeliveryDetail["stops"]>`
+      select kind, line1, area, landmark, instructions, contact_name as "contactName", contact_phone_e164 as "contactPhone",
+             extensions.st_y(point) as latitude, extensions.st_x(point) as longitude
+      from logistics.delivery_stops where delivery_id = ${d.id} order by kind = 'dropoff', sequence`,
+    sql<DeliveryDetail["history"]>`
+      select to_status as status, event, occurred_at as at from logistics.delivery_status_history
+      where delivery_id = ${d.id} order by occurred_at`,
+  ]);
+  const dropoff = stops.find((s) => s.kind === "dropoff");
+  const currency = d.currency as CurrencyCode;
+  return {
+    id: d.id,
+    reference: d.reference,
+    status: d.status,
+    priority: d.priority,
+    sizeClass: d.size_class,
+    packageDescription: d.package_description,
+    recipientName: dropoff?.contactName ?? "",
+    dropoff: dropoff ? [dropoff.line1, dropoff.area].filter(Boolean).join(", ") : "",
+    fee: { amount_minor: d.fee.toString(), currency },
+    createdAt: d.created_at,
+    branchName: d.branch,
+    // Codes are for the business to hand over; hide them once the job is finished.
+    pickupCode: ["searching_for_driver", "assigned", "at_pickup"].includes(d.status) ? d.pickup_code : null,
+    dropoffCode: ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit", "failed"].includes(d.status) ? d.dropoff_code : null,
+    stops: [...stops],
+    history: [...history],
+    breakdown: (d.breakdown?.lines ?? []).map((l) => ({ label: l.label, amount: { amount_minor: l.amount_minor, currency } })),
+  };
+}
+

@@ -3,10 +3,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { listCities } from "@/modules/geo/server";
 import { getActor, requireSession } from "@/modules/identity/server";
+import { listOrganizationDeliveries } from "@/modules/logistics/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
 import { isAppError } from "@/platform/errors";
+import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
-import { Alert, Card, StatusBadge } from "@/ui";
+import { Alert, buttonClasses, Card, DeliveryStatusBadge, StatusBadge } from "@/ui";
 import { AddBranchForm } from "../_components/add-branch-form";
 
 export const metadata: Metadata = { title: "Your business" };
@@ -21,7 +23,12 @@ export default async function BusinessPage({ params, searchParams }: PageProps<"
     if (isAppError(error) && error.kind === "not_found") notFound();
     throw error;
   });
-  const [cities, query] = await Promise.all([listCities(), searchParams]);
+  const canDeliver = business.status === "active" && business.usesLogistics;
+  const [cities, query, deliveries] = await Promise.all([
+    listCities(),
+    searchParams,
+    canDeliver ? listOrganizationDeliveries(actor, business.id, 20).catch(() => []) : Promise.resolve([]),
+  ]);
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-8">
@@ -57,11 +64,45 @@ export default async function BusinessPage({ params, searchParams }: PageProps<"
           {business.reviewNote ?? "Contact QuickReach for details."}
         </Alert>
       )}
-      {business.status === "active" && (
+      {business.status === "active" && !canDeliver && (
         <Alert tone="success" title="Approved">
-          Your business is verified. Requesting riders for your orders
-          {business.sellsOnMarketplace ? " and listing products on the marketplace are" : " is"} the next features being built; they will appear here.
+          Your business is verified. Listing products on the marketplace is being built and will appear here.
         </Alert>
+      )}
+
+      {canDeliver && (
+        <section className="flex flex-col gap-3" aria-labelledby="deliveries-heading">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="deliveries-heading" className="text-lg font-semibold">
+              Deliveries
+            </h2>
+            <Link href={`/business/${business.slug}/deliveries/new`} className={buttonClasses("primary")}>
+              Request a delivery
+            </Link>
+          </div>
+          {deliveries.length === 0 ? (
+            <p className="text-sm text-fg-muted">No deliveries yet. Got an order on WhatsApp? Request a rider for it here.</p>
+          ) : (
+            <ul className="flex flex-col divide-y divide-border rounded-[var(--radius-lg)] border border-border">
+              {deliveries.map((d) => (
+                <li key={d.reference}>
+                  <Link href={`/business/${business.slug}/deliveries/${d.reference}`} className="flex flex-wrap items-center justify-between gap-2 p-3 hover:bg-surface">
+                    <span className="flex flex-col">
+                      <span className="font-medium">{d.recipientName}</span>
+                      <span className="text-sm text-fg-muted">
+                        {d.reference} · {d.dropoff}
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-3">
+                      <span className="text-sm tabular-nums">{format(fromDto(d.fee))}</span>
+                      <DeliveryStatusBadge status={d.status} />
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
 
       <section className="flex flex-col gap-3" aria-labelledby="branches-heading">

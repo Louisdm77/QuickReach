@@ -14,8 +14,9 @@ import { logger } from "../logging";
  * serverless functions. Prepared statements are disabled because the
  * transaction pooler does not support them.
  */
-export type Sql = postgres.Sql;
-export type Tx = postgres.TransactionSql;
+// Registers bigint (money in minor units) as a value the query builder accepts and returns.
+export type Sql = postgres.Sql<{ bigint: bigint }>;
+export type Tx = postgres.TransactionSql<{ bigint: bigint }>;
 
 let client: Sql | undefined;
 

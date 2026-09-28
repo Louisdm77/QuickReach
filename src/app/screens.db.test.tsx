@@ -102,4 +102,61 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const { default: Overview } = await import("./ops/page");
     expect(await render(Overview())).toContain("waiting for review");
   });
+
+  it("city settings and delivery screens render once the city is open", async () => {
+    const sql = (await import("@/platform/db")).db();
+    const [org] = await sql<{ id: string; branch: string }[]>`
+      select o.id, (select id from org.vendor_branches b where b.organization_id = o.id limit 1) as branch
+      from org.organizations o where o.slug = ${slug}`;
+    const [city] = await sql<{ id: string }[]>`select id from geo.cities where slug = 'ibadan'`;
+    const admin = who.actor!;
+    const { reviewBusiness } = await import("@/modules/organizations/server");
+    await reviewBusiness(admin, org!.id, { decision: "approve", note: null }, "req_screens");
+    const geo = await import("@/modules/geo/server");
+    const pricing = await import("@/modules/pricing/server");
+    await geo.setDeliveryArea(admin, city!.id, { latitude: 7.3775, longitude: 3.947, radiusKm: 25 }, "req_screens");
+    await pricing.savePriceSettings(admin, city!.id, { baseFeeMinor: 50_000n, perKmMinor: 15_000n, minimumMinor: 100_000n, maximumMinor: null, expressSurchargeMinor: null, largeSurchargeMinor: null, bulkySurchargeMinor: null }, "req_screens");
+    await geo.setCityStatus(admin, city!.id, "pilot", "req_screens");
+
+    const { default: Cities } = await import("./ops/cities/page");
+    expect(await render(Cities())).toContain("Ibadan");
+    const { default: CityPage } = await import("./ops/cities/[slug]/page");
+    const cityHtml = await render(CityPage({ params: Promise.resolve({ slug: "ibadan" }) } as never));
+    expect(cityHtml).toContain("500");
+
+    const { buildActor } = await import("@/modules/identity");
+    const { loadActorRows } = await import("@/modules/identity/actor-repository");
+    who.actor = buildActor(await loadActorRows(ownerId), new Date());
+    const { default: NewDelivery } = await import("./business/[slug]/deliveries/new/page");
+    expect(await render(NewDelivery({ params: Promise.resolve({ slug }) } as never))).toContain("Get price");
+
+    const logistics = await import("@/modules/logistics/server");
+    const input = {
+      branchId: org!.branch,
+      recipientName: "Tola Customer",
+      recipientPhone: "+2348059998888",
+      line1: "5 Dugbe Market Road",
+      area: "Dugbe",
+      landmark: "Beside the filling station",
+      instructions: null,
+      latitude: 7.3886,
+      longitude: 3.8912,
+      accuracyM: 20,
+      sizeClass: "small" as const,
+      priority: "standard" as const,
+      packageDescription: "2 dresses",
+      externalReference: null,
+    };
+    const quote = await logistics.quoteDelivery(who.actor!, org!.id, input, "req_screens");
+    const { reference } = await logistics.createDeliveryRequest(who.actor!, org!.id, quote.quoteId, input, "req_screens");
+
+    const { default: DeliveryPage } = await import("./business/[slug]/deliveries/[reference]/page");
+    const detail = await render(DeliveryPage({ params: Promise.resolve({ slug, reference }), searchParams: Promise.resolve({ created: "1" }) } as never));
+    expect(detail).toContain("Tola Customer");
+    expect(detail).toContain("2 dresses");
+    const { default: BusinessPage } = await import("./business/[slug]/page");
+    const biz = await render(BusinessPage({ params: Promise.resolve({ slug }), searchParams: Promise.resolve({}) } as never));
+    expect(biz).toContain("Request a delivery");
+    expect(biz).toContain(reference);
+  });
 });
