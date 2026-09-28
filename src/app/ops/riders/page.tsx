@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { VEHICLE_LABELS, type VehicleType } from "@/modules/fleet";
-import { listRiderApplications } from "@/modules/fleet/server";
+import { listRiderApplications, listRiderDocuments } from "@/modules/fleet/server";
 import { getActor } from "@/modules/identity/server";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, Card, StatusBadge } from "@/ui";
 import { reviewRiderAction } from "../actions";
 import { QueueTabs } from "../_components/queue-tabs";
+import { DocumentReview } from "../_components/document-review";
 import { ReviewForm } from "../_components/review-form";
 
 export const metadata: Metadata = { title: "Riders" };
@@ -23,6 +24,7 @@ export default async function OpsRidersPage({ searchParams }: PageProps<"/ops/ri
   } catch {
     return <Alert tone="info">Your role doesn&apos;t include checking riders.</Alert>;
   }
+  const documents = await listRiderDocuments(actor, applications.map((a) => a.id));
 
   return (
     <div className="flex flex-col gap-5">
@@ -76,6 +78,18 @@ export default async function OpsRidersPage({ searchParams }: PageProps<"/ops/ri
                 )}
               </dl>
               {r.reviewNote && <p className="text-sm"><span className="text-fg-muted">Note: </span>{r.reviewNote}</p>}
+              <div className="flex flex-col gap-2">
+                <h3 className="text-sm font-semibold">Documents</h3>
+                {(documents[r.id] ?? []).length === 0 ? (
+                  <p className="text-sm text-fg-muted">Nothing uploaded yet. Check the papers in person, or ask the rider to upload them on their rider page.</p>
+                ) : (
+                  <ul className="flex flex-col gap-2">
+                    {(documents[r.id] ?? []).map((d) => (
+                      <DocumentReview key={d.id} id={d.id} label={d.label} status={d.status} rejectionReason={d.rejectionReason} />
+                    ))}
+                  </ul>
+                )}
+              </div>
               {r.status === "pending_verification" && <ReviewForm action={reviewRiderAction.bind(null, r.id)} requireInPersonCheck />}
             </Card>
           </li>

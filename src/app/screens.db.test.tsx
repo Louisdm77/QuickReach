@@ -136,7 +136,10 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const { default: Home } = await import("./home/page");
     expect(await redirectOf(Home())).toBe("/rider");
     const { default: RiderPage } = await import("./rider/page");
-    expect(await render(RiderPage({ searchParams: Promise.resolve({}) } as never))).toContain("Waiting for approval");
+    const pendingPage = await render(RiderPage({ searchParams: Promise.resolve({}) } as never));
+    expect(pendingPage).toContain("Waiting for approval");
+    expect(pendingPage).toContain("Upload your documents");
+    expect(pendingPage).toContain("Motorcycle papers");
     const { default: NewBusiness } = await import("./business/new/page");
     expect(await render(NewBusiness())).toContain("This is a rider account");
   });

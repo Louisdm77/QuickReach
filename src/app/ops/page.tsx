@@ -43,6 +43,7 @@ export default async function OpsOverviewPage() {
       : null,
     overview.deliveries.unassigned > 0 ? { text: `${overview.deliveries.unassigned} deliveries waiting for a rider`, href: "/ops/deliveries" as const } : null,
     overview.deliveries.failedToday > 0 ? { text: `${overview.deliveries.failedToday} failed deliveries today`, href: "/ops/deliveries" as const } : null,
+    overview.documentsAwaitingReview > 0 ? { text: `${overview.documentsAwaitingReview} rider documents to check`, href: "/ops/riders" as const } : null,
   ];
   const needsAttention = candidates.filter((x): x is { text: string; href?: Href } => x !== null);
 

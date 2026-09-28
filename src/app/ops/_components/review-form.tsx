@@ -29,7 +29,7 @@ export function ReviewForm({
       {requireInPersonCheck && (
         <Checkbox
           name="checkedInPerson"
-          label="I have checked this rider's ID, rider's permit and vehicle papers in person"
+          label="I have checked this rider's ID, rider's permit and motorcycle papers (uploaded below or in person)"
           error={state.fieldErrors?.checkedInPerson}
         />
       )}

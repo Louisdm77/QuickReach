@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { VEHICLE_LABELS, type VehicleType } from "@/modules/fleet";
-import { getMyRiderProfile } from "@/modules/fleet/server";
+import { getMyRiderProfile, myDocuments } from "@/modules/fleet/server";
 import { getActor, requireSession } from "@/modules/identity/server";
 import { getRiderDashboard } from "@/modules/logistics/server";
 import { getRiderEarnings } from "@/modules/payments/server";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, buttonClasses, Card } from "@/ui";
+import { DocumentUpload } from "./_components/document-upload";
 import { RiderWork } from "./_components/rider-work";
 
 export const metadata: Metadata = { title: "Rider" };
@@ -21,21 +22,36 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
   const [dashboard, earnings] = actor ? await Promise.all([getRiderDashboard(actor), getRiderEarnings(actor)]) : [null, null];
   const justDelivered = typeof query.delivered === "string" ? earnings?.completed.find((c) => c.reference === query.delivered) : undefined;
   const vehicle = profile.vehicle;
+  const documents = await myDocuments(session.userId);
+  const missing = documents.filter((d) => d.required && (d.status === "missing" || d.status === "rejected")).length;
+  const docList = (
+    <ul className="flex flex-col overflow-hidden rounded-[var(--radius-lg)] border border-border bg-bg">
+      {documents.map((d) => (
+        <DocumentUpload key={d.kind} kind={d.kind} label={d.label} status={d.status} reason={d.rejectionReason} required={d.required} />
+      ))}
+    </ul>
+  );
 
   return (
     <>
-      {query.applied && <Alert tone="success" title="Application sent">We&apos;ll call you to arrange your document check.</Alert>}
+      {query.applied && <Alert tone="success" title="Application sent">Next, upload your documents below.</Alert>}
 
       {profile.status === "pending_verification" && (
-        <Card className="flex flex-col gap-3">
-          <p className="text-sm font-semibold uppercase tracking-wide text-warning">Waiting for approval</p>
-          <h1 className="text-xl font-bold">We&apos;ll call you soon</h1>
-          <ol className="flex flex-col gap-2 text-sm">
-            <Step n={1}>QuickReach calls you on {profile.phone ? formatPhoneNational(profile.phone) : "your number"}.</Step>
-            <Step n={2}>You show your ID, rider&apos;s permit and motorcycle papers.</Step>
-            <Step n={3}>Once approved, you go online here and take jobs.</Step>
-          </ol>
-        </Card>
+        <>
+          <Card className="flex flex-col gap-3">
+            <p className="text-sm font-semibold uppercase tracking-wide text-warning">Waiting for approval</p>
+            <h1 className="text-xl font-bold">{missing > 0 ? "Upload your documents" : "We're checking your documents"}</h1>
+            <ol className="flex flex-col gap-2 text-sm">
+              <Step n={1}>Upload the documents below (a clear photo of each is fine).</Step>
+              <Step n={2}>QuickReach checks them and may call you on {profile.phone ? formatPhoneNational(profile.phone) : "your number"}.</Step>
+              <Step n={3}>Once approved, you go online here and take jobs.</Step>
+            </ol>
+          </Card>
+          <section className="flex flex-col gap-2" aria-label="Your documents">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-fg-muted">Your documents {missing > 0 ? `(${missing} still needed)` : ""}</h2>
+            {docList}
+          </section>
+        </>
       )}
       {profile.status === "rejected" && (
         <Alert tone="danger" title="Not approved">
@@ -68,6 +84,13 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
         </Link>
       )}
       {dashboard && <RiderWork dashboard={dashboard} />}
+
+      {profile.status === "active" && (
+        <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-4">
+          <summary className="cursor-pointer font-semibold">Your documents</summary>
+          <div className="mt-3">{docList}</div>
+        </details>
+      )}
 
       {vehicle && (
         <p className="text-center text-xs text-fg-muted">

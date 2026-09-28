@@ -8,3 +8,4 @@ export {
   type VehicleType,
 } from "./validation";
 export type { RiderApplication, RiderProfile } from "./service";
+export type { DocumentKind, DocumentStatus, RiderDocumentForReview } from "./documents";
