@@ -1,1 +1,1 @@
-export { type ActorContext, db, type Sql, type Tx, withTransaction } from "./client";
+export { type ActorContext, db, type Sql, toServerlessPoolerUrl, type Tx, withTransaction } from "./client";

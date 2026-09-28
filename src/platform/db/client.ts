@@ -1,6 +1,7 @@
 import "server-only";
 import postgres from "postgres";
 import { coreEnv } from "../config/env";
+import { logger } from "../logging";
 
 /**
  * Server-side Postgres access.
@@ -18,14 +19,39 @@ export type Tx = postgres.TransactionSql;
 
 let client: Sql | undefined;
 
+/**
+ * Supabase's pooler serves both modes on one host: port 5432 = session mode
+ * (a hard cap of ~15 clients, unsuitable for serverless functions), port 6543 =
+ * transaction mode (built for serverless). A session-mode URL pasted by mistake
+ * would exhaust connections under load, so it is switched to transaction mode.
+ */
+export function toServerlessPoolerUrl(raw: string): { url: string; switched: boolean } {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return { url: raw, switched: false };
+  }
+  if (parsed.hostname.endsWith(".pooler.supabase.com") && (parsed.port === "5432" || parsed.port === "")) {
+    parsed.port = "6543";
+    return { url: parsed.toString(), switched: true };
+  }
+  return { url: raw, switched: false };
+}
+
 export function db(): Sql {
   if (!client) {
-    const url = coreEnv().DATABASE_URL;
+    const { url, switched } = toServerlessPoolerUrl(coreEnv().DATABASE_URL);
+    if (switched) {
+      logger.warn({ module: "db" }, "DATABASE_URL uses the Supabase session pooler (5432); using the transaction pooler (6543) instead");
+    }
     const local = /@(localhost|127\.0\.0\.1)[:/]/.test(url);
     client = postgres(url, {
       prepare: false,
-      max: 5,
-      idle_timeout: 20,
+      // Each serverless instance keeps few connections; the pooler multiplexes them.
+      max: 3,
+      idle_timeout: 10,
+      max_lifetime: 60 * 10,
       connect_timeout: 10,
       ssl: local ? false : "require",
       // bigint columns (money) come back as JS bigint, never as lossy numbers.
