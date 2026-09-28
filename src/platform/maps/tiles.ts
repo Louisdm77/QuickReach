@@ -13,6 +13,9 @@ export const MAP_TILES = {
 export type LatLng = { latitude: number; longitude: number };
 export type Circle = LatLng & { radiusKm: number };
 
+/** One address/landmark search suggestion. */
+export type PlaceResult = { label: string; detail: string; latitude: number; longitude: number };
+
 /** Great-circle distance in km (for instant feedback only; the server decides with PostGIS). */
 export function distanceKm(a: LatLng, b: LatLng): number {
   const rad = (d: number) => (d * Math.PI) / 180;

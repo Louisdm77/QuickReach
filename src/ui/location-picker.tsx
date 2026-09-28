@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { type Circle, distanceKm, type LatLng } from "@/platform/maps";
+import { useEffect, useRef, useState } from "react";
+import { type Circle, distanceKm, type LatLng, type PlaceResult } from "@/platform/maps";
 import { Button } from "./button";
 import { type MapMarker, MapView } from "./map/map-view";
 
@@ -34,6 +34,7 @@ export function LocationPicker({
   pickup,
   gpsHint = "Only if you are standing at the place right now.",
   intro = "Tap the map where the place is. Zoom in to be exact.",
+  search,
 }: {
   error?: string | undefined;
   defaultValue?: Point | null;
@@ -45,6 +46,8 @@ export function LocationPicker({
   pickup?: (LatLng & { label: string }) | null;
   gpsHint?: string;
   intro?: string;
+  /** Address search (a server action). Without it only tapping, GPS and pasting are offered. */
+  search?: (query: string, near: Circle) => Promise<PlaceResult[]>;
 }) {
   const [point, setPoint] = useState<Point | null>(defaultValue ?? null);
   // Where the map looks. Tapping only moves the pin; GPS and pasting also move the view.
@@ -55,6 +58,50 @@ export function LocationPicker({
   });
   const [status, setStatus] = useState<string | null>(null);
   const [pasted, setPasted] = useState("");
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<PlaceResult[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const latest = useRef(0);
+  /** Set when a result is chosen, so filling the box with its name doesn't search again. */
+  const justChose = useRef(false);
+
+  // Search as the person types, after a short pause; only the newest answer is shown.
+  useEffect(() => {
+    if (!search) return;
+    const q = query.trim();
+    if (justChose.current) {
+      justChose.current = false;
+      return;
+    }
+    if (q.length < 3) return;
+    const id = ++latest.current;
+    const near: Circle = area ?? { ...(center ?? pickup ?? { latitude: view.latitude, longitude: view.longitude }), radiusKm: 30 };
+    const timer = window.setTimeout(() => {
+      setSearching(true);
+      search(q, near)
+        .then((r) => {
+          if (id === latest.current) setResults(r);
+        })
+        .catch(() => {
+          if (id === latest.current) setResults([]);
+        })
+        .finally(() => {
+          if (id === latest.current) setSearching(false);
+        });
+    }, 400);
+    return () => window.clearTimeout(timer);
+    // Only the typed text starts a search; the area and view are read at that moment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, search]);
+
+  function choose(r: PlaceResult) {
+    place({ latitude: r.latitude, longitude: r.longitude, accuracyM: null }, true);
+    latest.current++; // ignore any search still on its way
+    justChose.current = true;
+    setQuery(r.label);
+    setResults(null);
+    setStatus("Pin moved there. Check it's exactly right on the map, and tap to adjust.");
+  }
 
   function place(p: Point, moveView: boolean) {
     setPoint(p);
@@ -102,6 +149,50 @@ export function LocationPicker({
         {intro}
         {area ? " The green circle is the area QuickReach delivers to." : ""}
       </p>
+      {search && (
+        <div className="relative flex flex-col gap-1.5">
+          <label htmlFor="place-search" className="text-sm font-medium">
+            Search an address or landmark
+          </label>
+          <input
+            id="place-search"
+            type="search"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              if (e.target.value.trim().length < 3) setResults(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.preventDefault(); // don't submit the whole form
+            }}
+            placeholder="For example: Bodija Market, or 12 Ring Road"
+            autoComplete="off"
+            className="min-h-12 rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 text-base"
+            aria-controls="place-results"
+          />
+          {(searching || results) && (
+            <div id="place-results" className="rounded-[var(--radius-md)] border border-border bg-bg shadow-sm" role="listbox" aria-label="Search results">
+              {searching && !results && <p className="p-3 text-sm text-fg-muted">Searching...</p>}
+              {results?.length === 0 && (
+                <p className="p-3 text-sm text-fg-muted">No matches. Try a nearby landmark or the area name, or tap the map.</p>
+              )}
+              {results?.map((r, i) => (
+                <button
+                  key={`${r.latitude},${r.longitude},${i}`}
+                  type="button"
+                  role="option"
+                  aria-selected={false}
+                  onClick={() => choose(r)}
+                  className="flex w-full flex-col items-start border-b border-border px-3 py-2.5 text-left last:border-b-0 hover:bg-surface"
+                >
+                  <span className="font-medium">{r.label}</span>
+                  {r.detail && <span className="text-sm text-fg-muted">{r.detail}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <MapView
         center={view}
         zoom={view.zoom}

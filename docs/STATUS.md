@@ -37,6 +37,7 @@ Last updated: 28 September 2026, Google and Apple sign-in, new brand mark.
 | Brand | New mark (a parcel with motion lines) and bold two-tone wordmark, used in every header, the browser tab icon, and phone home-screen icons (web app manifest) | screenshots reviewed |
 | Business verification | New businesses request deliveries straight away, up to 5 a day, until an admin verifies them ("Verify" gives a Verified badge and removes the limit; "Block" stops them with a reason) | integration + screen render tests |
 | Rider pay | Riders earn a share of each delivery fee (80% to start, set per city with the prices), fixed when the delivery is booked and shown on every job. Completing a delivery posts the earning to the double-entry ledger; riders see today, this week, what they're owed, completed jobs and payments on an Earnings tab. Admins record bank-transfer payouts on "Rider pay" (fresh authenticator code required; can't pay more than owed). "Not for me" hides a job from one rider | integration + screen render tests |
+| Address search | "Search an address or landmark" above every map pin: pick a result and the pin jumps there, then fine-tune by tapping. Uses free OpenStreetMap search (Photon) near the delivery area, or Google Places automatically once GOOGLE_MAPS_SERVER_KEY is set. Signed-in people only | unit tests; checked in a browser with sample results |
 | Design system (start) | Colour tokens with dark mode, buttons, form fields with accessible errors, alerts, cards | used by all screens |
 
 ## Not built yet
@@ -56,7 +57,7 @@ Nothing below exists in working form. It is planned in the later phases.
 - Domain services for placing orders, dispatch, payments and settlements.
 - Paystack, SMS, maps and notification provider integrations.
 - The outbox worker and scheduled jobs.
-- Address search on the map, and a commercial map tile provider (the free OpenStreetMap tiles are for light pilot use only).
+- A commercial map tile provider (the free OpenStreetMap tiles are for light pilot use only).
 - Delivery zones with their own prices, drawn (non-circular) areas, and commission rates. The actual Ibadan area and prices are set by the owner in `/ops`.
 
 ## Needs a decision or outside advice before launch

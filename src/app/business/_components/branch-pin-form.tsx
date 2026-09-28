@@ -5,6 +5,7 @@ import type { Circle } from "@/platform/maps";
 import { Alert, LocationPicker, MapView, SubmitButton } from "@/ui";
 import type { FormState } from "../../_lib/form-state";
 import { moveBranchPinAction } from "../actions";
+import { searchPlacesAction } from "../../_lib/place-actions";
 
 /** Shows a branch on the map; owners and managers can move its pin. */
 export function BranchPin({
@@ -33,6 +34,7 @@ export function BranchPin({
             {state.error && <Alert tone="danger">{state.error}</Alert>}
             <input type="hidden" name="branchId" value={branch.id} />
             <LocationPicker
+              search={searchPlacesAction}
               defaultValue={{ ...here, accuracyM: null }}
               area={area}
               error={state.fieldErrors?.latitude}

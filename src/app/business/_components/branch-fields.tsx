@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { CityOption } from "@/modules/geo";
 import { Field, LocationPicker, SelectField } from "@/ui";
+import { searchPlacesAction } from "../../_lib/place-actions";
 
 /** The address, contact and map pin fields shared by "register business" and "add branch". */
 export function BranchFields({
@@ -36,12 +37,13 @@ export function BranchFields({
       <Field label="Landmark" name="landmark" required hint='Something a rider can spot, for example "opposite the mosque, blue gate".' defaultValue={values?.landmark} error={errors?.landmark} />
       <Field label="Phone number for this place" name="phone" type="tel" autoComplete="tel" required hint="Riders call this number when collecting." defaultValue={values?.phone} error={errors?.phone} />
       <LocationPicker
+        search={searchPlacesAction}
         key={city?.id ?? "none"}
         defaultValue={values?.latitude && values?.longitude ? { latitude: Number(values.latitude), longitude: Number(values.longitude), accuracyM: null } : null}
         error={errors?.latitude ?? errors?.longitude}
         center={city?.center ?? null}
         area={city?.deliveryArea ?? null}
-        intro="Tap the map exactly where this branch is. Riders use this pin to find you."
+        intro="Search your address or a landmark, then tap the map exactly where your shop is. Riders use this pin to find you."
         gpsHint="Best if you are standing at the branch right now."
       />
     </>

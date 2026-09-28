@@ -6,6 +6,7 @@ import { distanceKm } from "@/platform/maps";
 import { format, fromDto } from "@/platform/money";
 import { Alert, Button, Field, LocationPicker, SelectField, SubmitButton } from "@/ui";
 import { confirmDeliveryAction, type DeliveryFormState, quoteDeliveryAction } from "../delivery-actions";
+import { searchPlacesAction } from "../../_lib/place-actions";
 
 type Branch = { id: string; name: string; latitude: number; longitude: number; area: { latitude: number; longitude: number; radiusKm: number } | null };
 
@@ -52,10 +53,11 @@ export function DeliveryRequestForm({ organizationId, slug, branches }: { organi
         <Field label="Landmark" name="landmark" required hint='For example "yellow gate opposite the church".' defaultValue={v?.landmark} error={e?.landmark} />
         <Field label="Instructions for the rider (optional)" name="instructions" defaultValue={v?.instructions} error={e?.instructions} />
         <LocationPicker
+          search={searchPlacesAction}
           error={e?.latitude ?? e?.longitude}
           area={branch?.area ?? null}
           pickup={branch ? { latitude: branch.latitude, longitude: branch.longitude, label: branch.name } : null}
-          intro="Tap the map where the customer is. Zoom in to be exact. Or ask them to send their location on WhatsApp and paste it under Other ways."
+          intro="Search the customer's address or a landmark near them, then check the pin. You can also tap the map, or paste the location they send you on WhatsApp (under Other ways)."
           gpsHint="Only if you are at the customer's place right now. Otherwise the pin lands where you are."
         />
       </section>
