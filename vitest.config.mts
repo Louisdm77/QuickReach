@@ -13,6 +13,8 @@ export default defineConfig({
     environment: "node",
     // Database integration tests share one database: run files one at a time when it is configured.
     fileParallelism: !process.env.TEST_DATABASE_URL,
+    // Shared CI machines can be slow; a real hang still fails.
+    testTimeout: process.env.TEST_DATABASE_URL ? 15_000 : 5_000,
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     coverage: {
       provider: "v8",

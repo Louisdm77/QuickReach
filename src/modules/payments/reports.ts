@@ -69,48 +69,77 @@ export async function getMoneyReport(actor: Actor, dayCount = 31): Promise<Money
   const currency = (cur?.currency ?? "NGN") as CurrencyCode;
 
   const rows = await sql<{ day: string; requested: number; delivered: number; fees: bigint; rider_pay: bigint; collected: bigint; pay_fees: bigint; refunds: bigint; paid_riders: bigint; item_sales: bigint; paid_businesses: bigint }[]>`
-    with days as (
-      select generate_series(
-        (now() at time zone 'Africa/Lagos')::date - (${dayCount}::int - 1),
-        (now() at time zone 'Africa/Lagos')::date, interval '1 day')::date as day
+    with bounds as (
+      select (now() at time zone 'Africa/Lagos')::date - (${dayCount}::int - 1) as first_day
     ),
-    scoped as (
-      select d.* from logistics.deliveries d where ${all} or d.city_id = any(${sql.array(cities)}::uuid[])
+    since as (select (b.first_day::timestamp at time zone 'Africa/Lagos') as ts from bounds b),
+    days as (
+      select generate_series((select first_day from bounds), (now() at time zone 'Africa/Lagos')::date, interval '1 day')::date as day
     ),
-    scoped_orders as (
-      select o.* from commerce.orders o join org.vendor_branches b on b.id = o.branch_id
+    scoped as materialized (
+      select d.id, d.status, d.created_at, d.delivered_at, d.fee_minor, d.rider_pay_minor from logistics.deliveries d
+      where (${all} or d.city_id = any(${sql.array(cities)}::uuid[]))
+        and (d.created_at >= (select ts from since) or d.delivered_at >= (select ts from since))
+    ),
+    scoped_orders as materialized (
+      select o.id, o.status, o.channel, o.status_changed_at, o.subtotal_minor, o.discount_minor from commerce.orders o
+      join org.vendor_branches b on b.id = o.branch_id
       where ${all} or b.city_id = any(${sql.array(cities)}::uuid[])
     ),
-    scoped_intents as (
-      select i.* from finance.payment_intents i
-      where exists (select 1 from scoped d where d.id = i.delivery_id) or exists (select 1 from scoped_orders o where o.id = i.order_id)
+    scoped_intents as materialized (
+      select i.id from finance.payment_intents i
+      where (${all} and (i.delivery_id is not null or i.order_id is not null))
+         or i.delivery_id in (select d.id from logistics.deliveries d where d.city_id = any(${sql.array(cities)}::uuid[]))
+         or i.order_id in (select id from scoped_orders)
     ),
-    scoped_orgs as (
-      select distinct b.organization_id as id from org.vendor_branches b where ${all} or b.city_id = any(${sql.array(cities)}::uuid[])
+    requested as (
+      select (created_at at time zone 'Africa/Lagos')::date as day, count(*)::int as n from scoped group by 1
+    ),
+    delivered as (
+      select (delivered_at at time zone 'Africa/Lagos')::date as day, count(*)::int as n,
+             sum(fee_minor)::bigint as fees, sum(coalesce(rider_pay_minor, 0))::bigint as rider_pay
+      from scoped where status = 'delivered' and delivered_at is not null group by 1
+    ),
+    charges as (
+      select (t.occurred_at at time zone 'Africa/Lagos')::date as day, sum(t.amount_minor)::bigint as collected, sum(coalesce(t.provider_fee_minor, 0))::bigint as fees
+      from finance.payment_transactions t join scoped_intents i on i.id = t.payment_intent_id
+      where t.kind = 'charge' and t.status = 'succeeded' and t.occurred_at >= (select ts from since) group by 1
+    ),
+    refunded as (
+      select (r.completed_at at time zone 'Africa/Lagos')::date as day, sum(r.amount_minor)::bigint as total
+      from finance.refunds r join scoped_intents i on i.id = r.payment_intent_id
+      where r.status = 'succeeded' and r.completed_at >= (select ts from since) group by 1
+    ),
+    rider_payouts as (
+      select (coalesce(p.completed_at, p.created_at) at time zone 'Africa/Lagos')::date as day, sum(p.amount_minor)::bigint as total
+      from finance.payouts p join fleet.drivers dr on dr.id = p.driver_id
+      where p.status = 'paid' and (${all} or dr.home_city_id = any(${sql.array(cities)}::uuid[]))
+        and coalesce(p.completed_at, p.created_at) >= (select ts from since) group by 1
+    ),
+    sales as (
+      select (status_changed_at at time zone 'Africa/Lagos')::date as day, sum(subtotal_minor - discount_minor)::bigint as total
+      from scoped_orders where status = 'fulfilled' and channel = 'marketplace' and status_changed_at >= (select ts from since) group by 1
+    ),
+    business_payouts as (
+      select (coalesce(p.completed_at, p.created_at) at time zone 'Africa/Lagos')::date as day, sum(p.amount_minor)::bigint as total
+      from finance.payouts p
+      where p.status = 'paid' and p.recipient_type = 'organization' and coalesce(p.completed_at, p.created_at) >= (select ts from since)
+        and (${all} or exists (select 1 from org.vendor_branches vb where vb.organization_id = p.organization_id and vb.city_id = any(${sql.array(cities)}::uuid[])))
+      group by 1
     )
     select to_char(days.day, 'YYYY-MM-DD') as day,
-      (select count(*)::int from scoped d where (d.created_at at time zone 'Africa/Lagos')::date = days.day) as requested,
-      (select count(*)::int from scoped d where d.status = 'delivered' and (d.delivered_at at time zone 'Africa/Lagos')::date = days.day) as delivered,
-      (select coalesce(sum(d.fee_minor), 0)::bigint from scoped d where d.status = 'delivered' and (d.delivered_at at time zone 'Africa/Lagos')::date = days.day) as fees,
-      (select coalesce(sum(d.rider_pay_minor), 0)::bigint from scoped d where d.status = 'delivered' and (d.delivered_at at time zone 'Africa/Lagos')::date = days.day) as rider_pay,
-      (select coalesce(sum(t.amount_minor), 0)::bigint from finance.payment_transactions t
-         join scoped_intents i on i.id = t.payment_intent_id
-         where t.kind = 'charge' and t.status = 'succeeded' and (t.occurred_at at time zone 'Africa/Lagos')::date = days.day) as collected,
-      (select coalesce(sum(t.provider_fee_minor), 0)::bigint from finance.payment_transactions t
-         join scoped_intents i on i.id = t.payment_intent_id
-         where t.kind = 'charge' and t.status = 'succeeded' and (t.occurred_at at time zone 'Africa/Lagos')::date = days.day) as pay_fees,
-      (select coalesce(sum(r.amount_minor), 0)::bigint from finance.refunds r
-         join scoped_intents i on i.id = r.payment_intent_id
-         where r.status = 'succeeded' and (r.completed_at at time zone 'Africa/Lagos')::date = days.day) as refunds,
-      (select coalesce(sum(p.amount_minor), 0)::bigint from finance.payouts p join fleet.drivers dr on dr.id = p.driver_id
-         where p.status = 'paid' and (${all} or dr.home_city_id = any(${sql.array(cities)}::uuid[]))
-           and (coalesce(p.completed_at, p.created_at) at time zone 'Africa/Lagos')::date = days.day) as paid_riders,
-      (select coalesce(sum(o.subtotal_minor - o.discount_minor), 0)::bigint from scoped_orders o
-         where o.status = 'fulfilled' and o.channel = 'marketplace' and (o.status_changed_at at time zone 'Africa/Lagos')::date = days.day) as item_sales,
-      (select coalesce(sum(p.amount_minor), 0)::bigint from finance.payouts p join scoped_orgs so on so.id = p.organization_id
-         where p.status = 'paid' and p.recipient_type = 'organization'
-           and (coalesce(p.completed_at, p.created_at) at time zone 'Africa/Lagos')::date = days.day) as paid_businesses
-    from days order by days.day desc`;
+      coalesce(rq.n, 0) as requested, coalesce(dl.n, 0) as delivered, coalesce(dl.fees, 0)::bigint as fees, coalesce(dl.rider_pay, 0)::bigint as rider_pay,
+      coalesce(ch.collected, 0)::bigint as collected, coalesce(ch.fees, 0)::bigint as pay_fees, coalesce(rf.total, 0)::bigint as refunds,
+      coalesce(rp.total, 0)::bigint as paid_riders, coalesce(sa.total, 0)::bigint as item_sales, coalesce(bp.total, 0)::bigint as paid_businesses
+    from days
+    left join requested rq on rq.day = days.day
+    left join delivered dl on dl.day = days.day
+    left join charges ch on ch.day = days.day
+    left join refunded rf on rf.day = days.day
+    left join rider_payouts rp on rp.day = days.day
+    left join sales sa on sa.day = days.day
+    left join business_payouts bp on bp.day = days.day
+    order by days.day desc`;
 
   const days: DayFigures[] = rows.map((r) => ({
     day: r.day,
