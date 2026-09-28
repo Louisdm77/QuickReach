@@ -20,7 +20,7 @@ export function SelectField({
   const describedBy = [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(" ") || undefined;
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium">
+      <label htmlFor={id} className="text-sm font-bold">
         {label}
       </label>
       <select
@@ -28,7 +28,7 @@ export function SelectField({
         name={name}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
-        className={`min-h-11 rounded-[var(--radius-md)] border bg-bg px-3 py-2 text-base ${error ? "border-danger" : "border-border"}`}
+        className={`min-h-12 rounded-[var(--radius-md)] border bg-bg px-4 py-2 text-base outline-none transition focus:border-primary ${error ? "border-danger" : "border-border"}`}
         {...select}
       >
         {placeholder && <option value="">{placeholder}</option>}

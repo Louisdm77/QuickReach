@@ -1,6 +1,7 @@
 import { getMyRiderProfile } from "@/modules/fleet/server";
 import { getSession } from "@/modules/identity/server";
 import { AppShell } from "../_components/app-shell";
+import { RIDER_TABS } from "../_components/area-tabs";
 
 /** Every rider page uses the same frame; approved riders get Jobs and Earnings tabs. */
 export default async function RiderLayout({ children }: LayoutProps<"/rider">) {
@@ -13,11 +14,7 @@ export default async function RiderLayout({ children }: LayoutProps<"/rider">) {
       homeHref="/rider"
       {...(approved
         ? {
-            tabs: [
-              { href: "/rider", label: "Jobs", exact: true },
-              { href: "/rider/history", label: "History" },
-              { href: "/rider/earnings", label: "Earnings" },
-            ],
+            tabs: RIDER_TABS,
           }
         : {})}
     >

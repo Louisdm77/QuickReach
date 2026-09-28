@@ -35,7 +35,10 @@ export function MapView({
   label,
   className = "h-64",
   centerPin,
+  bare = false,
 }: {
+  /** No rounded corners or border (for an edge-to-edge map). */
+  bare?: boolean;
   center: LatLng;
   zoom?: number;
   circle?: Circle | null;
@@ -159,7 +162,7 @@ export function MapView({
       ref={box}
       role="region"
       aria-label={label}
-      className={`relative z-0 w-full overflow-hidden rounded-[var(--radius-md)] border border-border bg-surface ${className}`}
+      className={`relative z-0 w-full overflow-hidden bg-surface ${bare ? "" : "rounded-[var(--radius-md)] border border-border"} ${className}`}
     />
   );
   if (!centerPin) return mapBox;

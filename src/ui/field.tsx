@@ -16,7 +16,7 @@ export function Field({
   const errorId = error ? `${id}-error` : undefined;
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium">
+      <label htmlFor={id} className="text-sm font-bold">
         {label}
       </label>
       <input
@@ -25,7 +25,7 @@ export function Field({
         aria-invalid={error ? true : undefined}
         aria-describedby={[hintId, errorId].filter(Boolean).join(" ") || undefined}
         className={[
-          "min-h-11 rounded-[var(--radius-md)] border bg-bg px-3 py-2 text-base",
+          "min-h-12 rounded-[var(--radius-md)] border bg-bg px-4 py-2 text-base outline-none transition focus:border-primary",
           error ? "border-danger" : "border-border",
         ].join(" ")}
         {...input}

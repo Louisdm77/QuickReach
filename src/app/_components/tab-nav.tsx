@@ -5,47 +5,102 @@ import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 
+/** Line icons for the tab bar (24px, drawn with the current text colour). */
+const ICONS = {
+  home: "M3 11 12 4l9 7v9h-6v-6H9v6H3Z",
+  send: "M4 7h11v10H4ZM15 10h3l2 3v4h-5M7 20a2 2 0 1 0 0-.1M17 20a2 2 0 1 0 0-.1",
+  orders: "M6 3h12v18l-3-2-3 2-3-2-3 2ZM9 8h6M9 12h6",
+  shop: "M4 9h16l-1.5 11h-13ZM8 9a4 4 0 0 1 8 0",
+  jobs: "M5 18a2 2 0 1 0 0-.1M19 18a2 2 0 1 0 0-.1M5 18h4l3-6h4l3 6M12 12l-2-4H7",
+  history: "M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2",
+  wallet: "M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 7l12-4v4M16 13h2",
+  products: "M4 8 12 4l8 4v8l-8 4-8-4ZM4 8l8 4 8-4M12 12v8",
+  branches: "M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21ZM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5",
+  account: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0",
+} as const;
+export type TabIcon = keyof typeof ICONS;
+
 export type Tab = {
   href: string;
   label: string;
+  /** Shown in the phone tab bar. */
+  icon?: TabIcon;
   /** Match only this exact path (for "home" tabs)... */
   exact?: boolean;
   /** ...plus these sub-paths. */
   alsoFor?: string[];
 };
 
-/** The tabs under the page header. The current one is highlighted. */
-export function TabNav({ tabs, label }: { tabs: Tab[]; label: string }) {
+/** Which tab is current; the tapped one lights up at once, before its page arrives. */
+function useActiveTab(tabs: Tab[]) {
   const pathname = usePathname();
-  // Light up the tapped tab at once, before the new page has arrived.
   const [tapped, setTapped] = useState<{ href: string; from: string } | null>(null);
   const waitingFor = tapped && tapped.from === pathname ? tapped.href : null;
+  return tabs.map((t) => {
+    const here =
+      (t.exact ? pathname === t.href : pathname === t.href || pathname.startsWith(`${t.href}/`)) ||
+      (t.alsoFor ?? []).some((p) => pathname === p || pathname.startsWith(`${p}/`));
+    return {
+      tab: t,
+      active: waitingFor ? waitingFor === t.href : here,
+      onClick: () => {
+        if (!here) setTapped({ href: t.href, from: pathname });
+      },
+    };
+  });
+}
+
+/** The tabs under the page header (wider screens, and areas with many tabs). */
+export function TabNav({ tabs, label, hideOnPhone = false }: { tabs: Tab[]; label: string; hideOnPhone?: boolean }) {
+  const items = useActiveTab(tabs);
   return (
-    <nav aria-label={label} className="-mb-px flex gap-1 overflow-x-auto">
-      {tabs.map((t) => {
-        const here =
-          (t.exact ? pathname === t.href : pathname === t.href || pathname.startsWith(`${t.href}/`)) ||
-          (t.alsoFor ?? []).some((p) => pathname === p || pathname.startsWith(`${p}/`));
-        const active = waitingFor ? waitingFor === t.href : here;
-        return (
-          <Link
-            onClick={() => {
-              if (!here) setTapped({ href: t.href, from: pathname });
-            }}
-            key={t.href}
-            href={t.href as Route}
-            aria-current={active ? "page" : undefined}
-            className={`whitespace-nowrap border-b-2 px-3 py-3 text-sm font-semibold ${
-              active ? "border-primary text-primary" : "border-transparent text-fg-muted hover:text-fg"
-            }`}
-          >
-            <span className="inline-flex items-center gap-1.5">
-              {t.label}
+    <nav aria-label={label} className={`-mb-px gap-1 overflow-x-auto ${hideOnPhone ? "hidden md:flex" : "flex"}`}>
+      {items.map(({ tab: t, active, onClick }) => (
+        <Link
+          onClick={onClick}
+          key={t.href}
+          href={t.href as Route}
+          aria-current={active ? "page" : undefined}
+          className={`whitespace-nowrap border-b-[3px] px-3 py-3 text-sm font-bold ${active ? "border-primary text-primary" : "border-transparent text-fg-muted hover:text-fg"}`}
+        >
+          <span className="inline-flex items-center gap-1.5">
+            {t.label}
+            <Pending />
+          </span>
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** The app-style tab bar fixed to the bottom of phone screens, where the thumb is. */
+export function BottomTabs({ tabs, label }: { tabs: Tab[]; label: string }) {
+  const items = useActiveTab(tabs);
+  return (
+    <nav
+      aria-label={label}
+      className="fixed inset-x-0 bottom-0 z-20 grid border-t border-border bg-bg/95 px-1 pb-[max(env(safe-area-inset-bottom),8px)] pt-1.5 backdrop-blur md:hidden"
+      style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
+    >
+      {items.map(({ tab: t, active, onClick }) => (
+        <Link
+          onClick={onClick}
+          key={t.href}
+          href={t.href as Route}
+          aria-current={active ? "page" : undefined}
+          className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-[var(--radius-sm)] px-1 text-[11px] font-bold ${active ? "text-primary" : "text-fg-muted"}`}
+        >
+          <span className={`relative flex h-8 w-14 items-center justify-center rounded-full transition ${active ? "bg-primary-soft" : ""}`}>
+            <svg viewBox="0 0 24 24" className="h-6 w-6 fill-none stroke-current" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d={ICONS[t.icon ?? "home"]} />
+            </svg>
+            <span className="absolute -right-0.5 -top-0.5">
               <Pending />
             </span>
-          </Link>
-        );
-      })}
+          </span>
+          <span className="max-w-full truncate">{t.label}</span>
+        </Link>
+      ))}
     </nav>
   );
 }
@@ -56,7 +111,7 @@ function Pending() {
   return (
     <span
       aria-hidden
-      className={`h-3 w-3 rounded-full border-2 border-current border-r-transparent ${pending ? "animate-spin opacity-100" : "opacity-0"} transition-opacity`}
+      className={`block h-3 w-3 rounded-full border-2 border-current border-r-transparent ${pending ? "animate-spin opacity-100" : "opacity-0"} transition-opacity`}
     />
   );
 }

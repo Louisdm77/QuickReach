@@ -2,9 +2,10 @@ import { SIZE_OPTIONS } from "@/modules/logistics";
 import { RELEASE_REASONS, type RiderDashboard, type RiderJob } from "@/modules/logistics/server";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
-import { Alert, Card, DeliveryStatusBadge, MapView } from "@/ui";
+import { Alert, buttonClasses, Card, DeliveryStatusBadge, MapView } from "@/ui";
 import { acceptJobAction, arriveAtPickupAction, confirmDropoffAction, confirmPickupAction, declineJobAction, releaseJobAction, setOnlineAction } from "../job-actions";
 import { ActionButton, AutoRefresh } from "../../_components/action-button";
+import { EmptyBox } from "../../_components/illustrations";
 import { CodeForm, ReleaseForm } from "./job-forms";
 import { LocationReporter } from "./location-reporter";
 
@@ -20,17 +21,27 @@ export function RiderWork({ dashboard }: { dashboard: RiderDashboard }) {
       {(online || activeJob) && <AutoRefresh seconds={activeJob ? 30 : 15} />}
       {(online || activeJob) && <LocationReporter />}
 
-      <Card className={`flex flex-col gap-3 ${online ? "border-success/50 bg-success/5" : ""}`}>
+      <section
+        className={`flex flex-col gap-4 rounded-[var(--radius-lg)] p-5 ${online ? "bg-primary text-primary-fg" : "border border-border bg-bg"}`}
+        aria-label="Your status"
+      >
         <div className="flex items-center justify-between gap-3">
           <div>
-            <p className="text-lg font-bold">{online ? "You're online" : "You're offline"}</p>
-            <p className="text-sm text-fg-muted">
-              {online ? "New jobs appear below automatically." : "Go online when you're ready to take deliveries."}
-              {completedToday > 0 ? ` Delivered today: ${completedToday}.` : ""}
+            <p className="font-display text-2xl font-extrabold">{online ? "You're online" : "You're offline"}</p>
+            <p className={`text-sm ${online ? "opacity-90" : "text-fg-muted"}`}>
+              {online ? "New jobs appear below by themselves." : "Go online when you're ready to take deliveries."}
             </p>
           </div>
-          <span className={`h-3 w-3 shrink-0 rounded-full ${online ? "bg-success" : "bg-border"}`} aria-hidden />
+          <span className="relative flex h-4 w-4 shrink-0" aria-hidden>
+            {online && <span className="absolute inset-0 animate-ping rounded-full bg-accent opacity-70" />}
+            <span className={`relative h-4 w-4 rounded-full ${online ? "bg-accent" : "bg-border"}`} />
+          </span>
         </div>
+        {completedToday > 0 && (
+          <p className={`w-fit rounded-full px-3 py-1 text-sm font-bold ${online ? "bg-primary-fg/15" : "bg-surface"}`}>
+            Delivered today: {completedToday}
+          </p>
+        )}
         {!cityOpen && !online ? (
           <p className="text-sm text-fg-muted">QuickReach deliveries have not opened in your city yet.</p>
         ) : (
@@ -40,11 +51,11 @@ export function RiderWork({ dashboard }: { dashboard: RiderDashboard }) {
               hidden={{ online: online ? "0" : "1" }}
               label={online ? "Go offline" : "Go online"}
               pendingLabel={online ? "Going offline..." : "Going online..."}
-              variant={online ? "secondary" : "primary"}
+              variant={online ? "secondary" : "accent"}
             />
           )
         )}
-      </Card>
+      </section>
 
       {activeJob ? <ActiveJob job={activeJob} /> : online && <OpenJobs jobs={openJobs} />}
     </div>
@@ -54,32 +65,42 @@ export function RiderWork({ dashboard }: { dashboard: RiderDashboard }) {
 function OpenJobs({ jobs }: { jobs: RiderDashboard["openJobs"] }) {
   if (jobs.length === 0) {
     return (
-      <Card className="text-sm text-fg-muted">
+      <div className="flex flex-col items-center gap-2 rounded-[var(--radius-lg)] border border-dashed border-border bg-bg p-8 text-center text-sm text-fg-muted">
+        <EmptyBox />
         <p>No jobs waiting right now. Keep this page open; new jobs show up here.</p>
-      </Card>
+      </div>
     );
   }
   return (
     <section className="flex flex-col gap-3" aria-labelledby="open-jobs">
-      <h2 id="open-jobs" className="font-semibold">
+      <h2 id="open-jobs" className="text-xl font-extrabold">
         Jobs waiting ({jobs.length})
       </h2>
       {jobs.map((j) => (
-        <Card key={j.reference} className="flex flex-col gap-3 text-sm">
+        <article key={j.reference} className="flex flex-col gap-4 rounded-[var(--radius-lg)] border border-border bg-bg p-4 text-sm">
           <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="font-semibold">
-                {j.pickupArea} → {j.dropoffArea}
-              </p>
-              <p className="text-fg-muted">
-                {j.businessName}
-                {j.pickupLandmark ? ` · ${j.pickupLandmark}` : ""}
-              </p>
+            <div className="flex min-w-0 flex-col gap-2">
+              <span className="flex items-center gap-2.5">
+                <span className="h-3 w-3 shrink-0 rounded-full bg-primary ring-4 ring-primary-soft" aria-hidden />
+                <span className="truncate font-bold">{j.pickupArea}</span>
+              </span>
+              <span className="flex items-center gap-2.5">
+                <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0 fill-danger" aria-hidden>
+                  <path d="M12 22s-7-6.3-7-12a7 7 0 0 1 14 0c0 5.7-7 12-7 12Z" />
+                </svg>
+                <span className="truncate font-bold">{j.dropoffArea}</span>
+              </span>
             </div>
-            <p className="text-base font-bold tabular-nums">{format(fromDto(j.pay))}</p>
+            <div className="flex shrink-0 flex-col items-end">
+              <span className="text-xs text-fg-muted">You earn</span>
+              <span className="font-display text-2xl font-extrabold tabular-nums">{format(fromDto(j.pay))}</span>
+            </div>
           </div>
           <p className="text-fg-muted">
-            {j.tripKm ? `About ${j.tripKm} km trip · ` : ""}
+            {j.businessName}
+            {j.pickupLandmark ? ` · ${j.pickupLandmark}` : ""}
+            <br />
+            {j.tripKm ? `About ${j.tripKm} km · ` : ""}
             {sizeLabel(j.sizeClass)}
             {j.priority === "express" ? " · Express" : ""} · {minutesAgo(j.waitingSince) < 1 ? "just now" : `waiting ${minutesAgo(j.waitingSince)} min`}
           </p>
@@ -87,7 +108,7 @@ function OpenJobs({ jobs }: { jobs: RiderDashboard["openJobs"] }) {
             <ActionButton action={acceptJobAction} hidden={{ reference: j.reference }} label="Accept job" pendingLabel="Accepting..." />
             <ActionButton action={declineJobAction} hidden={{ reference: j.reference }} label="Not for me" pendingLabel="Hiding..." variant="secondary" />
           </div>
-        </Card>
+        </article>
       ))}
       <p className="text-xs text-fg-muted">The amount on each job is what you earn. See your Earnings tab for totals.</p>
     </section>
@@ -108,10 +129,10 @@ function StopCard({ title, stop, showNote }: { title: string; stop: RiderJob["pi
       {stop.instructions && <p>Note: {stop.instructions}</p>}
       {showNote && <p>Package: {showNote}</p>}
       <div className="mt-1 flex flex-wrap gap-2">
-        <a className="inline-flex min-h-11 items-center rounded-[var(--radius-md)] border border-border px-4 font-semibold" href={`tel:${stop.phone}`}>
+        <a className={buttonClasses("primary")} href={`tel:${stop.phone}`}>
           Call {formatPhoneNational(stop.phone)}
         </a>
-        <a className="inline-flex min-h-11 items-center rounded-[var(--radius-md)] border border-border px-4 font-semibold" href={directions} target="_blank" rel="noopener noreferrer">
+        <a className={buttonClasses("secondary")} href={directions} target="_blank" rel="noopener noreferrer">
           Directions
         </a>
       </div>

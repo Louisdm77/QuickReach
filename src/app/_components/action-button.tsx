@@ -6,7 +6,7 @@ import { Alert, Button } from "@/ui";
 import type { FormState } from "../_lib/form-state";
 
 type Action = (prev: FormState, form: FormData) => Promise<FormState>;
-type Variant = "primary" | "secondary" | "danger";
+type Variant = "primary" | "accent" | "secondary" | "danger";
 
 /** One button that runs a server action, with hidden values and an inline error. */
 export function ActionButton({

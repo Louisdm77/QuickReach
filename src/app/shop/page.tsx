@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { listShops } from "@/modules/catalog/server";
 import { listCities } from "@/modules/geo/server";
-import { Button, Card } from "@/ui";
+import { getProfile } from "@/modules/identity/server";
 import { customerOrGate } from "../_components/customer-gate";
+import { EmptyBox, RiderWithParcel, ShoppingBag } from "../_components/illustrations";
 
-export const metadata: Metadata = { title: "Shops" };
+export const metadata: Metadata = { title: "Home" };
 
-/** Verified businesses with an open shop, in the customer's city. */
+/** The customer's home: send a package, or order from verified shops in their city. */
 export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
   const { actor, gate } = await customerOrGate("/shop");
   if (!actor) return gate;
@@ -16,85 +17,155 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
   const wanted = typeof query.city === "string" ? query.city : "";
   const city = cities.find((c) => c.id === wanted) ?? cities[0] ?? null;
   const search = typeof query.q === "string" ? query.q.slice(0, 60) : "";
-  const shops = city ? await listShops(city.id, search || null) : [];
+  const [shops, profile] = await Promise.all([city ? listShops(city.id, search || null) : Promise.resolve([]), getProfile(actor.userId)]);
+  const firstName = profile?.displayName.split(" ")[0] ?? "";
+
+  const kinds = [...new Set(shops.map((s) => s.kind))].slice(0, 8);
+  const cityParam = city ? `city=${city.id}&` : "";
 
   return (
     <>
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold">Order from a shop</h1>
-        <p className="text-fg-muted">Choose a shop, add what you want, pay online, and a rider brings it to you.</p>
+      <div className="flex items-center justify-between gap-3">
+        <span className="flex min-h-11 items-center gap-2 rounded-full border border-border bg-bg py-1.5 pl-1.5 pr-4">
+          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary-soft text-primary">
+            <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z" />
+              <circle cx="12" cy="9.5" r="2.5" />
+            </svg>
+          </span>
+          <span className="flex flex-col leading-tight">
+            <span className="text-[11px] text-fg-muted">Delivering in</span>
+            <span className="text-sm font-bold">{city?.name ?? "No city yet"}</span>
+          </span>
+        </span>
       </div>
 
-      <Link href="/send/new" className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border-2 border-primary/40 bg-primary/5 p-4">
-        <span className="flex flex-col">
-          <span className="font-bold">Send a package to someone</span>
-          <span className="text-sm text-fg-muted">A rider collects it from you and delivers it anywhere in town.</span>
-        </span>
-        <span className="font-semibold text-primary">Send →</span>
-      </Link>
+      <h1 className="text-[30px] leading-[1.1]">
+        {greeting()}
+        {firstName ? `, ${firstName}` : ""}.
+        <br />
+        What are we moving today?
+      </h1>
 
-      <form className="flex flex-col gap-2 sm:flex-row sm:items-end" role="search">
-        {cities.length > 1 && (
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            City
-            <select name="city" defaultValue={city?.id} className="h-11 rounded-[var(--radius-md)] border border-border bg-bg px-3">
-              {cities.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
+      <div className="grid grid-cols-2 gap-3">
+        <Link href="/send/new" className="flex min-h-48 flex-col gap-2.5 rounded-[var(--radius-lg)] bg-accent p-4 text-accent-fg">
+          <RiderWithParcel />
+          <span className="font-display text-xl font-extrabold leading-tight">Send a package</span>
+          <span className="text-sm leading-snug">To anyone in {city?.name ?? "town"}. Picked up at your door.</span>
+        </Link>
+        <a href="#shops" className="flex min-h-48 flex-col gap-2.5 rounded-[var(--radius-lg)] bg-primary p-4 text-primary-fg">
+          <ShoppingBag />
+          <span className="font-display text-xl font-extrabold leading-tight">Order from shops</span>
+          <span className="text-sm leading-snug opacity-90">Food, groceries and more, brought to you.</span>
+        </a>
+      </div>
+
+      <form className="flex gap-2" role="search" id="shops">
+        {cities.length > 1 ? (
+          <select name="city" defaultValue={city?.id} aria-label="City" className="min-h-12 rounded-[var(--radius-md)] border border-border bg-bg px-3 font-bold">
+            {cities.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          city && <input type="hidden" name="city" value={city.id} />
         )}
-        {cities.length === 1 && city && <input type="hidden" name="city" value={city.id} />}
-        <label className="flex flex-1 flex-col gap-1 text-sm font-medium">
-          Search
+        <label className="relative flex-1">
+          <span className="sr-only">Search shops or items</span>
+          <svg viewBox="0 0 24 24" className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 fill-none stroke-fg-muted" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
           <input
             name="q"
             type="search"
             defaultValue={search}
-            placeholder="Shop or item, for example shawarma"
-            className="h-11 rounded-[var(--radius-md)] border border-border bg-bg px-3"
+            placeholder="Search shops or items"
+            className="min-h-12 w-full rounded-full border border-border bg-bg pl-11 pr-4 text-base outline-none focus:border-primary"
           />
         </label>
-        <Button type="submit">Search</Button>
+        <button type="submit" className="min-h-12 rounded-full bg-fg px-5 font-bold text-bg">
+          Go
+        </button>
       </form>
+
+      {kinds.length > 1 && (
+        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+          <Link
+            href={`/shop?${cityParam}`.replace(/[?&]$/, "") as "/shop"}
+            className={`whitespace-nowrap rounded-full border px-4 py-2 text-sm font-bold ${search ? "border-border bg-bg" : "border-fg bg-fg text-bg"}`}
+          >
+            All
+          </Link>
+          {kinds.map((k) => (
+            <Link
+              key={k}
+              href={`/shop?${cityParam}q=${encodeURIComponent(k)}` as "/shop"}
+              className={`whitespace-nowrap rounded-full border px-4 py-2 text-sm font-bold ${search === k ? "border-fg bg-fg text-bg" : "border-border bg-bg"}`}
+            >
+              {k}
+            </Link>
+          ))}
+        </div>
+      )}
+
+      <div className="flex items-baseline justify-between">
+        <h2 className="text-xl font-extrabold">{search ? `Results for "${search}"` : "Shops near you"}</h2>
+        {search && (
+          <Link href="/shop" className="text-sm font-bold text-primary">
+            Clear
+          </Link>
+        )}
+      </div>
 
       {!city && <p className="text-fg-muted">QuickReach isn&apos;t delivering in any city yet. Please check back soon.</p>}
       {city && shops.length === 0 && (
-        <p className="text-fg-muted">{search ? `No shops in ${city.name} match "${search}".` : `No shops are open in ${city.name} yet. Please check back soon.`}</p>
+        <div className="flex flex-col items-center gap-2 rounded-[var(--radius-lg)] border border-dashed border-border bg-bg p-8 text-center text-fg-muted">
+          <EmptyBox />
+          <p>{search ? `No shops in ${city.name} match "${search}".` : `No shops are open in ${city.name} yet. Please check back soon.`}</p>
+        </div>
       )}
 
-      <ul className="grid gap-3 sm:grid-cols-2">
-        {shops.map((s) => (
+      <ul className="grid gap-4 sm:grid-cols-2">
+        {shops.map((s, i) => (
           <li key={s.slug}>
-            <Link href={`/shop/${s.slug}`} className="block h-full">
-              <Card className="flex h-full gap-3 transition hover:border-primary">
-                <div className="h-20 w-20 shrink-0 overflow-hidden rounded-[var(--radius-md)] bg-surface">
-                  {s.imageUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element -- photos come from our storage
-                    <img src={s.imageUrl} alt="" className="h-full w-full object-cover" />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center text-2xl font-bold text-primary" aria-hidden>
-                      {s.name.slice(0, 1)}
-                    </div>
-                  )}
-                </div>
-                <div className="flex min-w-0 flex-col gap-1">
-                  <p className="font-semibold">{s.name}</p>
-                  <p className="text-sm text-fg-muted">
-                    {s.kind}
-                    {s.area ? ` · ${s.area}` : ""}
-                  </p>
-                  <p className="text-xs text-fg-muted">
-                    {s.productCount} {s.productCount === 1 ? "item" : "items"}
-                  </p>
-                </div>
-              </Card>
+            <Link href={`/shop/${s.slug}`} className="block overflow-hidden rounded-[var(--radius-lg)] border border-border bg-bg transition hover:border-fg/30">
+              <div className={`relative flex h-32 items-center justify-center ${TINTS[i % TINTS.length]}`}>
+                {s.imageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- photos come from our storage
+                  <img src={s.imageUrl} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <span className="font-display text-5xl font-extrabold opacity-70" aria-hidden>
+                    {s.name.slice(0, 1)}
+                  </span>
+                )}
+                <span className="absolute left-3 top-3 flex items-center gap-1 rounded-full bg-bg px-2.5 py-1 text-xs font-bold text-fg">
+                  <svg viewBox="0 0 24 24" className="h-3 w-3 fill-none stroke-primary" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <path d="m5 12 5 5 9-10" />
+                  </svg>
+                  Verified
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5 px-4 py-3">
+                <span className="text-base font-bold">{s.name}</span>
+                <span className="text-sm text-fg-muted">
+                  {s.kind}
+                  {s.area ? ` · ${s.area}` : ""} · {s.productCount} {s.productCount === 1 ? "item" : "items"}
+                </span>
+              </div>
             </Link>
           </li>
         ))}
       </ul>
     </>
   );
+}
+
+const TINTS = ["bg-accent-soft text-fg", "bg-primary-soft text-primary", "bg-surface text-fg"];
+
+function greeting(): string {
+  const hour = Number(new Intl.DateTimeFormat("en-NG", { hour: "numeric", hour12: false, timeZone: "Africa/Lagos" }).format(new Date()));
+  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 }

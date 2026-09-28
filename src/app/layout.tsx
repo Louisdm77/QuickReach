@@ -4,10 +4,16 @@ import { headers } from "next/headers";
 import "./globals.css";
 
 // Self-hosted (SIL Open Font License) so builds never depend on a third-party font CDN.
-const inter = localFont({
-  src: "../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
-  variable: "--font-inter",
-  weight: "100 900",
+const body = localFont({
+  src: "../../node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2",
+  variable: "--font-body",
+  weight: "100 1000",
+  display: "swap",
+});
+const display = localFont({
+  src: "../../node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2",
+  variable: "--font-display-face",
+  weight: "200 800",
   display: "swap",
 });
 
@@ -20,8 +26,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b1210" },
+    { media: "(prefers-color-scheme: light)", color: "#fbf8f1" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e1512" },
   ],
 };
 
@@ -31,8 +37,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   await headers();
 
   return (
-    <html lang="en" className={`${inter.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col bg-bg text-fg">{children}</body>
+    <html lang="en" className={`${body.variable} ${display.variable} h-full antialiased`}>
+      <body className="min-h-full flex flex-col bg-surface text-fg">{children}</body>
     </html>
   );
 }

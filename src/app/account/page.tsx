@@ -1,11 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { getMyRiderProfile } from "@/modules/fleet/server";
 import { getAccountRole, getProfile, requireSession } from "@/modules/identity/server";
 import { db } from "@/platform/db";
 import { supabaseServer } from "@/platform/supabase";
 import { Alert, Button, buttonClasses, Card } from "@/ui";
 import { signOutAction } from "../(auth)/actions";
 import { AppShell, type Area, PageTitle } from "../_components/app-shell";
+import { CUSTOMER_TABS, RIDER_TABS } from "../_components/area-tabs";
+
+async function riderApproved(userId: string): Promise<boolean> {
+  return (await getMyRiderProfile(userId))?.status === "active";
+}
 
 export const metadata: Metadata = { title: "Account" };
 
@@ -26,7 +32,11 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
   const info = role ? AREA[role] : null;
 
   return (
-    <AppShell {...(info ? { area: info.area } : {})} homeHref={info?.home ?? "/start"}>
+    <AppShell
+      {...(info ? { area: info.area } : {})}
+      homeHref={info?.home ?? "/start"}
+      {...(role === "customer" ? { tabs: CUSTOMER_TABS } : role === "rider" && (await riderApproved(session.userId)) ? { tabs: RIDER_TABS } : {})}
+    >
       <PageTitle back={{ href: info?.home ?? "/start", label: info?.label ?? "Back" }}>Account</PageTitle>
       {params.password_updated && <Alert tone="success">Your password has been updated.</Alert>}
 

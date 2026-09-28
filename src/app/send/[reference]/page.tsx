@@ -6,10 +6,10 @@ import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
 import { currentRequestId } from "@/platform/request";
-import { Alert, Card, DeliveryProgress, DeliveryStatusBadge, MapView } from "@/ui";
+import { Alert, buttonClasses, deliveryStatusLabel } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../_components/action-button";
-import { PageTitle } from "../../_components/app-shell";
 import { customerOrGate } from "../../_components/customer-gate";
+import { CodeBox, RiderCard, TrackingHeadline, TrackingMap, TrackingPanel, TrackingSteps } from "../../_components/tracking-parts";
 import { sendTextsSoon } from "../../_lib/send-texts";
 import { cancelSendAction, paySendAgainAction } from "../actions";
 
@@ -33,128 +33,112 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
   const trackingUrl = `${coreEnv().APP_URL}/t/${d.trackingToken}`;
   const dropoff = d.stops.find((s) => s.kind === "dropoff");
 
+  const sender = d.stops.find((s) => s.kind === "pickup");
+  const markers = [
+    ...d.stops.map((st) => ({ latitude: st.latitude, longitude: st.longitude, label: st.kind === "pickup" ? "Pickup" : d.recipientName, tone: st.kind === "pickup" ? ("pickup" as const) : ("dropoff" as const) })),
+    ...(d.riderPosition ? [{ latitude: d.riderPosition.latitude, longitude: d.riderPosition.longitude, label: "Rider", tone: "rider" as const }] : []),
+  ];
+
   return (
     <>
       {!done && <AutoRefresh seconds={8} />}
-      <PageTitle back={{ href: "/send", label: "Your packages" }} sub={`${d.packageDescription ?? "Package"} · ${format(fromDto(d.fee))} · ${d.reference}`}>
-        To {d.recipientName}
-      </PageTitle>
-      <div className="flex flex-col gap-3">
-        {d.status === "pending" ? (
-          <span className="w-fit rounded-full bg-warning/15 px-2.5 py-0.5 text-xs font-semibold text-warning">Waiting for payment</span>
-        ) : (
-          <DeliveryStatusBadge status={d.status} />
-        )}
-        {d.status !== "pending" && <DeliveryProgress status={d.status} />}
-      </div>
+      <TrackingMap markers={markers} back={{ href: "/send", label: "Your packages" }} label="Map of the pickup, the drop-off and the rider" />
+      <TrackingPanel>
+        <TrackingHeadline kicker={`${d.status === "delivered" ? "Delivered to" : "To"} ${d.recipientName}`}>{HEADLINE[d.status] ?? deliveryStatusLabel(d.status)}</TrackingHeadline>
+        <TrackingSteps status={d.status} />
 
-      {paymentCheck === "paid" && d.status !== "pending" && (
-        <Alert tone="success" title="Payment received">
-          We&apos;re finding a rider now. {d.recipientName} gets a text with a tracking link and their delivery code.
-        </Alert>
-      )}
-      {d.status === "pending" && (
-        <Card className="flex flex-col gap-3 border-primary/50">
-          <p className="text-lg font-bold">Pay {format(fromDto(d.fee))} to send a rider</p>
-          {query.payment === "return" && paymentCheck !== "paid" && (
-            <Alert tone="info">
-              {paymentCheck === "failed" ? "The payment didn't go through. You can try again." : "We haven't received the payment yet. If you've paid, this page updates in a minute."}
-            </Alert>
-          )}
-          <ActionButton action={paySendAgainAction} hidden={{ reference: d.reference }} label="Pay now" pendingLabel="Opening payment page..." />
-        </Card>
-      )}
-      {d.payment.status === "refund_pending" && <Alert tone="info">Your refund is on its way. It can take a few days to reach your account.</Alert>}
-      {d.payment.status === "refunded" && <Alert tone="success">Refunded in full.</Alert>}
-
-      {d.status !== "pending" && (d.pickupCode || d.dropoffCode) && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {d.pickupCode && (
-            <Card className="flex flex-col gap-1">
-              <p className="text-sm text-fg-muted">Pickup code</p>
-              <p className="font-mono text-3xl font-bold tracking-widest">{d.pickupCode}</p>
-              <p className="text-xs text-fg-muted">Give it to the rider when you hand over the package.</p>
-            </Card>
-          )}
-          {d.dropoffCode && (
-            <Card className="flex flex-col gap-1">
-              <p className="text-sm text-fg-muted">Delivery code</p>
-              <p className="font-mono text-3xl font-bold tracking-widest">{d.dropoffCode}</p>
-              <p className="text-xs text-fg-muted">We text it to {d.recipientName}. They give it to the rider when they receive the package.</p>
-              {dropoff && (
-                <a
-                  className="mt-1 text-sm font-medium text-primary underline"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  href={`https://wa.me/${dropoff.contactPhone.replace("+", "")}?text=${encodeURIComponent(
-                    `Hello ${d.recipientName}, I've sent you a package with QuickReach. Follow it here: ${trackingUrl}\n\nWhen the rider arrives, give them this code: ${d.dropoffCode}`,
-                  )}`}
-                >
-                  Also send on WhatsApp
-                </a>
-              )}
-            </Card>
-          )}
-        </div>
-      )}
-
-      {d.rider ? (
-        <Card className="flex flex-col gap-1 text-sm">
-          <p className="text-fg-muted">Your rider</p>
-          <p className="text-base font-semibold">{d.rider.name}</p>
-          {d.rider.vehicle && <p>{d.rider.vehicle}</p>}
-          {d.rider.phone && (
-            <a className="font-medium text-primary underline" href={`tel:${d.rider.phone}`}>
-              Call {formatPhoneNational(d.rider.phone)}
-            </a>
-          )}
-        </Card>
-      ) : (
-        d.status === "searching_for_driver" &&
-        (d.handedBack ? (
-          <Alert tone="info" title="The rider couldn't do this one">
-            It&apos;s not cancelled: it went straight back to the other riders, and we&apos;re finding a new rider now.
+        {paymentCheck === "paid" && d.status !== "pending" && (
+          <Alert tone="success" title="Payment received">
+            We&apos;re finding a rider now. {d.recipientName} gets a text with a tracking link and their delivery code.
           </Alert>
-        ) : (
-          <p className="text-sm text-fg-muted">Finding a rider near you. This page updates by itself.</p>
-        ))
-      )}
-
-      {d.stops.length > 0 && (
-        <MapView
-          center={{ latitude: d.stops[0]!.latitude, longitude: d.stops[0]!.longitude }}
-          markers={[
-            ...d.stops.map((st) => ({ latitude: st.latitude, longitude: st.longitude, label: st.kind === "pickup" ? "Pickup" : "Drop-off", tone: st.kind === "pickup" ? ("pickup" as const) : ("dropoff" as const) })),
-            ...(d.riderPosition ? [{ latitude: d.riderPosition.latitude, longitude: d.riderPosition.longitude, label: "Rider", tone: "rider" as const }] : []),
-          ]}
-          fit
-          label="Map of pickup and drop-off"
-          className="h-56"
-        />
-      )}
-
-      <Card className="flex flex-col gap-3 text-sm">
-        {d.stops.map((s) => (
-          <div key={s.kind}>
-            <p className="font-semibold">{s.kind === "pickup" ? "Pickup" : `Drop-off: ${s.contactName}`}</p>
-            <p>
-              {s.line1}
-              {s.area ? `, ${s.area}` : ""}
+        )}
+        {d.status === "pending" && (
+          <div className="flex flex-col gap-3 rounded-[var(--radius-lg)] border-2 border-fg bg-bg p-4">
+            <p className="flex items-baseline justify-between">
+              <span className="font-bold">Pay to send a rider</span>
+              <span className="font-display text-2xl font-extrabold tabular-nums">{format(fromDto(d.fee))}</span>
             </p>
-            {s.landmark && <p className="text-fg-muted">Landmark: {s.landmark}</p>}
-            <p className="text-fg-muted">{formatPhoneNational(s.contactPhone)}</p>
+            {query.payment === "return" && paymentCheck !== "paid" && (
+              <Alert tone="info">
+                {paymentCheck === "failed" ? "The payment didn't go through. You can try again." : "We haven't received the payment yet. If you've paid, this page updates in a minute."}
+              </Alert>
+            )}
+            <ActionButton action={paySendAgainAction} hidden={{ reference: d.reference }} label="Pay now" pendingLabel="Opening payment page..." />
           </div>
-        ))}
-      </Card>
+        )}
+        {d.payment.status === "refund_pending" && <Alert tone="info">Your refund is on its way. It can take a few days to reach your account.</Alert>}
+        {d.payment.status === "refunded" && <Alert tone="success">Refunded in full.</Alert>}
 
-      {d.canCancel && (
-        <Card className="flex flex-col gap-2 text-sm">
-          <p className="text-fg-muted">
-            Changed your mind? You can cancel until the rider collects the package.{d.payment.status === "paid" ? " You'll get a full refund." : ""}
-          </p>
-          <ActionButton action={cancelSendAction} hidden={{ reference: d.reference }} label="Cancel" pendingLabel="Cancelling..." variant="secondary" fullWidth={false} />
-        </Card>
-      )}
+        {d.rider ? (
+          <RiderCard name={d.rider.name} vehicle={d.rider.vehicle} phone={d.rider.phone} />
+        ) : (
+          d.status === "searching_for_driver" &&
+          (d.handedBack ? (
+            <Alert tone="info" title="The rider couldn't do this one">
+              It&apos;s not cancelled: it went straight back to the other riders, and we&apos;re finding a new rider now.
+            </Alert>
+          ) : (
+            <p className="text-sm text-fg-muted">Finding a rider near you. This page updates by itself.</p>
+          ))
+        )}
+
+        {d.status !== "pending" && d.pickupCode && <CodeBox label="Pickup code" hint="Give it to the rider when you hand over the package" code={d.pickupCode} tone="plain" />}
+        {d.status !== "pending" && d.dropoffCode && <CodeBox label="Delivery code" hint={`We texted it to ${d.recipientName}`} code={d.dropoffCode} />}
+        {!done && d.status !== "pending" && dropoff && (
+          <a
+            className={buttonClasses("secondary", true)}
+            target="_blank"
+            rel="noopener noreferrer"
+            href={`https://wa.me/${dropoff.contactPhone.replace("+", "")}?text=${encodeURIComponent(
+              `Hello ${d.recipientName}, I've sent you a package with QuickReach. Follow it here: ${trackingUrl}${d.dropoffCode ? `\n\nWhen the rider arrives, give them this code: ${d.dropoffCode}` : ""}`,
+            )}`}
+          >
+            Share tracking link on WhatsApp
+          </a>
+        )}
+
+        <div className="flex flex-col rounded-[var(--radius-lg)] border border-border bg-bg px-4 text-sm">
+          {sender && <StopRow title="Pickup" line={[sender.line1, sender.area].filter(Boolean).join(", ")} landmark={sender.landmark} />}
+          {dropoff && <StopRow title={`Drop-off: ${dropoff.contactName}`} line={[dropoff.line1, dropoff.area].filter(Boolean).join(", ")} landmark={dropoff.landmark} phone={formatPhoneNational(dropoff.contactPhone)} />}
+          <div className="flex justify-between border-t border-border py-3">
+            <span className="text-fg-muted">
+              {d.packageDescription ?? "Package"} · {d.reference}
+            </span>
+            <span className="font-bold tabular-nums">{format(fromDto(d.fee))}</span>
+          </div>
+        </div>
+
+        {d.canCancel && (
+          <div className="flex flex-col gap-2 text-sm">
+            <p className="text-fg-muted">
+              Changed your mind? You can cancel until the rider collects the package.{d.payment.status === "paid" ? " You'll get a full refund." : ""}
+            </p>
+            <ActionButton action={cancelSendAction} hidden={{ reference: d.reference }} label="Cancel this package" pendingLabel="Cancelling..." variant="secondary" />
+          </div>
+        )}
+      </TrackingPanel>
     </>
+  );
+}
+
+const HEADLINE: Partial<Record<string, string>> = {
+  pending: "Waiting for payment",
+  searching_for_driver: "Finding a rider",
+  assigned: "A rider is coming to collect it",
+  at_pickup: "The rider is at the pickup",
+  picked_up: "Your rider has the package",
+  in_transit: "Your rider has the package",
+  delivered: "Delivered",
+  cancelled: "Cancelled",
+};
+
+function StopRow({ title, line, landmark, phone }: { title: string; line: string; landmark: string | null; phone?: string }) {
+  return (
+    <div className="flex flex-col gap-0.5 border-b border-border py-3 last:border-b-0">
+      <span className="font-bold">{title}</span>
+      <span>{line}</span>
+      {landmark && <span className="text-fg-muted">Landmark: {landmark}</span>}
+      {phone && <span className="text-fg-muted">{phone}</span>}
+    </div>
   );
 }

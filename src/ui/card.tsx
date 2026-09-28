@@ -1,7 +1,7 @@
 import { Logo } from "./logo";
 
 export function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <section className={`rounded-[var(--radius-lg)] border border-border bg-bg p-5 ${className}`}>{children}</section>;
+  return <section className={`rounded-[var(--radius-lg)] border border-border bg-bg p-5 shadow-[0_1px_2px_rgb(20_32_26/0.04)] ${className}`}>{children}</section>;
 }
 
 /** Centered single-column layout for sign-in and account setup screens (mobile first). */
@@ -12,7 +12,7 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
         <div className="mb-4">
           <Logo size="lg" />
         </div>
-        <h1 className="text-2xl font-bold">{title}</h1>
+        <h1 className="text-3xl">{title}</h1>
         {subtitle && <p className="text-fg-muted">{subtitle}</p>}
       </div>
       {children}

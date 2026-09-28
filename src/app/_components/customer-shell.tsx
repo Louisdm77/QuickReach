@@ -1,4 +1,5 @@
 import { AppShell } from "./app-shell";
+import { CUSTOMER_TABS } from "./area-tabs";
 
 /** The customer's frame: shops, sending a package, and their orders. */
 export function CustomerShell({ children }: { children: React.ReactNode }) {
@@ -6,11 +7,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
     <AppShell
       area="Shop"
       homeHref="/shop"
-      tabs={[
-        { href: "/shop", label: "Shops" },
-        { href: "/send", label: "Send a package" },
-        { href: "/orders", label: "My orders" },
-      ]}
+      tabs={CUSTOMER_TABS}
     >
       {children}
     </AppShell>

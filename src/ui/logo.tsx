@@ -33,7 +33,7 @@ export function Logo({ href = "/", size = "md" }: { href?: string; size?: keyof 
   return (
     <Link href={href as Route} className="flex items-center gap-2.5" aria-label="QuickReach home">
       <LogoMark className={s.mark} />
-      <span className={`${s.text} font-extrabold tracking-tight text-fg`}>
+      <span className={`${s.text} font-display font-extrabold tracking-tight text-fg`}>
         Quick<span className="text-primary">Reach</span>
       </span>
     </Link>
