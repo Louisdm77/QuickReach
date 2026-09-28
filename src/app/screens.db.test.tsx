@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { renderToString } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Actor } from "@/modules/access";
@@ -37,6 +38,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
   const riderId = crypto.randomUUID();
   const adminId = crypto.randomUUID();
   const newcomerId = crypto.randomUUID();
+  const buyerId = crypto.randomUUID();
   let slug = "";
   let orgId = "";
   let branchId = "";
@@ -72,7 +74,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     sql = (await import("@/platform/db")).db();
     const seeded = await sql`select 1 from org.organizations where slug = 'amala-spot'`;
     if (seeded.length === 0) await sql`select tests.seed()`;
-    for (const [id, name] of [[ownerId, "Owner"], [riderId, "Rider"], [adminId, "Admin"], [newcomerId, "New"]] as const) {
+    for (const [id, name] of [[ownerId, "Owner"], [riderId, "Rider"], [adminId, "Admin"], [newcomerId, "New"], [buyerId, "Buyer"]] as const) {
       await sql`insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data)
                 values (${id}, ${`screens-${id.slice(0, 8)}@example.com`}, now(), ${sql.json({ display_name: `Screen ${name}` })})`;
     }
@@ -87,6 +89,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const html = await render(Start());
     expect(html).toContain("I have a business");
     expect(html).toContain("I want to deliver");
+    expect(html).toContain("I want to buy");
   });
 
   it("a business owner registers and waits for approval", async () => {
@@ -283,5 +286,83 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const payouts = await render(Payouts());
     expect(payouts).toContain("Screen Rider");
     expect(payouts).toContain("Record payment");
+  });
+
+  it("a customer orders from a shop; the business accepts; the admin sees what's owed", async () => {
+    const owner = await as(ownerId);
+    const catalog = await import("@/modules/catalog/server");
+    await catalog.saveProduct(owner, orgId, null, { name: "Screen Test Amala", description: "With ewedu", price: "1800", sizeClass: "small", active: true }, "req_screens");
+    await catalog.setShopOpen(owner, orgId, true, "req_screens");
+    const { default: Products } = await import("./business/[slug]/products/page");
+    const products = await render(Products({ params: Promise.resolve({ slug }) } as never));
+    expect(products).toContain("Your shop is open");
+    expect(products).toContain("Screen Test Amala");
+
+    await as(buyerId);
+    const { default: Shops } = await import("./shop/page");
+    expect(await render(Shops({ searchParams: Promise.resolve({}) } as never))).toContain("Start shopping");
+    const orders = await import("@/modules/orders/server");
+    await orders.becomeCustomer(buyerId, "req_screens");
+    const buyer = await as(buyerId);
+    const { default: Home } = await import("./home/page");
+    expect(await redirectOf(Home())).toBe("/shop");
+    expect(await render(Shops({ searchParams: Promise.resolve({ q: "amala" }) } as never))).toContain("Screen Test Foods");
+    const { default: ShopPage } = await import("./shop/[slug]/page");
+    const shop = await render(ShopPage({ params: Promise.resolve({ slug }) } as never));
+    expect(shop).toContain("Screen Test Amala");
+    expect(shop).toContain("Add");
+    const { default: NewBusiness } = await import("./business/new/page");
+    expect(await render(NewBusiness())).toContain("This is a shopping account");
+
+    // Pay through a stand-in Paystack.
+    const secret = "sk_test_screens";
+    vi.stubEnv("PAYSTACK_SECRET_KEY", secret);
+    vi.stubEnv("PAYSTACK_PUBLIC_KEY", "pk_test_screens");
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { reference?: string };
+      return new Response(JSON.stringify({ status: true, message: "ok", data: { authorization_url: `https://checkout.paystack.com/${body.reference ?? ""}` } }), { status: 200 });
+    });
+    try {
+      const [{ variant } = { variant: "" }] = await sql<{ variant: string }[]>`
+        select v.id as variant from catalog.product_variants v join catalog.products p on p.id = v.product_id where p.organization_id = ${orgId} and p.name = 'Screen Test Amala'`;
+      const input = { shopSlug: slug, items: [{ variantId: variant, quantity: 2 }], recipientName: "Screen Buyer", recipientPhone: "+2348059990000", line1: "7 Ring Road", area: "Ring Road", landmark: "Near the roundabout", instructions: null, latitude: 7.3686, longitude: 3.8712, accuracyM: 20, note: null };
+      const quote = await orders.quoteOrder(buyer, input, "req_screens");
+      const { reference: orderRef } = await orders.placeOrder(buyer, quote.quoteId, input, "req_screens");
+      const [intent] = await sql<{ ref: string; amount: bigint }[]>`
+        select i.provider_reference as ref, i.amount_minor as amount from finance.payment_intents i join commerce.orders o on o.id = i.order_id where o.reference = ${orderRef}`;
+      const paid = JSON.stringify({ event: "charge.success", data: { id: Date.now(), reference: intent!.ref, amount: Number(intent!.amount), currency: "NGN", fees: 2000, paid_at: new Date().toISOString() } });
+      const logistics = await import("@/modules/logistics/server");
+      await logistics.handlePaystackWebhook(paid, createHmac("sha512", secret).update(paid).digest("hex"), "req_screens");
+
+      const { default: MyOrders } = await import("./orders/page");
+      expect(await render(MyOrders())).toContain("Waiting for the shop to accept");
+      const { default: OrderPage } = await import("./orders/[reference]/page");
+      const detail = await render(OrderPage({ params: Promise.resolve({ reference: orderRef }), searchParams: Promise.resolve({}) } as never));
+      expect(detail).toContain("2 × Screen Test Amala");
+      expect(detail).toContain("Screen Buyer");
+
+      await as(ownerId);
+      const { default: ShopOrders } = await import("./business/[slug]/orders/page");
+      const fresh = await render(ShopOrders({ params: Promise.resolve({ slug }) } as never));
+      expect(fresh).toContain("New order");
+      expect(fresh).toContain("Accept order");
+      expect(fresh).toContain("Screen Buyer");
+      await orders.acceptOrder(who.actor!, orgId, orderRef, 20, "req_screens");
+      expect(await render(ShopOrders({ params: Promise.resolve({ slug }) } as never))).toContain("Ready for pickup");
+      const { default: BusinessMoney } = await import("./business/[slug]/money/page");
+      const money = await render(BusinessMoney({ params: Promise.resolve({ slug }) } as never));
+      expect(money).toContain("QuickReach owes you");
+      expect(money).toContain(orderRef);
+
+      await as(adminId);
+      const { default: OpsMoney } = await import("./ops/money/page");
+      const report = await render(OpsMoney());
+      expect(report).toContain("Owed to businesses now");
+      expect(report).toContain("Held for orders on the way");
+      const { default: BusinessPay } = await import("./ops/business-pay/page");
+      expect(await render(BusinessPay())).toContain("Business pay");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

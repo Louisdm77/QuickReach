@@ -1,0 +1,75 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { productSchema } from "@/modules/catalog";
+import { archiveProduct, finishProductImageUpload, saveProduct, setShopOpen, startProductImageUpload } from "@/modules/catalog/server";
+import { getActor } from "@/modules/identity/server";
+import { isAppError } from "@/platform/errors";
+import { currentRequestId } from "@/platform/request";
+import { errorToFormState, type FormState, formChecked, formText, formValues, zodFieldErrors } from "../_lib/form-state";
+
+const FIELDS = ["name", "description", "price", "sizeClass"] as const;
+
+/** Add or edit a product. The business and product ids are bound on the server. */
+export async function saveProductAction(organizationId: string, slug: string, productId: string | null, _prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await getActor();
+  if (!actor) return { error: "Please sign in again." };
+  const values = formValues(form, FIELDS);
+  const parsed = productSchema.safeParse({ ...values, price: (values.price ?? "").replaceAll(",", ""), active: formChecked(form, "active") });
+  if (!parsed.success) return { fieldErrors: zodFieldErrors(parsed.error), values };
+  try {
+    await saveProduct(actor, organizationId, productId, parsed.data, await currentRequestId());
+  } catch (error) {
+    return errorToFormState(error, { operation: "save_product", values });
+  }
+  revalidatePath(`/business/${slug}/products`);
+  return { ok: true, message: productId ? "Saved." : `"${parsed.data.name}" added.` };
+}
+
+export async function archiveProductAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await getActor();
+  if (!actor) return { error: "Please sign in again." };
+  try {
+    await archiveProduct(actor, organizationId, formText(form, "productId"), await currentRequestId());
+  } catch (error) {
+    return errorToFormState(error, { operation: "archive_product" });
+  }
+  revalidatePath(`/business/${slug}/products`);
+  return { ok: true, message: "Removed." };
+}
+
+export async function setShopOpenAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await getActor();
+  if (!actor) return { error: "Please sign in again." };
+  try {
+    await setShopOpen(actor, organizationId, formText(form, "open") === "1", await currentRequestId());
+  } catch (error) {
+    return errorToFormState(error, { operation: "set_shop_open" });
+  }
+  revalidatePath(`/business/${slug}`, "layout");
+  return { ok: true };
+}
+
+type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
+
+export async function startProductPhotoAction(organizationId: string, productId: string, mimeType: string, size: number): Promise<Result<{ uploadUrl: string; path: string }>> {
+  const actor = await getActor();
+  if (!actor) return { ok: false, error: "Please sign in again." };
+  try {
+    return { ok: true, ...(await startProductImageUpload(actor, organizationId, productId, String(mimeType), Number(size))) };
+  } catch (error) {
+    return { ok: false, error: isAppError(error) ? error.publicMessage : "The upload didn't work. Please try again." };
+  }
+}
+
+export async function finishProductPhotoAction(organizationId: string, slug: string, productId: string, path: string): Promise<Result<object>> {
+  const actor = await getActor();
+  if (!actor) return { ok: false, error: "Please sign in again." };
+  try {
+    await finishProductImageUpload(actor, organizationId, productId, String(path), await currentRequestId());
+  } catch (error) {
+    return { ok: false, error: isAppError(error) ? error.publicMessage : "The upload didn't work. Please try again." };
+  }
+  revalidatePath(`/business/${slug}/products`);
+  return { ok: true };
+}

@@ -1,0 +1,220 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { type Actor, authorize } from "@/modules/access";
+import { coreEnv } from "@/platform/config/env";
+import { db, withTransaction } from "@/platform/db";
+import { recordAudit } from "@/platform/events";
+import { ConflictError, NotFoundError, ValidationError } from "@/platform/errors";
+import { type CurrencyCode, type MoneyDto, parseMajor, toDto } from "@/platform/money";
+import { createSignedUpload, storedObject } from "@/platform/storage";
+import type { ProductInput } from "./validation";
+
+/**
+ * Products businesses sell to customers. Each product has one price (one
+ * "variant" in the catalogue tables; sizes and options come later) and an
+ * optional photo in the public product-images bucket.
+ */
+export const PRODUCT_IMAGES_BUCKET = "product-images";
+const IMAGE_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+
+export const productImageUrl = (path: string | null): string | null =>
+  path ? `${coreEnv().SUPABASE_URL}/storage/v1/object/public/${PRODUCT_IMAGES_BUCKET}/${path}` : null;
+
+export type Product = {
+  id: string;
+  variantId: string;
+  name: string;
+  description: string | null;
+  price: MoneyDto;
+  sizeClass: string;
+  active: boolean;
+  imageUrl: string | null;
+};
+
+type ProductRow = { id: string; variant_id: string; name: string; description: string | null; price: bigint; currency: string; size_class: string; status: string; image: string | null };
+
+const toProduct = (r: ProductRow): Product => ({
+  id: r.id,
+  variantId: r.variant_id,
+  name: r.name,
+  description: r.description,
+  price: toDto({ amountMinor: r.price, currency: r.currency as CurrencyCode }),
+  sizeClass: r.size_class,
+  active: r.status === "active",
+  imageUrl: productImageUrl(r.image),
+});
+
+async function orgCurrency(organizationId: string): Promise<CurrencyCode> {
+  const [row] = await db()<{ currency: string }[]>`
+    select co.currency_code as currency from org.organizations o join geo.countries co on co.code = o.country_code where o.id = ${organizationId}`;
+  if (!row) throw NotFoundError("organization");
+  return row.currency as CurrencyCode;
+}
+
+export async function listProducts(actor: Actor, organizationId: string): Promise<Product[]> {
+  authorize(actor, "catalog.view", { organizationId });
+  const rows = await db()<ProductRow[]>`
+    select p.id, v.id as variant_id, p.name, p.description, v.price_minor as price, v.currency, v.size_class, p.status,
+           (select i.storage_path from catalog.product_images i where i.product_id = p.id order by i.position limit 1) as image
+    from catalog.products p join catalog.product_variants v on v.product_id = p.id and v.is_active
+    where p.organization_id = ${organizationId} and p.status <> 'archived'
+    order by p.status = 'active' desc, p.name`;
+  return rows.map(toProduct);
+}
+
+/** Creates or updates a product and its price. */
+export async function saveProduct(actor: Actor, organizationId: string, productId: string | null, input: ProductInput, requestId: string): Promise<{ id: string }> {
+  authorize(actor, "catalog.manage", { organizationId });
+  const currency = await orgCurrency(organizationId);
+  const price = parseMajor(input.price, currency);
+  if (price.amountMinor <= 0n) throw ValidationError("product.price_invalid", "The price must be more than zero.", [{ field: "price", issue: "Too low." }]);
+  return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const status = input.active ? "active" : "draft";
+    if (productId) {
+      const [p] = await tx<{ id: string }[]>`
+        update catalog.products set name = ${input.name}, description = ${input.description}, status = ${status}
+        where id = ${productId} and organization_id = ${organizationId} and status <> 'archived' returning id`;
+      if (!p) throw NotFoundError("product");
+      await tx`
+        update catalog.product_variants set price_minor = ${price.amountMinor}, size_class = ${input.sizeClass}
+        where product_id = ${productId} and organization_id = ${organizationId} and is_active`;
+      await recordAudit(tx, { actorId: actor.userId, organizationId, action: "product.updated", resourceType: "product", resourceId: productId, after: { name: input.name, priceMinor: price.amountMinor.toString(), status } });
+      return { id: productId };
+    }
+    const [count] = await tx<{ n: number }[]>`select count(*)::int as n from catalog.products where organization_id = ${organizationId} and status <> 'archived'`;
+    if ((count?.n ?? 0) >= 500) throw ConflictError("product.limit", "You can list up to 500 products. Contact QuickReach for more.");
+    const [vendor] = await tx<{ id: string }[]>`select id from org.vendors where organization_id = ${organizationId}`;
+    if (!vendor) throw NotFoundError("vendor");
+    const [p] = await tx<{ id: string }[]>`
+      insert into catalog.products (organization_id, vendor_id, name, description, status)
+      values (${organizationId}, ${vendor.id}, ${input.name}, ${input.description}, ${status}) returning id`;
+    await tx`
+      insert into catalog.product_variants (product_id, organization_id, sku, name, price_minor, currency, size_class)
+      values (${p!.id}, ${organizationId}, ${`P-${p!.id.slice(-12)}`}, 'Default', ${price.amountMinor}, ${currency}, ${input.sizeClass})`;
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "product.created", resourceType: "product", resourceId: p!.id, after: { name: input.name, priceMinor: price.amountMinor.toString() } });
+    return { id: p!.id };
+  });
+}
+
+export async function archiveProduct(actor: Actor, organizationId: string, productId: string, requestId: string): Promise<void> {
+  authorize(actor, "catalog.manage", { organizationId });
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const [p] = await tx`update catalog.products set status = 'archived' where id = ${productId} and organization_id = ${organizationId} returning id`;
+    if (!p) throw NotFoundError("product");
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "product.archived", resourceType: "product", resourceId: productId });
+  });
+}
+
+/** Show or hide the shop to customers. */
+export async function setShopOpen(actor: Actor, organizationId: string, open: boolean, requestId: string): Promise<void> {
+  authorize(actor, "catalog.manage", { organizationId });
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    await tx`update org.vendors set sells_on_marketplace = ${open} where organization_id = ${organizationId}`;
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action: open ? "shop.opened" : "shop.closed", resourceType: "organization", resourceId: organizationId });
+  });
+}
+
+/** Step 1 of a photo upload: a one-time link into the business's folder. */
+export async function startProductImageUpload(actor: Actor, organizationId: string, productId: string, mimeType: string, size: number): Promise<{ uploadUrl: string; path: string }> {
+  authorize(actor, "catalog.manage", { organizationId });
+  const ext = IMAGE_TYPES[mimeType];
+  if (!ext) throw ValidationError("product.image_type", "Use a JPG, PNG or WebP photo.");
+  if (!Number.isFinite(size) || size <= 0 || size > MAX_IMAGE_BYTES) throw ValidationError("product.image_size", "That photo is too big. The limit is 3 MB.");
+  const [p] = await db()`select 1 from catalog.products where id = ${productId} and organization_id = ${organizationId}`;
+  if (!p) throw NotFoundError("product");
+  const path = `${organizationId}/${productId}-${randomUUID()}.${ext}`;
+  return { ...(await createSignedUpload(PRODUCT_IMAGES_BUCKET, path)), path };
+}
+
+/** Step 2: attach the uploaded photo once it is really in storage. */
+export async function finishProductImageUpload(actor: Actor, organizationId: string, productId: string, path: string, requestId: string): Promise<void> {
+  authorize(actor, "catalog.manage", { organizationId });
+  if (!new RegExp(`^${organizationId}/${productId}-[0-9a-f-]{36}\\.(jpg|png|webp)$`).test(path)) throw ValidationError("product.image_path", "That upload doesn't belong to this product.");
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const object = await storedObject(tx, PRODUCT_IMAGES_BUCKET, path);
+    if (!object) throw ConflictError("product.image_missing", "The upload didn't finish. Please try again.");
+    if (!IMAGE_TYPES[object.mimeType] || object.size > MAX_IMAGE_BYTES) throw ValidationError("product.image_type", "Use a JPG, PNG or WebP photo under 3 MB.");
+    await tx`delete from catalog.product_images where product_id = ${productId} and organization_id = ${organizationId}`;
+    await tx`insert into catalog.product_images (product_id, organization_id, storage_path, position) values (${productId}, ${organizationId}, ${path}, 0)`;
+  });
+}
+
+// --------------------------------------------------------------- storefront
+
+export type ShopSummary = { slug: string; name: string; kind: string; area: string | null; city: string; cityId: string; productCount: number; imageUrl: string | null };
+
+/** Verified businesses with an open shop and at least one product, in cities taking deliveries. */
+export async function listShops(cityId: string | null, search: string | null): Promise<ShopSummary[]> {
+  const sql = db();
+  const q = search?.trim() ? `%${search.trim().slice(0, 60)}%` : null;
+  const rows = await sql<{ slug: string; name: string; kind: string; area: string | null; city: string; city_id: string; n: number; image: string | null }[]>`
+    select o.slug::text as slug, o.display_name as name, t.name as kind, a.area, c.name as city, c.id as city_id,
+           (select count(*)::int from catalog.products p where p.organization_id = o.id and p.status = 'active') as n,
+           (select i.storage_path from catalog.product_images i join catalog.products p on p.id = i.product_id
+             where p.organization_id = o.id and p.status = 'active' order by p.created_at limit 1) as image
+    from org.organizations o
+    join org.vendors v on v.organization_id = o.id and v.sells_on_marketplace
+    join org.vendor_types t on t.code = v.vendor_type_code
+    join lateral (select * from org.vendor_branches b where b.organization_id = o.id and b.is_active order by b.created_at limit 1) b on true
+    join geo.addresses a on a.id = b.address_id
+    join geo.cities c on c.id = b.city_id and c.status in ('pilot', 'live')
+    where o.status = 'active'
+      and (${cityId}::uuid is null or c.id = ${cityId}::uuid)
+      and (${q}::text is null or o.display_name ilike ${q} or t.name ilike ${q}
+           or exists (select 1 from catalog.products p where p.organization_id = o.id and p.status = 'active' and p.name ilike ${q}))
+      and exists (select 1 from catalog.products p where p.organization_id = o.id and p.status = 'active')
+    order by o.display_name
+    limit 100`;
+  return rows.map((r) => ({ slug: r.slug, name: r.name, kind: r.kind, area: r.area, city: r.city, cityId: r.city_id, productCount: r.n, imageUrl: productImageUrl(r.image) }));
+}
+
+export type Shop = {
+  id: string;
+  slug: string;
+  name: string;
+  kind: string;
+  branchId: string;
+  area: string | null;
+  city: string;
+  cityId: string;
+  /** Where the rider collects from (shown on the checkout map). */
+  pickup: { latitude: number; longitude: number };
+  open: boolean;
+  products: Product[];
+};
+
+export async function getShop(slug: string): Promise<Shop | null> {
+  const sql = db();
+  const [o] = await sql<{ id: string; slug: string; name: string; kind: string; branch_id: string; area: string | null; city: string; city_id: string; lat: number; lng: number; open: boolean }[]>`
+    select o.id, o.slug::text as slug, o.display_name as name, t.name as kind, b.id as branch_id, a.area, c.name as city, c.id as city_id,
+           extensions.st_y(b.point) as lat, extensions.st_x(b.point) as lng,
+           (v.sells_on_marketplace and o.status = 'active' and c.status in ('pilot', 'live')) as open
+    from org.organizations o
+    join org.vendors v on v.organization_id = o.id
+    join org.vendor_types t on t.code = v.vendor_type_code
+    join lateral (select * from org.vendor_branches b where b.organization_id = o.id and b.is_active order by b.created_at limit 1) b on true
+    join geo.addresses a on a.id = b.address_id
+    join geo.cities c on c.id = b.city_id
+    where o.slug = ${slug}`;
+  if (!o) return null;
+  const products = await sql<ProductRow[]>`
+    select p.id, v.id as variant_id, p.name, p.description, v.price_minor as price, v.currency, v.size_class, p.status,
+           (select i.storage_path from catalog.product_images i where i.product_id = p.id order by i.position limit 1) as image
+    from catalog.products p join catalog.product_variants v on v.product_id = p.id and v.is_active
+    where p.organization_id = ${o.id} and p.status = 'active'
+    order by p.name`;
+  return {
+    id: o.id,
+    slug: o.slug,
+    name: o.name,
+    kind: o.kind,
+    branchId: o.branch_id,
+    area: o.area,
+    city: o.city,
+    cityId: o.city_id,
+    pickup: { latitude: o.lat, longitude: o.lng },
+    open: o.open,
+    products: products.map(toProduct),
+  };
+}

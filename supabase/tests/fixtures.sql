@@ -82,10 +82,10 @@ begin
 
   -- Marketplace orders: customer 1 at branch A1, an external order at branch A2, customer 2 at org B.
   insert into commerce.orders (id, reference, organization_id, vendor_id, branch_id, customer_id, channel, fulfillment_method,
-                               currency, subtotal_minor, delivery_fee_minor, total_minor, delivery_address_id) values
-    (tests.id('0001'), 'QR-AAAAAA2', tests.id('a00'), tests.id('a01'), tests.id('ab1'), tests.id('c01'), 'marketplace', 'delivery', 'NGN', 500000, 100000, 600000, tests.id('cd1')),
-    (tests.id('0002'), 'QR-AAAAAA3', tests.id('a00'), tests.id('a01'), tests.id('ab2'), null, 'external', 'pickup', 'NGN', 250000, 0, 250000, null),
-    (tests.id('0003'), 'QR-BBBBBB2', tests.id('b00'), tests.id('b01'), tests.id('bb1'), tests.id('c02'), 'marketplace', 'delivery', 'NGN', 300000, 80000, 380000, tests.id('cd2'));
+                               currency, subtotal_minor, delivery_fee_minor, total_minor, delivery_address_id, recipient_name, recipient_phone_e164) values
+    (tests.id('0001'), 'QR-AAAAAA2', tests.id('a00'), tests.id('a01'), tests.id('ab1'), tests.id('c01'), 'marketplace', 'delivery', 'NGN', 500000, 100000, 600000, tests.id('cd1'), 'User c1', '+2348000000006'),
+    (tests.id('0002'), 'QR-AAAAAA3', tests.id('a00'), tests.id('a01'), tests.id('ab2'), null, 'external', 'pickup', 'NGN', 250000, 0, 250000, null, null, null),
+    (tests.id('0003'), 'QR-BBBBBB2', tests.id('b00'), tests.id('b01'), tests.id('bb1'), tests.id('c02'), 'marketplace', 'delivery', 'NGN', 300000, 80000, 380000, tests.id('cd2'), 'User c2', '+2348000000007');
 
   insert into commerce.fulfillments (id, order_id, organization_id, branch_id) values
     (tests.id('f01'), tests.id('0001'), tests.id('a00'), tests.id('ab1'));

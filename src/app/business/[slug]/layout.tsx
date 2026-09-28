@@ -28,6 +28,9 @@ export default async function BusinessLayout({ children, params }: LayoutProps<"
       }
       tabs={[
         { href: base, label: "Deliveries", exact: true, alsoFor: [`${base}/deliveries`] },
+        { href: `${base}/orders`, label: "Orders" },
+        { href: `${base}/products`, label: "Products" },
+        { href: `${base}/money`, label: "Money" },
         { href: `${base}/branches`, label: "Branches" },
       ]}
     >

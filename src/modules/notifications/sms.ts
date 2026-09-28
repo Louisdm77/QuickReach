@@ -13,7 +13,7 @@ import { sendSms, smsConfigured } from "@/platform/sms";
  * Message text is built at send time from the database, so private details
  * such as delivery codes are never copied into the message queue.
  */
-export const SMS_TEMPLATES = ["delivery.customer_on_the_way", "delivery.customer_picked_up", "rider.new_job"] as const;
+export const SMS_TEMPLATES = ["delivery.customer_on_the_way", "delivery.customer_picked_up", "rider.new_job", "order.vendor_new"] as const;
 export type SmsTemplate = (typeof SMS_TEMPLATES)[number];
 
 const log = logger.child({ module: "notifications" });
@@ -27,7 +27,7 @@ export async function queueSms(
     insert into engagement.notifications
       (recipient_user_id, recipient_phone_e164, organization_id, category, channel, template_code, locale, source_event_id, variables, next_attempt_at)
     values (${input.userId ?? null}, ${input.phone}, ${input.organizationId ?? null},
-            ${input.template.startsWith("rider.") ? "operations" : "delivery_updates"}, 'sms', ${input.template}, 'en-NG',
+            ${input.template.startsWith("rider.") || input.template.startsWith("order.vendor") ? "operations" : "delivery_updates"}, 'sms', ${input.template}, 'en-NG',
             ${input.sourceEventId}, ${tx.json(input.variables as JSONValue)}, now())
     on conflict on constraint notifications_idempotent do nothing`;
 }
@@ -35,6 +35,11 @@ export async function queueSms(
 async function render(template: string, v: Record<string, string>): Promise<string | null> {
   const sql = db();
   if (template === "rider.new_job") return `QuickReach: a new delivery job is waiting near ${v.area ?? "you"}. Open your rider page to accept it.`;
+  if (template === "order.vendor_new") {
+    const [o] = await sql<{ reference: string; status: string }[]>`select reference, status from commerce.orders where id = ${v.orderId ?? ""}`;
+    if (!o || o.status !== "pending") return null;
+    return `QuickReach: new order ${o.reference}. Open your Orders tab to accept it.`;
+  }
   const [d] = await sql<{ business: string; token: string; code: string | null; status: string }[]>`
     select o.display_name as business, d.tracking_token as token, c.dropoff_code as code, d.status
     from logistics.deliveries d join org.organizations o on o.id = d.organization_id

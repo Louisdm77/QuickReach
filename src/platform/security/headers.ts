@@ -9,16 +9,18 @@ import { MAP_TILES } from "../maps/tiles";
  */
 export function buildContentSecurityPolicy(options: { nonce: string; isDev: boolean; supabaseUrl?: string | undefined }): string {
   const connect = ["'self'"];
+  const img = ["'self'", "blob:", "data:", MAP_TILES.origin];
   if (options.supabaseUrl) {
     const url = new URL(options.supabaseUrl);
     connect.push(url.origin, `wss://${url.host}`);
+    img.push(url.origin); // product photos (public storage bucket)
   }
 
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
     "script-src": ["'self'", `'nonce-${options.nonce}'`, "'strict-dynamic'", ...(options.isDev ? ["'unsafe-eval'"] : [])],
     "style-src": ["'self'", `'nonce-${options.nonce}'`],
-    "img-src": ["'self'", "blob:", "data:", MAP_TILES.origin],
+    "img-src": img,
     "font-src": ["'self'"],
     "connect-src": connect,
     "worker-src": ["'self'"],

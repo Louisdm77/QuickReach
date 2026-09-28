@@ -9,10 +9,11 @@ import { AppShell, type Area, PageTitle } from "../_components/app-shell";
 
 export const metadata: Metadata = { title: "Account" };
 
-const AREA: Record<"staff" | "business" | "rider", { area: Area; home: string; label: string; kind: string }> = {
+const AREA: Record<"staff" | "business" | "rider" | "customer", { area: Area; home: string; label: string; kind: string }> = {
   staff: { area: "Admin", home: "/ops", label: "Back to admin", kind: "QuickReach admin" },
   business: { area: "Business", home: "/home", label: "Back to your business", kind: "Business" },
   rider: { area: "Rider", home: "/rider", label: "Back to rider page", kind: "Rider" },
+  customer: { area: "Shop", home: "/shop", label: "Back to the shop", kind: "Customer" },
 };
 
 /** Account settings only: who you are, sign-in security. Work happens in each area. */

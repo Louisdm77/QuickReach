@@ -1,0 +1,57 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { listMyOrders } from "@/modules/orders/server";
+import { format, fromDto } from "@/platform/money";
+import { buttonClasses, Card } from "@/ui";
+import { AutoRefresh } from "../_components/action-button";
+import { customerOrGate } from "../_components/customer-gate";
+import { OrderStageBadge } from "../_components/order-stage";
+
+export const metadata: Metadata = { title: "My orders" };
+
+const when = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" });
+const LIVE = ["awaiting_shop", "preparing", "finding_rider", "rider_to_shop", "on_the_way"];
+
+export default async function MyOrdersPage() {
+  const { actor, gate } = await customerOrGate("/orders");
+  if (!actor) return gate;
+  const orders = await listMyOrders(actor);
+
+  return (
+    <>
+      {orders.some((o) => LIVE.includes(o.stage)) && <AutoRefresh seconds={10} />}
+      <h1 className="text-2xl font-bold">My orders</h1>
+      {orders.length === 0 && (
+        <Card className="flex flex-col gap-3">
+          <p className="text-fg-muted">You haven&apos;t ordered anything yet.</p>
+          <Link href="/shop" className={buttonClasses("primary")}>
+            Find a shop
+          </Link>
+        </Card>
+      )}
+      <ul className="flex flex-col gap-3">
+        {orders.map((o) => (
+          <li key={o.reference}>
+            <Link href={`/orders/${o.reference}`} className="block">
+              <Card className="flex items-start justify-between gap-3 transition hover:border-primary">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <p className="font-semibold">{o.shopName}</p>
+                  <p className="truncate text-sm text-fg-muted">
+                    {o.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")}
+                  </p>
+                  <p className="text-xs text-fg-muted">
+                    {when.format(o.placedAt)} · {o.reference}
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  <OrderStageBadge stage={o.stage} />
+                  <span className="font-bold tabular-nums">{format(fromDto(o.total))}</span>
+                </div>
+              </Card>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}

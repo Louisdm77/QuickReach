@@ -13,11 +13,15 @@ import { type AccountKey, postJournal } from "./ledger";
 const CLEARING: AccountKey = { ownerType: "platform", ownerId: null, purpose: "paystack_clearing", kind: "asset" };
 const DELIVERY_REVENUE: AccountKey = { ownerType: "platform", ownerId: null, purpose: "delivery_revenue", kind: "revenue" };
 const PAYMENT_FEES: AccountKey = { ownerType: "platform", ownerId: null, purpose: "payment_fees", kind: "expense" };
+/** Customers' money for items, held until the order is delivered. */
+const ORDERS_HELD: AccountKey = { ownerType: "platform", ownerId: null, purpose: "customer_orders_held", kind: "liability" };
+export const businessSalesAccount = (organizationId: string): AccountKey => ({ ownerType: "organization", ownerId: organizationId, purpose: "sales_payable", kind: "liability" });
 
 export type IntentRow = {
   id: string;
   organization_id: string;
   delivery_id: string | null;
+  order_id: string | null;
   status: string;
   provider_reference: string;
   currency: string;
@@ -36,8 +40,56 @@ export async function createDeliveryIntent(
       (organization_id, delivery_id, payer_user_id, provider, provider_reference, currency, amount_minor, idempotency_key, expires_at)
     values (${input.organizationId}, ${input.deliveryId}, ${input.payerUserId}, 'paystack', ${input.reference}, ${input.currency},
             ${input.amountMinor}, ${`delivery:${input.reference}`}, ${input.expiresAt})
-    returning id, organization_id, delivery_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at`;
+    returning id, organization_id, delivery_id, order_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at`;
   return row!;
+}
+
+export async function createOrderIntent(
+  tx: Tx,
+  input: { organizationId: string; orderId: string; payerUserId: string; reference: string; currency: string; amountMinor: bigint; expiresAt: Date },
+): Promise<IntentRow> {
+  const [row] = await tx<IntentRow[]>`
+    insert into finance.payment_intents
+      (organization_id, order_id, payer_user_id, provider, provider_reference, currency, amount_minor, idempotency_key, expires_at)
+    values (${input.organizationId}, ${input.orderId}, ${input.payerUserId}, 'paystack', ${input.reference}, ${input.currency},
+            ${input.amountMinor}, ${`order:${input.reference}`}, ${input.expiresAt})
+    returning id, organization_id, delivery_id, order_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at`;
+  return row!;
+}
+
+/** The newest intent for an order (any status). */
+export async function latestOrderIntent(tx: Tx, orderId: string): Promise<IntentRow | null> {
+  const [row] = await tx<IntentRow[]>`
+    select id, organization_id, delivery_id, order_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at
+    from finance.payment_intents where order_id = ${orderId} order by created_at desc limit 1`;
+  return row ?? null;
+}
+
+/** How much of an order's payment is for items (held for the business) and how much for delivery. */
+async function orderSplit(tx: Tx, orderId: string): Promise<{ items: bigint; delivery: bigint }> {
+  const [o] = await tx<{ items: bigint; delivery: bigint }[]>`
+    select subtotal_minor - discount_minor as items, total_minor - (subtotal_minor - discount_minor) as delivery from commerce.orders where id = ${orderId}`;
+  if (!o) throw NotFoundError("order");
+  return o;
+}
+
+/**
+ * The order has been delivered: the item money now belongs to the business
+ * (QuickReach passes it on in full). Safe to call twice.
+ */
+export async function recordOrderFulfilled(tx: Tx, input: { orderId: string; organizationId: string; currency: string }): Promise<void> {
+  const { items } = await orderSplit(tx, input.orderId);
+  const c = input.currency as CurrencyCode;
+  await postJournal(tx, {
+    kind: "order_fulfilled",
+    referenceType: "order",
+    referenceId: input.orderId,
+    idempotencyKey: `order_fulfilled:${input.orderId}`,
+    entries: [
+      { account: ORDERS_HELD, amount: money(items, c) },
+      { account: businessSalesAccount(input.organizationId), amount: money(-items, c) },
+    ],
+  });
 }
 
 export async function setCheckoutUrl(tx: Tx, intentId: string, url: string): Promise<void> {
@@ -47,7 +99,7 @@ export async function setCheckoutUrl(tx: Tx, intentId: string, url: string): Pro
 /** The newest intent for a delivery (any status). */
 export async function latestDeliveryIntent(tx: Tx, deliveryId: string): Promise<IntentRow | null> {
   const [row] = await tx<IntentRow[]>`
-    select id, organization_id, delivery_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at
+    select id, organization_id, delivery_id, order_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at
     from finance.payment_intents where delivery_id = ${deliveryId} order by created_at desc limit 1`;
   return row ?? null;
 }
@@ -64,7 +116,7 @@ export async function recordSuccessfulCharge(
   input: { reference: string; providerTransactionId: string; amountMinor: bigint; currency: string; feeMinor: bigint; paidAt: Date; raw: JSONValue; webhookEventId: string | null },
 ): Promise<ChargeResult> {
   const [intent] = await tx<IntentRow[]>`
-    select id, organization_id, delivery_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at
+    select id, organization_id, delivery_id, order_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at
     from finance.payment_intents where provider = 'paystack' and provider_reference = ${input.reference} for update`;
   if (!intent) throw NotFoundError("payment");
   if (intent.status === "successful" || intent.status === "partially_refunded" || intent.status === "refunded") return { intent, newlySucceeded: false };
@@ -82,15 +134,18 @@ export async function recordSuccessfulCharge(
             ${input.feeMinor}, ${input.webhookEventId}, ${tx.json(input.raw)}, ${input.paidAt})
     on conflict (provider, provider_transaction_id, kind) do nothing`;
   const c = input.currency as CurrencyCode;
+  // Deliveries: all of it is delivery revenue. Orders: items are held for the business until delivery.
+  const split = intent.order_id ? await orderSplit(tx, intent.order_id) : { items: 0n, delivery: input.amountMinor };
   await postJournal(tx, {
-    kind: "delivery_payment",
+    kind: intent.order_id ? "order_payment" : "delivery_payment",
     referenceType: "payment_intent",
     referenceId: intent.id,
-    idempotencyKey: `delivery_payment:${intent.id}`,
+    idempotencyKey: `${intent.order_id ? "order" : "delivery"}_payment:${intent.id}`,
     entries: [
       { account: CLEARING, amount: money(input.amountMinor - input.feeMinor, c) },
       { account: PAYMENT_FEES, amount: money(input.feeMinor, c) },
-      { account: DELIVERY_REVENUE, amount: money(-input.amountMinor, c) },
+      { account: ORDERS_HELD, amount: money(-split.items, c) },
+      { account: DELIVERY_REVENUE, amount: money(-split.delivery, c) },
     ],
   });
   return { intent: { ...intent, status: "successful" }, newlySucceeded: true };
@@ -106,18 +161,27 @@ export async function recordFailedCharge(tx: Tx, reference: string): Promise<voi
   await tx`select set_config('app.transition_event', '', true)`;
 }
 
-/** Stops an unpaid intent being used (the delivery was cancelled before paying). */
-export async function cancelOpenIntents(tx: Tx, deliveryId: string): Promise<void> {
+/** Stops an unpaid intent being used (the delivery or order was cancelled before paying). */
+export async function cancelOpenIntents(tx: Tx, deliveryId: string | null, orderId?: string): Promise<void> {
   await tx`select set_config('app.transition_event', 'cancel', true)`;
-  await tx`update finance.payment_intents set status = 'cancelled', version = version + 1 where delivery_id = ${deliveryId} and status in ('initiated', 'pending')`;
+  await tx`
+    update finance.payment_intents set status = 'cancelled', version = version + 1
+    where (delivery_id = ${deliveryId} or order_id = ${orderId ?? null}) and status in ('initiated', 'pending')`;
   await tx`select set_config('app.transition_event', '', true)`;
 }
 
 /** Records that we asked the provider to refund a paid delivery in full. */
-export async function requestFullRefund(tx: Tx, input: { deliveryId: string; requestedBy: string; reason: string }): Promise<{ refundId: string; reference: string; amountMinor: bigint } | null> {
-  const [intent] = await tx<IntentRow[]>`
-    select id, organization_id, delivery_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at
-    from finance.payment_intents where delivery_id = ${input.deliveryId} and status = 'successful' for update`;
+export async function requestFullRefund(
+  tx: Tx,
+  input: ({ deliveryId: string; orderId?: never } | { orderId: string; deliveryId?: never }) & { requestedBy: string; reason: string },
+): Promise<{ refundId: string; reference: string; amountMinor: bigint } | null> {
+  const [intent] = input.orderId
+    ? await tx<IntentRow[]>`
+        select id, organization_id, delivery_id, order_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at
+        from finance.payment_intents where order_id = ${input.orderId} and status = 'successful' for update`
+    : await tx<IntentRow[]>`
+        select id, organization_id, delivery_id, order_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at
+        from finance.payment_intents where delivery_id = ${input.deliveryId!} and status = 'successful' for update`;
   if (!intent) return null;
   const [refund] = await tx<{ id: string }[]>`
     insert into finance.refunds (payment_intent_id, organization_id, currency, amount_minor, reason, status, idempotency_key, requested_by)
@@ -139,7 +203,7 @@ export async function markRefundFailed(tx: Tx, refundId: string): Promise<void> 
 /** The provider finished a refund: update the payment and the ledger once. */
 export async function recordRefundProcessed(tx: Tx, input: { reference: string; amountMinor: bigint; providerRefundId: string }): Promise<void> {
   const [intent] = await tx<IntentRow[]>`
-    select id, organization_id, delivery_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at
+    select id, organization_id, delivery_id, order_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at
     from finance.payment_intents where provider = 'paystack' and provider_reference = ${input.reference} for update`;
   if (!intent) throw NotFoundError("payment");
   const [refund] = await tx<{ id: string; status: string; amount_minor: bigint }[]>`
@@ -155,13 +219,17 @@ export async function recordRefundProcessed(tx: Tx, input: { reference: string; 
     where id = ${intent.id}`;
   await tx`select set_config('app.transition_event', '', true)`;
   const c = intent.currency as CurrencyCode;
+  // Orders are refunded before delivery, so the item money is still held; the rest was delivery revenue.
+  const split = intent.order_id ? await orderSplit(tx, intent.order_id) : { items: 0n, delivery: refund.amount_minor };
+  const items = split.items < refund.amount_minor ? split.items : refund.amount_minor;
   await postJournal(tx, {
-    kind: "delivery_refund",
+    kind: intent.order_id ? "order_refund" : "delivery_refund",
     referenceType: "refund",
     referenceId: refund.id,
-    idempotencyKey: `delivery_refund:${refund.id}`,
+    idempotencyKey: `${intent.order_id ? "order" : "delivery"}_refund:${refund.id}`,
     entries: [
-      { account: DELIVERY_REVENUE, amount: money(refund.amount_minor, c) },
+      { account: ORDERS_HELD, amount: money(items, c) },
+      { account: DELIVERY_REVENUE, amount: money(refund.amount_minor - items, c) },
       { account: CLEARING, amount: money(-refund.amount_minor, c) },
     ],
   });

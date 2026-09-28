@@ -5,10 +5,11 @@ import { ForbiddenError } from "@/platform/errors";
 import { type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money";
 
 /**
- * The admin's money view: what came in, what went to riders, what QuickReach
- * kept, fees and refunds, per day and in total. Figures come from deliveries
- * (fees are earned when a delivery is completed) and from recorded payments,
- * refunds and payouts. All days are Lagos calendar days.
+ * The admin's money view: what came in, what went to riders and businesses,
+ * what QuickReach kept, fees and refunds, per day and in total. Figures come
+ * from deliveries (fees are earned when a delivery is completed), customers'
+ * orders (item money is the business's once delivered) and from recorded
+ * payments, refunds and payouts. All days are Lagos calendar days.
  */
 export type DayFigures = {
   day: string; // YYYY-MM-DD
@@ -21,6 +22,9 @@ export type DayFigures = {
   paymentFees: bigint;
   refunds: bigint;
   paidToRiders: bigint;
+  /** Item money from customers' orders delivered that day (owed to the businesses). */
+  itemSales: bigint;
+  paidToBusinesses: bigint;
 };
 
 export type MoneyReport = {
@@ -28,12 +32,15 @@ export type MoneyReport = {
   days: DayFigures[];
   totals: Record<"today" | "last7" | "thisMonth", Omit<DayFigures, "day">>;
   owedToRiders: MoneyDto;
+  owedToBusinesses: MoneyDto;
+  /** Paid by customers for orders not delivered yet: not QuickReach's, not the business's yet. */
+  heldForOrders: MoneyDto;
   refundsPending: MoneyDto;
-  payouts: { at: Date; rider: string; amount: MoneyDto; note: string | null; recordedBy: string | null }[];
+  payouts: { at: Date; to: string; kind: "rider" | "business"; amount: MoneyDto; note: string | null; recordedBy: string | null }[];
   refunds: { at: Date; reference: string; business: string; amount: MoneyDto; status: string; stuck: boolean }[];
 };
 
-const ZERO: Omit<DayFigures, "day"> = { requested: 0, delivered: 0, fees: 0n, riderPay: 0n, kept: 0n, collectedOnline: 0n, paymentFees: 0n, refunds: 0n, paidToRiders: 0n };
+const ZERO: Omit<DayFigures, "day"> = { requested: 0, delivered: 0, fees: 0n, riderPay: 0n, kept: 0n, collectedOnline: 0n, paymentFees: 0n, refunds: 0n, paidToRiders: 0n, itemSales: 0n, paidToBusinesses: 0n };
 
 function add(a: Omit<DayFigures, "day">, b: Omit<DayFigures, "day">): Omit<DayFigures, "day"> {
   return {
@@ -46,6 +53,8 @@ function add(a: Omit<DayFigures, "day">, b: Omit<DayFigures, "day">): Omit<DayFi
     paymentFees: a.paymentFees + b.paymentFees,
     refunds: a.refunds + b.refunds,
     paidToRiders: a.paidToRiders + b.paidToRiders,
+    itemSales: a.itemSales + b.itemSales,
+    paidToBusinesses: a.paidToBusinesses + b.paidToBusinesses,
   };
 }
 
@@ -59,7 +68,7 @@ export async function getMoneyReport(actor: Actor, dayCount = 31): Promise<Money
     select co.currency_code as currency from geo.countries co where co.is_active order by co.code limit 1`;
   const currency = (cur?.currency ?? "NGN") as CurrencyCode;
 
-  const rows = await sql<{ day: string; requested: number; delivered: number; fees: bigint; rider_pay: bigint; collected: bigint; pay_fees: bigint; refunds: bigint; paid_riders: bigint }[]>`
+  const rows = await sql<{ day: string; requested: number; delivered: number; fees: bigint; rider_pay: bigint; collected: bigint; pay_fees: bigint; refunds: bigint; paid_riders: bigint; item_sales: bigint; paid_businesses: bigint }[]>`
     with days as (
       select generate_series(
         (now() at time zone 'Africa/Lagos')::date - (${dayCount}::int - 1),
@@ -67,6 +76,17 @@ export async function getMoneyReport(actor: Actor, dayCount = 31): Promise<Money
     ),
     scoped as (
       select d.* from logistics.deliveries d where ${all} or d.city_id = any(${sql.array(cities)}::uuid[])
+    ),
+    scoped_orders as (
+      select o.* from commerce.orders o join org.vendor_branches b on b.id = o.branch_id
+      where ${all} or b.city_id = any(${sql.array(cities)}::uuid[])
+    ),
+    scoped_intents as (
+      select i.* from finance.payment_intents i
+      where exists (select 1 from scoped d where d.id = i.delivery_id) or exists (select 1 from scoped_orders o where o.id = i.order_id)
+    ),
+    scoped_orgs as (
+      select distinct b.organization_id as id from org.vendor_branches b where ${all} or b.city_id = any(${sql.array(cities)}::uuid[])
     )
     select to_char(days.day, 'YYYY-MM-DD') as day,
       (select count(*)::int from scoped d where (d.created_at at time zone 'Africa/Lagos')::date = days.day) as requested,
@@ -74,17 +94,22 @@ export async function getMoneyReport(actor: Actor, dayCount = 31): Promise<Money
       (select coalesce(sum(d.fee_minor), 0)::bigint from scoped d where d.status = 'delivered' and (d.delivered_at at time zone 'Africa/Lagos')::date = days.day) as fees,
       (select coalesce(sum(d.rider_pay_minor), 0)::bigint from scoped d where d.status = 'delivered' and (d.delivered_at at time zone 'Africa/Lagos')::date = days.day) as rider_pay,
       (select coalesce(sum(t.amount_minor), 0)::bigint from finance.payment_transactions t
-         join finance.payment_intents i on i.id = t.payment_intent_id join scoped d on d.id = i.delivery_id
+         join scoped_intents i on i.id = t.payment_intent_id
          where t.kind = 'charge' and t.status = 'succeeded' and (t.occurred_at at time zone 'Africa/Lagos')::date = days.day) as collected,
       (select coalesce(sum(t.provider_fee_minor), 0)::bigint from finance.payment_transactions t
-         join finance.payment_intents i on i.id = t.payment_intent_id join scoped d on d.id = i.delivery_id
+         join scoped_intents i on i.id = t.payment_intent_id
          where t.kind = 'charge' and t.status = 'succeeded' and (t.occurred_at at time zone 'Africa/Lagos')::date = days.day) as pay_fees,
       (select coalesce(sum(r.amount_minor), 0)::bigint from finance.refunds r
-         join finance.payment_intents i on i.id = r.payment_intent_id join scoped d on d.id = i.delivery_id
+         join scoped_intents i on i.id = r.payment_intent_id
          where r.status = 'succeeded' and (r.completed_at at time zone 'Africa/Lagos')::date = days.day) as refunds,
       (select coalesce(sum(p.amount_minor), 0)::bigint from finance.payouts p join fleet.drivers dr on dr.id = p.driver_id
          where p.status = 'paid' and (${all} or dr.home_city_id = any(${sql.array(cities)}::uuid[]))
-           and (coalesce(p.completed_at, p.created_at) at time zone 'Africa/Lagos')::date = days.day) as paid_riders
+           and (coalesce(p.completed_at, p.created_at) at time zone 'Africa/Lagos')::date = days.day) as paid_riders,
+      (select coalesce(sum(o.subtotal_minor - o.discount_minor), 0)::bigint from scoped_orders o
+         where o.status = 'fulfilled' and o.channel = 'marketplace' and (o.status_changed_at at time zone 'Africa/Lagos')::date = days.day) as item_sales,
+      (select coalesce(sum(p.amount_minor), 0)::bigint from finance.payouts p join scoped_orgs so on so.id = p.organization_id
+         where p.status = 'paid' and p.recipient_type = 'organization'
+           and (coalesce(p.completed_at, p.created_at) at time zone 'Africa/Lagos')::date = days.day) as paid_businesses
     from days order by days.day desc`;
 
   const days: DayFigures[] = rows.map((r) => ({
@@ -98,35 +123,57 @@ export async function getMoneyReport(actor: Actor, dayCount = 31): Promise<Money
     paymentFees: r.pay_fees,
     refunds: r.refunds,
     paidToRiders: r.paid_riders,
+    itemSales: r.item_sales,
+    paidToBusinesses: r.paid_businesses,
   }));
   const today = days[0]?.day ?? "";
   const monthPrefix = today.slice(0, 7);
   const sum = (pick: (d: DayFigures) => boolean) => days.filter(pick).reduce((acc, d) => add(acc, d), ZERO);
 
-  const [owed, pendingRefunds, payouts, refunds] = await Promise.all([
+  const [owed, owedBusinesses, held, pendingRefunds, payouts, refunds] = await Promise.all([
     sql<{ owed: bigint }[]>`
       select coalesce(sum(-b.balance_minor), 0)::bigint as owed from finance.account_balances b
       join finance.ledger_accounts a on a.id = b.account_id
       join fleet.drivers dr on dr.id = a.owner_id
       where a.owner_type = 'driver' and a.purpose = 'earnings_payable' and a.currency = ${currency}
         and (${all} or dr.home_city_id = any(${sql.array(cities)}::uuid[]))`,
+    sql<{ owed: bigint }[]>`
+      select coalesce(sum(-b.balance_minor), 0)::bigint as owed from finance.account_balances b
+      join finance.ledger_accounts a on a.id = b.account_id
+      where a.owner_type = 'organization' and a.purpose = 'sales_payable' and a.currency = ${currency}
+        and (${all} or exists (select 1 from org.vendor_branches vb where vb.organization_id = a.owner_id and vb.city_id = any(${sql.array(cities)}::uuid[])))`,
+    sql<{ total: bigint }[]>`
+      select coalesce(sum(o.subtotal_minor - o.discount_minor), 0)::bigint as total from commerce.orders o
+      join org.vendor_branches b on b.id = o.branch_id
+      where o.channel = 'marketplace' and o.status in ('pending', 'confirmed', 'preparing', 'ready') and o.currency = ${currency}
+        and exists (select 1 from finance.payment_intents i where i.order_id = o.id and i.status = 'successful')
+        and (${all} or b.city_id = any(${sql.array(cities)}::uuid[]))`,
     sql<{ total: bigint }[]>`
       select coalesce(sum(r.amount_minor), 0)::bigint as total from finance.refunds r
-      join finance.payment_intents i on i.id = r.payment_intent_id join logistics.deliveries d on d.id = i.delivery_id
-      where r.status in ('requested', 'processing', 'failed') and (${all} or d.city_id = any(${sql.array(cities)}::uuid[]))`,
-    sql<{ at: Date; rider: string; amount: bigint; currency: string; note: string | null; recorded_by: string | null }[]>`
-      select coalesce(p.completed_at, p.created_at) as at, u.display_name as rider, p.amount_minor as amount, p.currency, p.note,
-             rb.display_name as recorded_by
-      from finance.payouts p join fleet.drivers dr on dr.id = p.driver_id join identity.users u on u.id = dr.user_id
+      join finance.payment_intents i on i.id = r.payment_intent_id
+      left join logistics.deliveries d on d.id = i.delivery_id
+      left join commerce.orders o on o.id = i.order_id left join org.vendor_branches b on b.id = o.branch_id
+      where r.status in ('requested', 'processing', 'failed') and (${all} or coalesce(d.city_id, b.city_id) = any(${sql.array(cities)}::uuid[]))`,
+    sql<{ at: Date; to: string; kind: "rider" | "business"; amount: bigint; currency: string; note: string | null; recorded_by: string | null }[]>`
+      select coalesce(p.completed_at, p.created_at) as at, coalesce(u.display_name, org.display_name, 'Unknown') as to,
+             case when p.driver_id is not null then 'rider' else 'business' end as kind,
+             p.amount_minor as amount, p.currency, p.note, rb.display_name as recorded_by
+      from finance.payouts p
+      left join fleet.drivers dr on dr.id = p.driver_id left join identity.users u on u.id = dr.user_id
+      left join org.organizations org on org.id = p.organization_id and p.driver_id is null
       left join identity.users rb on rb.id = p.recorded_by
-      where p.status = 'paid' and (${all} or dr.home_city_id = any(${sql.array(cities)}::uuid[]))
+      where p.status = 'paid'
+        and (${all} or dr.home_city_id = any(${sql.array(cities)}::uuid[])
+             or exists (select 1 from org.vendor_branches vb where vb.organization_id = org.id and vb.city_id = any(${sql.array(cities)}::uuid[])))
       order by p.created_at desc limit 50`,
     sql<{ at: Date; reference: string; business: string; amount: bigint; currency: string; status: string; stuck: boolean }[]>`
-      select r.created_at as at, d.reference, o.display_name as business, r.amount_minor as amount, r.currency, r.status,
+      select r.created_at as at, coalesce(o.reference, d.reference) as reference, org.display_name as business, r.amount_minor as amount, r.currency, r.status,
              (r.status = 'failed' or (r.status in ('requested', 'processing') and r.created_at < now() - interval '3 days')) as stuck
       from finance.refunds r join finance.payment_intents i on i.id = r.payment_intent_id
-      join logistics.deliveries d on d.id = i.delivery_id join org.organizations o on o.id = d.organization_id
-      where (${all} or d.city_id = any(${sql.array(cities)}::uuid[]))
+      left join logistics.deliveries d on d.id = i.delivery_id
+      left join commerce.orders o on o.id = i.order_id left join org.vendor_branches b on b.id = o.branch_id
+      join org.organizations org on org.id = coalesce(o.organization_id, d.organization_id)
+      where (${all} or coalesce(d.city_id, b.city_id) = any(${sql.array(cities)}::uuid[]))
       order by stuck desc, r.created_at desc limit 50`,
   ]);
 
@@ -139,8 +186,10 @@ export async function getMoneyReport(actor: Actor, dayCount = 31): Promise<Money
       thisMonth: sum((d) => d.day.startsWith(monthPrefix)),
     },
     owedToRiders: toDto(money(owed[0]?.owed ?? 0n, currency)),
+    owedToBusinesses: toDto(money(owedBusinesses[0]?.owed ?? 0n, currency)),
+    heldForOrders: toDto(money(held[0]?.total ?? 0n, currency)),
     refundsPending: toDto(money(pendingRefunds[0]?.total ?? 0n, currency)),
-    payouts: payouts.map((p) => ({ at: p.at, rider: p.rider, amount: toDto(money(p.amount, p.currency as CurrencyCode)), note: p.note, recordedBy: p.recorded_by })),
+    payouts: payouts.map((p) => ({ at: p.at, to: p.to, kind: p.kind, amount: toDto(money(p.amount, p.currency as CurrencyCode)), note: p.note, recordedBy: p.recorded_by })),
     refunds: refunds.map((r) => ({ at: r.at, reference: r.reference, business: r.business, amount: toDto(money(r.amount, r.currency as CurrencyCode)), status: r.status, stuck: r.stuck })),
   };
 }

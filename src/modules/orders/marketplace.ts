@@ -1,0 +1,502 @@
+import "server-only";
+import { createHash, randomBytes } from "node:crypto";
+import type { JSONValue } from "postgres";
+import { type Actor, authorize } from "@/modules/access";
+import { assertCanBecome } from "@/modules/identity/server";
+import { confirmChargeByReference, createOrderDelivery, paymentsRequired, priceOrderDelivery, sendRefundAfterCancel } from "@/modules/logistics/server";
+import { cancelOpenIntents, createOrderIntent, latestOrderIntent, requestFullRefund, setCheckoutUrl } from "@/modules/payments/server";
+import { coreEnv } from "@/platform/config/env";
+import { db, type Tx, withTransaction } from "@/platform/db";
+import { emitEvent, recordAudit } from "@/platform/events";
+import { AppError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
+import { canonicalJson } from "@/platform/idempotency";
+import { referenceCode } from "@/platform/ids";
+import { applyBasisPoints, type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money";
+import { initializeTransaction } from "@/platform/paystack";
+import type { CheckoutInput } from "./validation";
+
+/**
+ * Customers ordering from businesses.
+ *
+ *   checkout (server-priced) -> pay online -> business accepts (or rejects,
+ *   refund) -> business marks ready -> a rider is sent -> delivered.
+ *
+ * QuickReach passes the full item price to the business and keeps the
+ * delivery fee (shared with the rider as usual). Prices, totals and payment
+ * status always come from the server.
+ */
+const QUOTE_MINUTES = 15;
+const CHECKOUT_MINUTES = 30;
+const SIZE_RANK = ["envelope", "small", "medium", "large"] as const;
+
+// -------------------------------------------------------------- customers
+
+/** "I want to buy": makes this account a customer account. */
+export async function becomeCustomer(userId: string, requestId: string): Promise<void> {
+  await withTransaction({ actorId: userId, actorType: "user", requestId }, async (tx) => {
+    await assertCanBecome(tx, userId, "customer");
+    await tx`insert into identity.customers (user_id) values (${userId}) on conflict (user_id) do nothing`;
+  });
+}
+
+function requireCustomer(actor: Actor): string {
+  if (!actor.customerId) throw new AppError("forbidden", "order.not_customer", "Sign in with a customer account to order.");
+  return actor.customerId;
+}
+
+type ShopRow = { id: string; vendor_id: string; branch_id: string; currency: string; open: boolean; name: string };
+
+async function loadShop(tx: Tx, slug: string): Promise<ShopRow> {
+  const [shop] = await tx<ShopRow[]>`
+    select o.id, v.id as vendor_id, b.id as branch_id, co.currency_code as currency, o.display_name as name,
+           (v.sells_on_marketplace and o.status = 'active') as open
+    from org.organizations o
+    join org.vendors v on v.organization_id = o.id
+    join geo.countries co on co.code = o.country_code
+    join lateral (select * from org.vendor_branches b where b.organization_id = o.id and b.is_active order by b.created_at limit 1) b on true
+    where o.slug = ${slug}`;
+  if (!shop) throw NotFoundError("shop");
+  if (!shop.open) throw new AppError("forbidden", "order.shop_closed", "This shop isn't taking orders right now.");
+  return shop;
+}
+
+type PricedLine = { variantId: string; productName: string; unit: bigint; quantity: number; line: bigint; sizeClass: string };
+
+/** Prices the basket from the database. Anything unavailable stops the order. */
+async function priceItems(tx: Tx, organizationId: string, items: CheckoutInput["items"]): Promise<{ lines: PricedLine[]; subtotal: bigint; sizeClass: (typeof SIZE_RANK)[number] }> {
+  const ids = [...new Set(items.map((i) => i.variantId))];
+  const rows = await tx<{ id: string; name: string; price: bigint; size_class: string }[]>`
+    select v.id, p.name, v.price_minor as price, v.size_class
+    from catalog.product_variants v join catalog.products p on p.id = v.product_id
+    where v.id = any(${tx.array(ids)}::uuid[]) and v.organization_id = ${organizationId} and v.is_active and p.status = 'active'`;
+  if (rows.length !== ids.length) throw ConflictError("order.items_unavailable", "Some items in your cart are no longer available. Please check your cart.");
+  const lines = items.map((i) => {
+    const r = rows.find((x) => x.id === i.variantId)!;
+    return { variantId: r.id, productName: r.name, unit: r.price, quantity: i.quantity, line: r.price * BigInt(i.quantity), sizeClass: r.size_class };
+  });
+  const biggest = Math.max(...lines.map((l) => SIZE_RANK.indexOf(l.sizeClass as (typeof SIZE_RANK)[number])), 0);
+  return { lines, subtotal: lines.reduce((s, l) => s + l.line, 0n), sizeClass: SIZE_RANK[Math.min(biggest, SIZE_RANK.length - 1)]! };
+}
+
+function fingerprint(customerId: string, input: CheckoutInput): string {
+  const facts = {
+    customerId,
+    shop: input.shopSlug,
+    items: [...input.items].sort((a, b) => a.variantId.localeCompare(b.variantId)).map((i) => `${i.variantId}x${i.quantity}`),
+    lat: input.latitude.toFixed(6),
+    lng: input.longitude.toFixed(6),
+  };
+  return createHash("sha256").update(canonicalJson(facts)).digest("hex");
+}
+
+export type OrderQuote = {
+  quoteId: string;
+  lines: { name: string; quantity: number; total: MoneyDto }[];
+  subtotal: MoneyDto;
+  delivery: MoneyDto;
+  total: MoneyDto;
+  expiresAt: Date;
+  canPay: boolean;
+};
+
+export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: string): Promise<OrderQuote> {
+  authorize(actor, "customer.orders.create");
+  const customerId = requireCustomer(actor);
+  return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const shop = await loadShop(tx, input.shopSlug);
+    const { lines, subtotal, sizeClass } = await priceItems(tx, shop.id, input.items);
+    const delivery = await priceOrderDelivery(tx, { organizationId: shop.id, branchId: shop.branch_id, latitude: input.latitude, longitude: input.longitude, sizeClass });
+    const c = shop.currency as CurrencyCode;
+    const deliveryTotal = delivery.quote.total.amountMinor; // delivery fee + service fee
+    const total = subtotal + deliveryTotal;
+    const breakdown: JSONValue = {
+      items: lines.map((l) => ({ variantId: l.variantId, name: l.productName, unitMinor: l.unit.toString(), quantity: l.quantity, lineMinor: l.line.toString() })),
+      delivery: delivery.quote.lines.map((l) => ({ kind: l.kind, label: l.label, amount_minor: l.amount.amountMinor.toString() })),
+      riderShareBps: delivery.riderShareBps,
+      sizeClass,
+    };
+    const [q] = await tx<{ id: string; expires_at: Date }[]>`
+      insert into pricing.price_quotes
+        (organization_id, customer_id, rule_set_id, purpose, currency, subtotal_minor, delivery_fee_minor, service_fee_minor, total_minor,
+         distance_m, breakdown, expires_at, input_fingerprint, pickup_branch_id)
+      values (${shop.id}, ${customerId}, ${delivery.ruleSetId}, 'order_checkout', ${c}, ${subtotal}, ${delivery.quote.deliveryFee.amountMinor},
+              ${delivery.quote.serviceFee.amountMinor}, ${total}, ${delivery.distanceM}, ${tx.json(breakdown)},
+              now() + make_interval(mins => ${QUOTE_MINUTES}), ${fingerprint(customerId, input)}, ${shop.branch_id})
+      returning id, expires_at`;
+    return {
+      quoteId: q!.id,
+      lines: lines.map((l) => ({ name: l.productName, quantity: l.quantity, total: toDto(money(l.line, c)) })),
+      subtotal: toDto(money(subtotal, c)),
+      delivery: toDto(money(deliveryTotal, c)),
+      total: toDto(money(total, c)),
+      expiresAt: q!.expires_at,
+      canPay: paymentsRequired(),
+    };
+  });
+}
+
+/** Creates the order from a quote and returns Paystack's payment page. Repeating returns the same order. */
+export async function placeOrder(actor: Actor, quoteId: string, input: CheckoutInput, requestId: string): Promise<{ reference: string; checkoutUrl: string | null }> {
+  authorize(actor, "customer.orders.create");
+  const customerId = requireCustomer(actor);
+  if (!paymentsRequired()) throw new AppError("conflict", "order.payments_off", "Online payment isn't set up yet, so orders can't be placed. Please try again later.");
+
+  const prepared = await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const [quote] = await tx<{ id: string; expired: boolean; consumed_at: Date | null; fingerprint: string | null; subtotal: bigint; delivery_fee: bigint; service_fee: bigint; total: bigint; currency: string; branch_id: string; organization_id: string }[]>`
+      select id, expires_at <= now() as expired, consumed_at, input_fingerprint as fingerprint, subtotal_minor as subtotal, delivery_fee_minor as delivery_fee,
+             service_fee_minor as service_fee, total_minor as total, currency, pickup_branch_id as branch_id, organization_id
+      from pricing.price_quotes where id = ${quoteId} and customer_id = ${customerId} and purpose = 'order_checkout' for update`;
+    if (!quote) throw NotFoundError("quote");
+    if (quote.consumed_at) {
+      const [existing] = await tx<{ id: string; reference: string }[]>`select id, reference from commerce.orders where price_quote_id = ${quoteId}`;
+      if (existing) {
+        const intent = await latestOrderIntent(tx, existing.id);
+        return { kind: "existing", reference: existing.reference, url: intent?.status === "initiated" ? intent.checkout_url : null } as const;
+      }
+    }
+    if (quote.expired) throw ConflictError("order.quote_expired", "Prices have been updated. Check your total and pay again.");
+    if (quote.fingerprint !== fingerprint(customerId, input)) throw ConflictError("order.quote_mismatch", "Your cart or address changed. Check your total and pay again.");
+    const shop = await loadShop(tx, input.shopSlug);
+    if (shop.id !== quote.organization_id) throw ForbiddenError("order.shop_mismatch");
+    const { lines, subtotal } = await priceItems(tx, shop.id, input.items);
+    if (subtotal !== quote.subtotal) throw ConflictError("order.prices_changed", "Some prices changed. Check your total and pay again.");
+
+    const [city] = await tx<{ city_id: string }[]>`select city_id from org.vendor_branches where id = ${quote.branch_id}`;
+    const [address] = await tx<{ id: string }[]>`
+      insert into geo.addresses (owner_user_id, line1, area, landmark, delivery_instructions, city_id, contact_name, contact_phone_e164)
+      values (${actor.userId}, ${input.line1}, ${input.area}, ${input.landmark}, ${input.instructions}, ${city!.city_id}, ${input.recipientName}, ${input.recipientPhone})
+      returning id`;
+    await tx`
+      insert into geo.locations (address_id, point, source, accuracy_m, captured_by)
+      values (${address!.id}, extensions.st_setsrid(extensions.st_makepoint(${input.longitude}, ${input.latitude}), 4326),
+              ${input.accuracyM !== null ? "gps" : "map_pin"}, ${input.accuracyM}, ${actor.userId})`;
+    const reference = referenceCode("QR");
+    const [order] = await tx<{ id: string }[]>`
+      insert into commerce.orders
+        (reference, organization_id, vendor_id, branch_id, customer_id, channel, fulfillment_method, currency, subtotal_minor,
+         delivery_fee_minor, service_fee_minor, total_minor, price_quote_id, delivery_address_id, customer_note, recipient_name, recipient_phone_e164)
+      values (${reference}, ${shop.id}, ${shop.vendor_id}, ${quote.branch_id}, ${customerId}, 'marketplace', 'delivery', ${quote.currency}, ${subtotal},
+              ${quote.delivery_fee}, ${quote.service_fee}, ${quote.total}, ${quoteId}, ${address!.id}, ${input.note}, ${input.recipientName}, ${input.recipientPhone})
+      returning id`;
+    for (const l of lines) {
+      await tx`
+        insert into commerce.order_items (order_id, organization_id, variant_id, product_name, variant_name, unit_price_minor, quantity, line_total_minor)
+        values (${order!.id}, ${shop.id}, ${l.variantId}, ${l.productName}, 'Default', ${l.unit}, ${l.quantity}, ${l.line})`;
+    }
+    await tx`update pricing.price_quotes set consumed_at = now() where id = ${quoteId}`;
+    const intent = await createOrderIntent(tx, {
+      organizationId: shop.id,
+      orderId: order!.id,
+      payerUserId: actor.userId,
+      reference: `QRO-${randomBytes(9).toString("base64url")}`,
+      currency: quote.currency,
+      amountMinor: quote.total,
+      expiresAt: new Date(Date.now() + CHECKOUT_MINUTES * 60_000),
+    });
+    const [who] = await tx<{ email: string | null }[]>`select email::text as email from identity.users where id = ${actor.userId}`;
+    await recordAudit(tx, { actorId: actor.userId, organizationId: shop.id, action: "order.placed", resourceType: "order", resourceId: order!.id, after: { reference, totalMinor: quote.total.toString() } });
+    await emitEvent(tx, { type: "order.placed", aggregateType: "order", aggregateId: order!.id, organizationId: shop.id, payload: { reference } });
+    return { kind: "new", reference, intent, email: who?.email ?? `customer+${customerId}@quickreach.invalid` } as const;
+  });
+
+  if (prepared.kind === "existing") return { reference: prepared.reference, checkoutUrl: prepared.url };
+  const { authorizationUrl } = await initializeTransaction({
+    email: prepared.email,
+    amountMinor: prepared.intent.amount_minor,
+    currency: prepared.intent.currency,
+    reference: prepared.intent.provider_reference,
+    callbackUrl: `${coreEnv().APP_URL}/orders/${prepared.reference}?payment=return`,
+    metadata: { order_reference: prepared.reference, payment_intent_id: prepared.intent.id },
+  });
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, (tx) => setCheckoutUrl(tx, prepared.intent.id, authorizationUrl));
+  return { reference: prepared.reference, checkoutUrl: authorizationUrl };
+}
+
+/** Back from the payment page: ask Paystack directly. */
+export async function confirmOrderPayment(actor: Actor, reference: string, requestId: string): Promise<"paid" | "pending" | "failed" | "none"> {
+  const customerId = requireCustomer(actor);
+  const [row] = await db()<{ ref: string; status: string }[]>`
+    select i.provider_reference as ref, i.status from finance.payment_intents i join commerce.orders o on o.id = i.order_id
+    where o.reference = ${reference} and o.customer_id = ${customerId} order by i.created_at desc limit 1`;
+  if (!row) return "none";
+  if (["successful", "refunded", "partially_refunded"].includes(row.status)) return "paid";
+  if (row.status !== "initiated" && row.status !== "pending") return "failed";
+  return confirmChargeByReference(row.ref, requestId);
+}
+
+/** Pay again for an unpaid order (the payment page was closed or expired). */
+export async function resumeOrderPayment(actor: Actor, reference: string, requestId: string): Promise<{ checkoutUrl: string }> {
+  const customerId = requireCustomer(actor);
+  const prepared = await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const [o] = await tx<{ id: string; organization_id: string; status: string; total: bigint; currency: string }[]>`
+      select id, organization_id, status, total_minor as total, currency from commerce.orders where reference = ${reference} and customer_id = ${customerId} for update`;
+    if (!o) throw NotFoundError("order");
+    const latest = await latestOrderIntent(tx, o.id);
+    if (latest?.status === "successful") throw ConflictError("order.already_paid", "This order is already paid for.");
+    if (o.status !== "pending") throw ConflictError("order.not_payable", "This order can't be paid for any more.");
+    if (latest?.status === "initiated" && latest.checkout_url && latest.expires_at.getTime() > Date.now() + 2 * 60_000) return { kind: "reuse", url: latest.checkout_url } as const;
+    const intent = await createOrderIntent(tx, {
+      organizationId: o.organization_id,
+      orderId: o.id,
+      payerUserId: actor.userId,
+      reference: `QRO-${randomBytes(9).toString("base64url")}`,
+      currency: o.currency,
+      amountMinor: o.total,
+      expiresAt: new Date(Date.now() + CHECKOUT_MINUTES * 60_000),
+    });
+    const [who] = await tx<{ email: string | null }[]>`select email::text as email from identity.users where id = ${actor.userId}`;
+    return { kind: "new", intent, email: who?.email ?? `customer+${customerId}@quickreach.invalid` } as const;
+  });
+  if (prepared.kind === "reuse") return { checkoutUrl: prepared.url };
+  const { authorizationUrl } = await initializeTransaction({
+    email: prepared.email,
+    amountMinor: prepared.intent.amount_minor,
+    currency: prepared.intent.currency,
+    reference: prepared.intent.provider_reference,
+    callbackUrl: `${coreEnv().APP_URL}/orders/${reference}?payment=return`,
+    metadata: { order_reference: reference, payment_intent_id: prepared.intent.id },
+  });
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, (tx) => setCheckoutUrl(tx, prepared.intent.id, authorizationUrl));
+  return { checkoutUrl: authorizationUrl };
+}
+
+// ------------------------------------------------------------------ views
+
+export type OrderStage = "awaiting_payment" | "awaiting_shop" | "preparing" | "finding_rider" | "rider_to_shop" | "on_the_way" | "delivered" | "cancelled";
+
+export type OrderView = {
+  reference: string;
+  shopName: string;
+  shopSlug: string;
+  placedAt: Date;
+  stage: OrderStage;
+  prepMinutes: number | null;
+  acceptedAt: Date | null;
+  items: { name: string; quantity: number; total: MoneyDto }[];
+  subtotal: MoneyDto;
+  delivery: MoneyDto;
+  total: MoneyDto;
+  recipientName: string | null;
+  recipientPhone: string | null;
+  dropoff: string;
+  note: string | null;
+  cancelReason: string | null;
+  refund: "none" | "pending" | "done";
+  deliveryReference: string | null;
+  trackingToken: string | null;
+};
+
+type OrderRow = {
+  id: string;
+  reference: string;
+  shop: string;
+  slug: string;
+  placed_at: Date;
+  status: string;
+  prep_minutes: number | null;
+  accepted_at: Date | null;
+  subtotal: bigint;
+  delivery: bigint;
+  total: bigint;
+  currency: string;
+  recipient_name: string | null;
+  recipient_phone: string | null;
+  line1: string | null;
+  area: string | null;
+  note: string | null;
+  cancel_reason: string | null;
+  pay_status: string | null;
+  refund_status: string | null;
+  delivery_reference: string | null;
+  delivery_status: string | null;
+  tracking_token: string | null;
+};
+
+const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
+  select o.id, o.reference, org.display_name as shop, org.slug::text as slug, o.placed_at, o.status, o.prep_minutes, o.accepted_at,
+         o.subtotal_minor as subtotal, o.delivery_fee_minor + o.service_fee_minor as delivery, o.total_minor as total, o.currency,
+         o.recipient_name, o.recipient_phone_e164 as recipient_phone, a.line1, a.area, o.customer_note as note, o.cancel_reason,
+         pi.status as pay_status,
+         (select r.status from finance.refunds r where r.payment_intent_id = pi.id order by r.created_at desc limit 1) as refund_status,
+         d.reference as delivery_reference, d.status as delivery_status, d.tracking_token
+  from commerce.orders o
+  join org.organizations org on org.id = o.organization_id
+  left join geo.addresses a on a.id = o.delivery_address_id
+  left join lateral (select i.id, i.status from finance.payment_intents i where i.order_id = o.id
+                     order by (i.status in ('successful', 'refunded', 'partially_refunded')) desc, i.created_at desc limit 1) pi on true
+  left join lateral (select d.* from commerce.fulfillments f join logistics.deliveries d on d.fulfillment_id = f.id
+                     where f.order_id = o.id order by d.created_at desc limit 1) d on true`;
+
+function stageOf(r: OrderRow): OrderStage {
+  if (r.status === "cancelled" || r.status === "refunded") return "cancelled";
+  if (r.status === "fulfilled" || r.delivery_status === "delivered") return "delivered";
+  const paid = r.pay_status === "successful" || r.pay_status === "partially_refunded";
+  if (r.status === "pending") return paid ? "awaiting_shop" : "awaiting_payment";
+  if (r.status === "confirmed" || r.status === "preparing") return "preparing";
+  if (r.delivery_status === "searching_for_driver" || !r.delivery_status) return "finding_rider";
+  if (r.delivery_status === "assigned" || r.delivery_status === "at_pickup") return "rider_to_shop";
+  return "on_the_way";
+}
+
+async function toView(sql: ReturnType<typeof db>, r: OrderRow): Promise<OrderView> {
+  const c = r.currency as CurrencyCode;
+  const items = await sql<{ name: string; quantity: number; total: bigint }[]>`
+    select product_name as name, quantity, line_total_minor as total from commerce.order_items where order_id = ${r.id} order by id`;
+  return {
+    reference: r.reference,
+    shopName: r.shop,
+    shopSlug: r.slug,
+    placedAt: r.placed_at,
+    stage: stageOf(r),
+    prepMinutes: r.prep_minutes,
+    acceptedAt: r.accepted_at,
+    items: items.map((i) => ({ name: i.name, quantity: i.quantity, total: toDto(money(i.total, c)) })),
+    subtotal: toDto(money(r.subtotal, c)),
+    delivery: toDto(money(r.delivery, c)),
+    total: toDto(money(r.total, c)),
+    recipientName: r.recipient_name,
+    recipientPhone: r.recipient_phone,
+    dropoff: [r.line1, r.area].filter(Boolean).join(", "),
+    note: r.note,
+    cancelReason: r.cancel_reason,
+    refund: r.refund_status === "succeeded" ? "done" : r.refund_status ? "pending" : "none",
+    deliveryReference: r.delivery_reference,
+    trackingToken: r.tracking_token,
+  };
+}
+
+export async function listMyOrders(actor: Actor): Promise<OrderView[]> {
+  authorize(actor, "customer.orders.view");
+  const customerId = requireCustomer(actor);
+  const sql = db();
+  const rows = await sql<OrderRow[]>`${ORDER_SELECT(sql)} where o.customer_id = ${customerId} order by o.placed_at desc limit 50`;
+  return Promise.all(rows.map((r) => toView(sql, r)));
+}
+
+export async function getMyOrder(actor: Actor, reference: string): Promise<OrderView> {
+  authorize(actor, "customer.orders.view");
+  const customerId = requireCustomer(actor);
+  const sql = db();
+  const [r] = await sql<OrderRow[]>`${ORDER_SELECT(sql)} where o.reference = ${reference} and o.customer_id = ${customerId}`;
+  if (!r) throw NotFoundError("order");
+  return toView(sql, r);
+}
+
+/** The business's orders (paid ones, and ones already in progress or done). */
+export async function listShopOrders(actor: Actor, organizationId: string): Promise<OrderView[]> {
+  authorize(actor, "orders.view", { organizationId });
+  const sql = db();
+  const rows = await sql<OrderRow[]>`
+    ${ORDER_SELECT(sql)}
+    where o.organization_id = ${organizationId} and o.channel = 'marketplace'
+      and (o.status <> 'pending' or pi.status = 'successful')
+      and (o.status in ('pending', 'confirmed', 'preparing', 'ready') or o.placed_at > now() - interval '14 days')
+    order by o.placed_at desc limit 100`;
+  return Promise.all(rows.map((r) => toView(sql, r)));
+}
+
+// ---------------------------------------------------------- the business
+
+async function lockShopOrder(tx: Tx, organizationId: string, reference: string) {
+  const [o] = await tx<{ id: string; status: string; branch_id: string; paid: boolean }[]>`
+    select o.id, o.status, o.branch_id,
+           exists (select 1 from finance.payment_intents i where i.order_id = o.id and i.status = 'successful') as paid
+    from commerce.orders o where o.reference = ${reference} and o.organization_id = ${organizationId} for update`;
+  if (!o) throw NotFoundError("order");
+  return o;
+}
+
+async function moveOrder(tx: Tx, orderId: string, event: string, status: string, reason?: string) {
+  await tx`select set_config('app.transition_event', ${event}, true), set_config('app.transition_reason', ${reason ?? ""}, true)`;
+  await tx`update commerce.orders set status = ${status}, version = version + 1 where id = ${orderId}`;
+  await tx`select set_config('app.transition_event', '', true), set_config('app.transition_reason', '', true)`;
+}
+
+async function moveFulfillment(tx: Tx, orderId: string, event: string, status: string) {
+  await tx`select set_config('app.transition_event', ${event}, true)`;
+  await tx`update commerce.fulfillments set status = ${status}, version = version + 1 where order_id = ${orderId} and status not in ('handed_off', 'cancelled')`;
+  await tx`select set_config('app.transition_event', '', true)`;
+}
+
+export async function acceptOrder(actor: Actor, organizationId: string, reference: string, prepMinutes: number, requestId: string): Promise<void> {
+  authorize(actor, "orders.update_status", { organizationId });
+  if (!Number.isInteger(prepMinutes) || prepMinutes < 0 || prepMinutes > 240) throw ValidationError("order.prep_invalid", "Choose how long it will take.");
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const o = await lockShopOrder(tx, organizationId, reference);
+    if (o.status === "confirmed" || o.status === "preparing") return;
+    if (o.status !== "pending" || !o.paid) throw ConflictError("order.cannot_accept", "This order can't be accepted.");
+    await moveOrder(tx, o.id, "confirm", "confirmed");
+    await tx`update commerce.orders set prep_minutes = ${prepMinutes}, accepted_at = now() where id = ${o.id}`;
+    await tx`
+      insert into commerce.fulfillments (order_id, organization_id, branch_id, estimated_ready_at)
+      values (${o.id}, ${organizationId}, ${o.branch_id}, now() + make_interval(mins => ${prepMinutes}))`;
+    await moveFulfillment(tx, o.id, "accept", "accepted");
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.accepted", resourceType: "order", resourceId: o.id, after: { prepMinutes } });
+    await emitEvent(tx, { type: "order.accepted", aggregateType: "order", aggregateId: o.id, organizationId, payload: { reference, prepMinutes } });
+  });
+}
+
+/** The business can't do the order: cancel it and refund the customer in full. */
+export async function rejectOrder(actor: Actor, organizationId: string, reference: string, reason: string, requestId: string): Promise<void> {
+  authorize(actor, "orders.cancel", { organizationId });
+  const why = reason.trim();
+  if (why.length < 3 || why.length > 300) throw ValidationError("order.reason_required", "Tell the customer why (for example: out of stock).", [{ field: "reason", issue: "Required." }]);
+  const refund = await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const o = await lockShopOrder(tx, organizationId, reference);
+    if (o.status === "cancelled") return null;
+    if (!["pending", "confirmed", "preparing"].includes(o.status)) {
+      throw ConflictError("order.cannot_reject", "A rider is already on this order. Call QuickReach if something is wrong.");
+    }
+    await moveOrder(tx, o.id, "cancel", "cancelled", why);
+    await tx`update commerce.orders set cancel_reason = ${why} where id = ${o.id}`;
+    await moveFulfillment(tx, o.id, "cancel", "cancelled");
+    await cancelOpenIntents(tx, null, o.id);
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.rejected", resourceType: "order", resourceId: o.id, reason: why });
+    await emitEvent(tx, { type: "order.cancelled", aggregateType: "order", aggregateId: o.id, organizationId, payload: { reference, by: "business" } });
+    return requestFullRefund(tx, { orderId: o.id, requestedBy: actor.userId, reason: `Rejected by the shop: ${why}` });
+  });
+  await sendRefundAfterCancel(refund, requestId);
+}
+
+/** The order is packed: send a rider. */
+export async function markOrderReady(actor: Actor, organizationId: string, reference: string, requestId: string): Promise<{ deliveryReference: string }> {
+  authorize(actor, "orders.update_status", { organizationId });
+  return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const o = await lockShopOrder(tx, organizationId, reference);
+    if (o.status !== "confirmed" && o.status !== "preparing" && o.status !== "ready") throw ConflictError("order.cannot_ready", "Accept the order first.");
+    const [f] = await tx<{ id: string; status: string }[]>`select id, status from commerce.fulfillments where order_id = ${o.id} and status <> 'cancelled' order by created_at desc limit 1 for update`;
+    if (!f) throw ConflictError("order.cannot_ready", "Accept the order first.");
+    if (o.status !== "ready") {
+      await moveOrder(tx, o.id, "mark_ready", "ready");
+      await moveFulfillment(tx, o.id, "mark_ready", "ready_for_pickup");
+      await tx`update commerce.fulfillments set ready_at = now() where id = ${f.id}`;
+    }
+    const [d] = await tx<{ currency: string; delivery_fee: bigint; service_fee: bigint; branch_id: string; city_id: string; name: string; phone: string; line1: string; area: string | null; landmark: string | null; instructions: string | null; lat: number; lng: number; bps: number | null; size_class: string | null }[]>`
+      select o.currency, o.delivery_fee_minor as delivery_fee, o.service_fee_minor as service_fee, o.branch_id, b.city_id,
+             o.recipient_name as name, o.recipient_phone_e164 as phone, a.line1, a.area, a.landmark, a.delivery_instructions as instructions,
+             extensions.st_y(l.point) as lat, extensions.st_x(l.point) as lng,
+             (q.breakdown ->> 'riderShareBps')::int as bps, q.breakdown ->> 'sizeClass' as size_class
+      from commerce.orders o
+      join org.vendor_branches b on b.id = o.branch_id
+      join geo.addresses a on a.id = o.delivery_address_id
+      join lateral (select * from geo.locations l where l.address_id = a.id order by l.captured_at desc limit 1) l on true
+      left join pricing.price_quotes q on q.id = o.price_quote_id
+      where o.id = ${o.id}`;
+    if (!d) throw NotFoundError("order");
+    const riderPay = applyBasisPoints(money(d.delivery_fee, d.currency as CurrencyCode), d.bps ?? 8000);
+    const delivery = await createOrderDelivery(tx, {
+      orderId: o.id,
+      organizationId,
+      fulfillmentId: f.id,
+      branchId: d.branch_id,
+      cityId: d.city_id,
+      currency: d.currency,
+      feeMinor: d.delivery_fee + d.service_fee,
+      riderPayMinor: riderPay.amountMinor,
+      sizeClass: d.size_class ?? "small",
+      dropoff: { line1: d.line1, area: d.area, landmark: d.landmark, instructions: d.instructions, latitude: d.lat, longitude: d.lng, name: d.name, phone: d.phone },
+    });
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.ready", resourceType: "order", resourceId: o.id, after: { delivery: delivery.reference } });
+    return { deliveryReference: delivery.reference };
+  });
+}

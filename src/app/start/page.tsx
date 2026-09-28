@@ -16,7 +16,13 @@ export default async function StartPage() {
   return (
     <AppShell homeHref="/start">
       <PageTitle sub="Choose one. You can't change this later on the same account.">Welcome{profile?.displayName ? `, ${profile.displayName}` : ""}. What do you want to do?</PageTitle>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-3">
+        <ChoiceCard
+          href="/shop"
+          title="I want to buy"
+          text="Order from shops near you and a rider brings it to your door."
+          icon={<path d="M5 6h3l3 14h14l3-10H10M13 26a1.5 1.5 0 1 0 0 .1M24 26a1.5 1.5 0 1 0 0 .1" />}
+        />
         <ChoiceCard
           href="/business/new"
           title="I have a business"
@@ -40,7 +46,7 @@ export default async function StartPage() {
   );
 }
 
-function ChoiceCard({ href, title, text, icon }: { href: "/business/new" | "/rider/apply"; title: string; text: string; icon: React.ReactNode }) {
+function ChoiceCard({ href, title, text, icon }: { href: "/business/new" | "/rider/apply" | "/shop"; title: string; text: string; icon: React.ReactNode }) {
   return (
     <Link
       href={href}

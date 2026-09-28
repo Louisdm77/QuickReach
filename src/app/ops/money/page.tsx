@@ -25,14 +25,20 @@ export default async function OpsMoneyPage() {
     <>
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-bold">Money</h1>
-        <p className="text-sm text-fg-muted">A delivery&apos;s fee counts on the day it is delivered. &quot;Kept&quot; is the fee minus the rider&apos;s pay.</p>
+        <p className="text-sm text-fg-muted">
+          A delivery&apos;s fee counts on the day it is delivered. &quot;Kept&quot; is the fee minus the rider&apos;s pay. Item money from customers&apos; orders
+          belongs to the business, so it is never counted as kept.
+        </p>
       </div>
 
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Tile label="Kept today" value={m(report.totals.today.kept)} note={`${report.totals.today.delivered} delivered`} />
         <Tile label="Kept, last 7 days" value={m(report.totals.last7.kept)} note={`${report.totals.last7.delivered} delivered`} />
         <Tile label="Kept this month" value={m(report.totals.thisMonth.kept)} note={`from ${m(report.totals.thisMonth.fees)} in fees`} />
         <Tile label="Owed to riders now" value={format(fromDto(report.owedToRiders), "en-NG", { hideZeroMinor: true })} note="See Rider pay" />
+        <Tile label="Owed to businesses now" value={format(fromDto(report.owedToBusinesses), "en-NG", { hideZeroMinor: true })} note="For delivered orders. See Business pay" />
+        <Tile label="Held for orders on the way" value={format(fromDto(report.heldForOrders), "en-NG", { hideZeroMinor: true })} note="Paid by customers, not delivered yet" />
+        <Tile label="Items sold this month" value={m(report.totals.thisMonth.itemSales)} note="Customers' orders, delivered" />
         <Tile label="Refunds not finished" value={format(fromDto(report.refundsPending), "en-NG", { hideZeroMinor: true })} note="See Refunds below" />
       </dl>
 
@@ -46,10 +52,10 @@ export default async function OpsMoneyPage() {
           Day by day
         </h2>
         <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-border bg-bg">
-          <table className="w-full min-w-[900px] text-sm">
+          <table className="w-full min-w-[1100px] text-sm">
             <thead className="bg-surface text-left text-xs uppercase tracking-wide text-fg-muted">
               <tr>
-                {["Day", "Requested", "Delivered", "Fees earned", "To riders", "Kept", "Paid online", "Paystack fees", "Refunded", "Paid to riders"].map((h, i) => (
+                {["Day", "Requested", "Delivered", "Fees earned", "To riders", "Kept", "Items sold", "Paid online", "Paystack fees", "Refunded", "Paid to riders", "Paid to businesses"].map((h, i) => (
                   <th key={h} scope="col" className={`px-3 py-2 font-semibold ${i > 0 ? "text-right" : ""}`}>
                     {h}
                   </th>
@@ -66,7 +72,7 @@ export default async function OpsMoneyPage() {
         <details className="rounded-[var(--radius-lg)] border border-border bg-bg">
           <summary className="cursor-pointer p-3 text-sm font-semibold text-primary">Earlier days</summary>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] text-sm">
+            <table className="w-full min-w-[1100px] text-sm">
               <tbody>
                 {report.days.slice(14).map((d) => (
                   <DayRow key={d.day} d={d} m={m} />
@@ -80,7 +86,7 @@ export default async function OpsMoneyPage() {
       <div className="grid gap-5 lg:grid-cols-2">
         <section className="flex flex-col gap-2" aria-labelledby="payouts-heading">
           <h2 id="payouts-heading" className="font-semibold">
-            Payments to riders
+            Payments to riders and businesses
           </h2>
           {report.payouts.length === 0 ? (
             <p className="text-sm text-fg-muted">None recorded yet.</p>
@@ -89,7 +95,9 @@ export default async function OpsMoneyPage() {
               {report.payouts.map((p, i) => (
                 <li key={`${p.at.toISOString()}-${i}`} className="flex items-start justify-between gap-3 border-b border-border p-3 last:border-b-0">
                   <span className="flex flex-col">
-                    <span className="font-medium">{p.rider}</span>
+                    <span className="font-medium">
+                      {p.to} <span className="text-xs font-normal text-fg-muted">({p.kind === "rider" ? "rider" : "business"})</span>
+                    </span>
                     <span className="text-fg-muted">
                       {dateTime.format(p.at)}
                       {p.note ? ` · ${p.note}` : ""}
@@ -156,10 +164,12 @@ function DayRow({ d, m }: { d: DayFigures; m: (v: bigint) => string }) {
       <Num v={d.fees} fmt={m} />
       <Num v={d.riderPay} fmt={m} />
       <Num v={d.kept} fmt={m} strong />
+      <Num v={d.itemSales} fmt={m} />
       <Num v={d.collectedOnline} fmt={m} />
       <Num v={d.paymentFees} fmt={m} />
       <Num v={d.refunds} fmt={m} />
       <Num v={d.paidToRiders} fmt={m} />
+      <Num v={d.paidToBusinesses} fmt={m} />
     </tr>
   );
 }

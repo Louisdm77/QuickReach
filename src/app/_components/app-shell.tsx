@@ -5,12 +5,13 @@ import { type Tab, TabNav } from "./tab-nav";
 
 export { Logo } from "@/ui";
 
-export type Area = "Admin" | "Business" | "Rider";
+export type Area = "Admin" | "Business" | "Rider" | "Shop";
 
 const AREA_STYLE: Record<Area, string> = {
   Admin: "bg-fg text-bg",
   Business: "bg-primary/10 text-primary",
   Rider: "bg-accent/20 text-fg",
+  Shop: "bg-primary/10 text-primary",
 };
 
 /**

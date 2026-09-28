@@ -1,0 +1,78 @@
+import type { OrderStage } from "@/modules/orders";
+
+/** Where a customer's order is, in plain words, for the customer and for the business. */
+const CUSTOMER: Record<OrderStage, string> = {
+  awaiting_payment: "Waiting for payment",
+  awaiting_shop: "Waiting for the shop to accept",
+  preparing: "The shop is getting it ready",
+  finding_rider: "Finding a rider",
+  rider_to_shop: "Rider going to the shop",
+  on_the_way: "On the way to you",
+  delivered: "Delivered",
+  cancelled: "Cancelled",
+};
+
+const BUSINESS: Record<OrderStage, string> = {
+  awaiting_payment: "Not paid yet",
+  awaiting_shop: "New order",
+  preparing: "Getting ready",
+  finding_rider: "Finding a rider",
+  rider_to_shop: "Rider coming to you",
+  on_the_way: "With the rider",
+  delivered: "Delivered",
+  cancelled: "Cancelled",
+};
+
+const TONE: Record<OrderStage, string> = {
+  awaiting_payment: "bg-warning/15 text-warning",
+  awaiting_shop: "bg-accent/25 text-fg",
+  preparing: "bg-primary/10 text-primary",
+  finding_rider: "bg-primary/10 text-primary",
+  rider_to_shop: "bg-primary/10 text-primary",
+  on_the_way: "bg-primary/10 text-primary",
+  delivered: "bg-success/15 text-success",
+  cancelled: "bg-danger/15 text-danger",
+};
+
+export const orderStageLabel = (stage: OrderStage, who: "customer" | "business" = "customer") => (who === "customer" ? CUSTOMER : BUSINESS)[stage];
+
+export function OrderStageBadge({ stage, who = "customer" }: { stage: OrderStage; who?: "customer" | "business" }) {
+  return <span className={`inline-flex shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${TONE[stage]}`}>{orderStageLabel(stage, who)}</span>;
+}
+
+/** The customer's view of progress: the steps so far are ticked. */
+const STEPS: { stages: OrderStage[]; label: string }[] = [
+  { stages: ["awaiting_payment"], label: "Paid" },
+  { stages: ["awaiting_shop"], label: "Shop accepted" },
+  { stages: ["preparing"], label: "Ready" },
+  { stages: ["finding_rider", "rider_to_shop"], label: "Rider collected it" },
+  { stages: ["on_the_way"], label: "Delivered" },
+];
+const ORDER: OrderStage[] = ["awaiting_payment", "awaiting_shop", "preparing", "finding_rider", "rider_to_shop", "on_the_way", "delivered"];
+
+export function OrderProgress({ stage }: { stage: OrderStage }) {
+  if (stage === "cancelled") return null;
+  const at = ORDER.indexOf(stage);
+  return (
+    <ol className="flex flex-col gap-2" aria-label="Order progress">
+      {STEPS.map((s) => {
+        const last = Math.max(...s.stages.map((x) => ORDER.indexOf(x)));
+        const done = at > last;
+        const current = s.stages.includes(stage);
+        return (
+          <li key={s.label} className="flex items-center gap-3" aria-current={current ? "step" : undefined}>
+            <span
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                done ? "bg-success text-bg" : current ? "border-2 border-primary text-primary" : "border-2 border-border text-fg-muted"
+              }`}
+              aria-hidden
+            >
+              {done ? "✓" : ""}
+            </span>
+            <span className={done ? "font-medium" : current ? "font-semibold text-primary" : "text-fg-muted"}>{s.label}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}

@@ -23,6 +23,7 @@ import { AppError, ConflictError, NotFoundError } from "@/platform/errors";
 import { logger } from "@/platform/logging";
 import { createRefund, initializeTransaction, paystackConfigured, verifyTransaction, verifyWebhookSignature } from "@/platform/paystack";
 import { notifyDeliveryReleased } from "./notify";
+import { onOrderDeliveryCancelled, onOrderPaid } from "./order-deliveries";
 import { transition } from "./transitions";
 
 /**
@@ -107,6 +108,10 @@ async function applyCharge(tx: Tx, charge: Charge, raw: JSONValue, webhookEventI
     raw,
     webhookEventId,
   });
+  if (newlySucceeded && intent.order_id) {
+    await onOrderPaid(tx, intent.order_id);
+    return { refund: null };
+  }
   if (!newlySucceeded || !intent.delivery_id) return { refund: null };
   const [d] = await tx<{ status: string }[]>`select status from logistics.deliveries where id = ${intent.delivery_id} for update`;
   if (d?.status === "pending") {
@@ -153,14 +158,22 @@ export async function confirmDeliveryPayment(actor: Actor, organizationId: strin
   if (!row) return "none";
   if (row.status === "successful" || row.status === "refunded" || row.status === "partially_refunded") return "paid";
   if (row.status !== "initiated" && row.status !== "pending") return "failed";
-  const tx = await verifyTransaction(row.provider_reference);
+  return confirmChargeByReference(row.provider_reference, requestId);
+}
+
+/**
+ * Ask Paystack directly about one payment and apply the answer. Used when
+ * someone returns from the payment page (deliveries and orders alike).
+ */
+export async function confirmChargeByReference(providerReference: string, requestId: string): Promise<"paid" | "pending" | "failed"> {
+  const tx = await verifyTransaction(providerReference);
   if (tx.status === "success") {
     const { refund } = await withTransaction({ actorId: null, actorType: "system", requestId }, (t) => applyCharge(t, tx, tx as unknown as JSONValue, null));
     if (refund) await sendRefund(refund, requestId);
     return "paid";
   }
   if (tx.status === "failed" || tx.status === "abandoned" || tx.status === "reversed") {
-    if (tx.status === "failed") await withTransaction({ actorId: null, actorType: "system", requestId }, (t) => recordFailedCharge(t, row.provider_reference));
+    if (tx.status === "failed") await withTransaction({ actorId: null, actorType: "system", requestId }, (t) => recordFailedCharge(t, providerReference));
     return "failed";
   }
   return "pending";
@@ -211,7 +224,8 @@ export async function handlePaystackWebhook(rawBody: string, signature: string |
  */
 export async function settleOnCancel(tx: Tx, deliveryId: string, cancelledBy: string, reason: string) {
   await cancelOpenIntents(tx, deliveryId);
-  const refund = await requestFullRefund(tx, { deliveryId, requestedBy: cancelledBy, reason });
+  // A customer's order: cancelling its delivery cancels the order and refunds the customer.
+  const refund = (await onOrderDeliveryCancelled(tx, deliveryId, cancelledBy, reason)) ?? (await requestFullRefund(tx, { deliveryId, requestedBy: cancelledBy, reason }));
   if (refund) await recordAudit(tx, { actorId: cancelledBy, organizationId: null, action: "payment.refund_requested", resourceType: "refund", resourceId: refund.refundId, reason });
   return refund;
 }

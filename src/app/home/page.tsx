@@ -6,7 +6,7 @@ import { listMyBusinesses } from "@/modules/organizations/server";
 
 /**
  * Sends each person to their own area after signing in: admins to the admin
- * area, businesses to their business, riders to the rider page, and new
+ * area, businesses to their business, riders to the rider page, customers to the shops, and new
  * people to the "what do you want to do?" screen.
  */
 export default async function HomeRedirect() {
@@ -17,5 +17,6 @@ export default async function HomeRedirect() {
   const open = businesses.filter((b) => b.status !== "closed");
   if (open[0]) redirect(`/business/${open[0].slug}` as Route);
   if (rider && rider.status !== "offboarded") redirect("/rider");
+  if (actor?.customerId) redirect("/shop");
   redirect("/start");
 }

@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, randomInt } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { JSONValue } from "postgres";
 import { type Actor, authorize } from "@/modules/access";
 import { estimatedRoadDistanceM, priceDelivery, PricingError, type Quote } from "@/modules/pricing";
@@ -10,6 +10,7 @@ import { AppError, ConflictError, NotFoundError, ValidationError } from "@/platf
 import { canonicalJson } from "@/platform/idempotency";
 import { referenceCode } from "@/platform/ids";
 import { applyBasisPoints, type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money";
+import { twoDifferentCodes } from "./codes";
 import { type DeliveryPaymentInfo, deliveryPaymentInfo, paymentsRequired } from "./delivery-payment";
 import { notifyDeliveryReleased } from "./notify";
 import { type LivePosition, riderPositionFor } from "./tracking";
@@ -117,7 +118,7 @@ function fingerprint(organizationId: string, input: DeliveryRequestInput): strin
   return createHash("sha256").update(canonicalJson(facts)).digest("hex");
 }
 
-async function priceFor(tx: Tx, ctx: Context, input: DeliveryRequestInput) {
+async function priceFor(tx: Tx, ctx: Context, input: Pick<DeliveryRequestInput, "latitude" | "longitude" | "sizeClass" | "priority">) {
   const dropoff = tx`extensions.st_setsrid(extensions.st_makepoint(${input.longitude}, ${input.latitude}), 4326)`;
   const [geo] = await tx<{ area_id: string | null; pickup_inside: boolean; distance_m: number; local_time: string; city: string; dropoff_from_city_m: number; pickup_from_city_m: number }[]>`
     select
@@ -211,13 +212,6 @@ export async function quoteDelivery(actor: Actor, organizationId: string, input:
   });
 }
 
-function twoDifferentCodes(): { pickup: string; dropoff: string } {
-  const code = () => randomInt(0, 10_000).toString().padStart(4, "0");
-  const pickup = code();
-  let dropoff = code();
-  while (dropoff === pickup) dropoff = code();
-  return { pickup, dropoff };
-}
 
 /**
  * Confirm a quote and create the delivery. Safe to repeat: confirming the same
@@ -437,3 +431,25 @@ export async function getOrganizationDelivery(actor: Actor, organizationId: stri
   };
 }
 
+
+// ----------------------------------------------------------- marketplace
+
+export type OrderDeliveryPrice = { quote: Quote; ruleSetId: string; riderShareBps: number; distanceM: number; cityId: string };
+
+/**
+ * Delivery price for a customer's order, from the shop's branch to the
+ * customer's pin. Same rules and area checks as business deliveries.
+ */
+export async function priceOrderDelivery(
+  tx: Tx,
+  input: { organizationId: string; branchId: string; latitude: number; longitude: number; sizeClass: DeliveryRequestInput["sizeClass"] },
+): Promise<OrderDeliveryPrice> {
+  const ctx = await loadContext(tx, input.organizationId, input.branchId);
+  if (ctx.orgStatus !== "active") throw new AppError("forbidden", "order.shop_unavailable", "This shop isn't taking orders right now.");
+  if (ctx.branch.cityStatus !== "pilot" && ctx.branch.cityStatus !== "live") {
+    throw new AppError("forbidden", "delivery.city_not_open", "QuickReach deliveries have not opened in this city yet.");
+  }
+  const priced = await priceFor(tx, ctx, { latitude: input.latitude, longitude: input.longitude, sizeClass: input.sizeClass, priority: "standard" });
+  const [rs] = await tx<{ bps: number }[]>`select rider_share_bps as bps from pricing.rule_sets where id = ${priced.ruleSetId}`;
+  return { quote: priced.quote, ruleSetId: priced.ruleSetId, riderShareBps: rs?.bps ?? 8000, distanceM: priced.distanceM, cityId: ctx.branch.cityId };
+}

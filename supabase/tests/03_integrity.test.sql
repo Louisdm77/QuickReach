@@ -5,13 +5,13 @@ select tests.seed();
 
 -- ------------------------------------------------------------------ orders
 select throws_ok(
-  $$insert into commerce.orders (reference, organization_id, vendor_id, branch_id, customer_id, channel, fulfillment_method, currency, subtotal_minor, total_minor, delivery_address_id)
-    values ('QR-CCCCCC2', tests.id('a00'), tests.id('a01'), tests.id('ab1'), tests.id('c01'), 'marketplace', 'delivery', 'NGN', 500000, 1, tests.id('cd1'))$$,
+  $$insert into commerce.orders (reference, organization_id, vendor_id, branch_id, customer_id, channel, fulfillment_method, currency, subtotal_minor, total_minor, delivery_address_id, recipient_name, recipient_phone_e164)
+    values ('QR-CCCCCC2', tests.id('a00'), tests.id('a01'), tests.id('ab1'), tests.id('c01'), 'marketplace', 'delivery', 'NGN', 500000, 1, tests.id('cd1'), 'X', '+2348000000006')$$,
   '23514', null, 'an order whose total does not add up is rejected (price manipulation)');
 
 select throws_ok(
-  $$insert into commerce.orders (reference, organization_id, vendor_id, branch_id, customer_id, channel, fulfillment_method, currency, subtotal_minor, total_minor, delivery_address_id)
-    values ('QR-CCCCCC3', tests.id('a00'), tests.id('a01'), tests.id('bb1'), tests.id('c01'), 'marketplace', 'delivery', 'NGN', 100, 100, tests.id('cd1'))$$,
+  $$insert into commerce.orders (reference, organization_id, vendor_id, branch_id, customer_id, channel, fulfillment_method, currency, subtotal_minor, total_minor, delivery_address_id, recipient_name, recipient_phone_e164)
+    values ('QR-CCCCCC3', tests.id('a00'), tests.id('a01'), tests.id('bb1'), tests.id('c01'), 'marketplace', 'delivery', 'NGN', 100, 100, tests.id('cd1'), 'X', '+2348000000006')$$,
   '23503', null, 'an order cannot point at another organization''s branch');
 
 select throws_ok(

@@ -1,0 +1,119 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { confirmOrderPayment, getMyOrder } from "@/modules/orders/server";
+import { isAppError } from "@/platform/errors";
+import { format, fromDto } from "@/platform/money";
+import { formatPhoneNational } from "@/platform/phone";
+import { currentRequestId } from "@/platform/request";
+import { Alert, buttonClasses, Card } from "@/ui";
+import { ActionButton, AutoRefresh } from "../../_components/action-button";
+import { PageTitle } from "../../_components/app-shell";
+import { customerOrGate } from "../../_components/customer-gate";
+import { OrderProgress, OrderStageBadge } from "../../_components/order-stage";
+import { sendTextsSoon } from "../../_lib/send-texts";
+import { payOrderAgainAction } from "../../shop/actions";
+
+export const metadata: Metadata = { title: "Your order" };
+
+const time = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" });
+
+/** One order: where it is, what was bought, and the rider's live location once it's on the way. */
+export default async function OrderPage({ params, searchParams }: PageProps<"/orders/[reference]">) {
+  const { reference } = await params;
+  const { actor, gate } = await customerOrGate(`/orders/${reference}`);
+  if (!actor) return gate;
+  const query = await searchParams;
+
+  const load = () =>
+    getMyOrder(actor, reference).catch((error: unknown) => {
+      if (isAppError(error) && error.kind === "not_found") notFound();
+      throw error;
+    });
+  let order = await load();
+  let payment: "paid" | "pending" | "failed" | "none" | null = null;
+  // Back from Paystack: ask them directly instead of waiting for their message.
+  if (query.payment === "return" && order.stage === "awaiting_payment") {
+    payment = await confirmOrderPayment(actor, reference, await currentRequestId()).catch(() => "pending" as const);
+    if (payment === "paid") {
+      sendTextsSoon(); // tells the shop there's a new order
+      order = await load();
+    }
+  }
+  const live = !["delivered", "cancelled"].includes(order.stage);
+  const readyBy = order.acceptedAt && order.prepMinutes !== null ? new Date(order.acceptedAt.getTime() + order.prepMinutes * 60_000) : null;
+
+  return (
+    <>
+      {live && <AutoRefresh seconds={8} />}
+      <PageTitle back={{ href: "/orders", label: "My orders" }} sub={`${order.reference} · from ${order.shopName}`}>
+        {order.stage === "delivered" ? "Delivered" : order.stage === "cancelled" ? "Order cancelled" : "Your order"}
+      </PageTitle>
+
+      {payment === "paid" && <Alert tone="success">Payment received. {order.shopName} has your order.</Alert>}
+      {payment === "pending" && <Alert tone="info">We&apos;re still waiting for Paystack to confirm your payment. This page updates by itself.</Alert>}
+      {payment === "failed" && <Alert tone="danger">The payment didn&apos;t go through. You can try again below.</Alert>}
+
+      <Card className="flex flex-col gap-4">
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-lg font-bold">
+            {order.stage === "preparing" && readyBy ? `Ready by about ${time.format(readyBy)}` : <>&nbsp;</>}
+          </p>
+          <OrderStageBadge stage={order.stage} />
+        </div>
+        <OrderProgress stage={order.stage} />
+
+        {order.stage === "awaiting_payment" && (
+          <ActionButton action={payOrderAgainAction} hidden={{ reference: order.reference }} label={`Pay ${format(fromDto(order.total))}`} pendingLabel="Opening payment..." />
+        )}
+        {order.stage === "awaiting_shop" && <p className="text-sm text-fg-muted">We&apos;ve told {order.shopName}. You&apos;ll see here when they accept.</p>}
+        {order.trackingToken && ["rider_to_shop", "on_the_way"].includes(order.stage) && (
+          <Link href={`/t/${order.trackingToken}`} className={buttonClasses("primary", true)}>
+            See the rider on the map
+          </Link>
+        )}
+        {order.stage === "cancelled" && (
+          <Alert tone="info" title={order.cancelReason ? `Reason: ${order.cancelReason}` : "This order was cancelled"}>
+            {order.refund === "done"
+              ? "Your money has been refunded. Banks can take a few days to show it."
+              : order.refund === "pending"
+                ? "Your refund is on its way. Banks can take a few days to show it."
+                : "You were not charged."}
+          </Alert>
+        )}
+      </Card>
+
+      <Card className="flex flex-col gap-2">
+        <h2 className="font-semibold">What you ordered</h2>
+        <ul className="flex flex-col gap-1 text-sm">
+          {order.items.map((i) => (
+            <li key={i.name} className="flex justify-between gap-3">
+              <span>
+                {i.quantity} × {i.name}
+              </span>
+              <span className="tabular-nums">{format(fromDto(i.total))}</span>
+            </li>
+          ))}
+          <li className="flex justify-between gap-3 border-t border-border pt-1">
+            <span>Delivery</span>
+            <span className="tabular-nums">{format(fromDto(order.delivery))}</span>
+          </li>
+          <li className="flex justify-between gap-3 text-base font-bold">
+            <span>Total</span>
+            <span className="tabular-nums">{format(fromDto(order.total))}</span>
+          </li>
+        </ul>
+      </Card>
+
+      <Card className="flex flex-col gap-1 text-sm">
+        <h2 className="font-semibold">Delivering to</h2>
+        <p>
+          {order.recipientName}
+          {order.recipientPhone ? ` · ${formatPhoneNational(order.recipientPhone)}` : ""}
+        </p>
+        <p className="text-fg-muted">{order.dropoff}</p>
+        {order.note && <p className="text-fg-muted">Your note: &quot;{order.note}&quot;</p>}
+      </Card>
+    </>
+  );
+}

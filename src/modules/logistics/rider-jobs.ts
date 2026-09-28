@@ -8,6 +8,7 @@ import { type CurrencyCode, money, type MoneyDto } from "@/platform/money";
 import type { DeliveryStatus } from "./delivery-machine";
 import { sendRefundAfterCancel, settleOnCancel } from "./delivery-payment";
 import { notifyPickedUp } from "./notify";
+import { onOrderDelivered, onOrderPickedUp } from "./order-deliveries";
 import { type Locked, lockDelivery, transition } from "./transitions";
 
 /**
@@ -309,6 +310,7 @@ export async function confirmPickup(actor: Actor, reference: string, code: strin
     await tx`update logistics.delivery_stops set arrived_at = coalesce(arrived_at, now()), completed_at = now() where delivery_id = ${d.id} and kind = 'pickup'`;
     await transition(tx, d.id, "pick_up", { status: "picked_up" });
     await transition(tx, d.id, "start_transit", { status: "in_transit" });
+    await onOrderPickedUp(tx, d.id);
     const eventId = await emitEvent(tx, { type: "delivery.picked_up", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
     await notifyPickedUp(tx, d.id, eventId);
     return { ok: true };
@@ -342,6 +344,7 @@ export async function confirmDropoff(actor: Actor, reference: string, code: stri
       update logistics.delivery_assignments set status = 'completed', ended_at = now()
       where delivery_id = ${d.id} and driver_id = ${driverId} and status = 'accepted'`;
     await transition(tx, d.id, "deliver", { status: "delivered" });
+    await onOrderDelivered(tx, d.id);
     const [pay] = await tx<{ pay: bigint | null; currency: string }[]>`select rider_pay_minor as pay, currency from logistics.deliveries where id = ${d.id}`;
     if (pay?.pay) await recordRiderEarning(tx, { deliveryId: d.id, driverId, pay: money(pay.pay, pay.currency as CurrencyCode) });
     await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.delivered", resourceType: "delivery", resourceId: d.id, after: { proof: "otp" } });

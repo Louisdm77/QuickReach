@@ -6,7 +6,15 @@ import { Alert, Button, Field } from "@/ui";
 import type { FormState } from "../../_lib/form-state";
 
 /** Record a bank transfer made to a rider. */
-export function PayoutForm({ action, owed }: { action: (prev: FormState, form: FormData) => Promise<FormState>; owed: string }) {
+export function PayoutForm({
+  action,
+  owed,
+  back = "/ops/payouts",
+}: {
+  action: (prev: FormState, form: FormData) => Promise<FormState>;
+  owed: string;
+  back?: "/ops/payouts" | "/ops/business-pay";
+}) {
   const [state, formAction, pending] = useActionState(action, {} as FormState);
   if (state.ok) return <Alert tone="success">{state.message}</Alert>;
   const stepUp = state.error?.includes("authenticator code");
@@ -16,7 +24,7 @@ export function PayoutForm({ action, owed }: { action: (prev: FormState, form: F
         <Alert tone="danger">
           {state.error}{" "}
           {stepUp && (
-            <Link className="font-medium underline" href="/mfa/verify?next=/ops/payouts">
+            <Link className="font-medium underline" href={`/mfa/verify?next=${back}`}>
               Confirm code
             </Link>
           )}

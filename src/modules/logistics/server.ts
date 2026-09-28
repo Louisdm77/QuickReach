@@ -44,9 +44,13 @@ export {
   type TrackingView,
 } from "./tracking";
 export {
+  confirmChargeByReference,
   confirmDeliveryPayment,
   type DeliveryPaymentInfo,
   handlePaystackWebhook,
   paymentsRequired,
+  sendRefundAfterCancel,
   startDeliveryCheckout,
 } from "./delivery-payment";
+export { createOrderDelivery, type OrderDeliveryInput } from "./order-deliveries";
+export { type OrderDeliveryPrice, priceOrderDelivery } from "./requests";

@@ -51,7 +51,10 @@ describe.skipIf(!url)("operations overview (database)", () => {
       select count(*) filter (where status = 'searching_for_driver')::int as unassigned,
              count(*) filter (where status in ('assigned','at_pickup','picked_up','in_transit','failed','returning'))::int as active
       from logistics.deliveries where not is_demo`;
-    expect(o.orders.open).toBe(3);
+    const [openOrders] = await sql<{ n: number }[]>`
+      select count(*)::int as n from commerce.orders where not is_demo and status in ('pending', 'confirmed', 'preparing', 'ready')`;
+    expect(o.orders.open).toBe(openOrders!.n);
+    expect(o.orders.open).toBeGreaterThanOrEqual(3); // the seeded ones
     expect(o.deliveries.unassigned).toBe(expected!.unassigned);
     expect(o.deliveries.active).toBe(expected!.active);
   });
