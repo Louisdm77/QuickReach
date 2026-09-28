@@ -15,6 +15,7 @@ export default async function RiderLayout({ children }: LayoutProps<"/rider">) {
         ? {
             tabs: [
               { href: "/rider", label: "Jobs", exact: true },
+              { href: "/rider/history", label: "History" },
               { href: "/rider/earnings", label: "Earnings" },
             ],
           }

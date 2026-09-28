@@ -265,12 +265,20 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const done = await render(RiderPage({ searchParams: Promise.resolve({ delivered: reference }) } as never));
     expect(done).toContain("Delivered. Well done!");
     expect(done).toContain("You earned");
+    const { default: History } = await import("./rider/history/page");
+    const history = await render(History());
+    expect(history).toContain("Delivered");
+    expect(history).toContain("Screen Test Foods");
     const { default: Earnings } = await import("./rider/earnings/page");
     const earnings = await render(Earnings());
     expect(earnings).toContain("QuickReach owes you");
     expect(earnings).toContain("Screen Test Foods");
 
     await as(adminId);
+    const { default: Money } = await import("./ops/money/page");
+    const moneyPage = await render(Money());
+    expect(moneyPage).toContain("Kept today");
+    expect(moneyPage).toContain("Day by day");
     const { default: Payouts } = await import("./ops/payouts/page");
     const payouts = await render(Payouts());
     expect(payouts).toContain("Screen Rider");

@@ -463,4 +463,37 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     expect(done?.riderPosition).toBeNull();
     expect(done?.rider).toBeNull();
   });
+
+  it("keeps a rider history and adds up the money per day", async () => {
+    const rider = await makeRider();
+    await logistics.setRiderOnline(rider, true, "req");
+    const kept = await newDelivery();
+    await logistics.acceptJob(rider, kept, "req");
+    const c = await logistics.getOrganizationDelivery(owner, orgId, kept);
+    await logistics.confirmPickup(rider, kept, c.pickupCode!, "req");
+    await logistics.confirmDropoff(rider, kept, c.dropoffCode!, "req");
+    const handedBack = await newDelivery();
+    await logistics.acceptJob(rider, handedBack, "req");
+    await logistics.releaseJob(rider, handedBack, "vehicle_problem", "req");
+    const skipped = await newDelivery();
+    await logistics.declineJob(rider, skipped, "req");
+
+    const history = await logistics.getRiderHistory(rider);
+    expect(history.map((h) => [h.reference, h.outcome])).toEqual([
+      [handedBack, "handed_back"],
+      [kept, "delivered"],
+    ]);
+    expect(history[0]?.releaseReason).toBe("Problem with my motorcycle");
+    expect(history[1]?.pay).not.toBeNull();
+
+    const payments = await import("@/modules/payments/server");
+    const report = await payments.getMoneyReport(admin);
+    const today = report.days[0]!;
+    expect(today.delivered).toBeGreaterThanOrEqual(1);
+    expect(today.kept).toBe(today.fees - today.riderPay);
+    expect(report.totals.today.kept).toBe(today.kept);
+    expect(report.days).toHaveLength(31);
+    await expect(payments.getMoneyReport(owner)).rejects.toThrow();
+    await expect(logistics.getRiderHistory(owner)).rejects.toThrow();
+  });
 });

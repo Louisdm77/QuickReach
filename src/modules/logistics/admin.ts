@@ -35,6 +35,9 @@ export type OpsDelivery = {
   minutesInStatus: number;
   codesLocked: boolean;
   needsAttention: string | null;
+  riderPay: MoneyDto | null;
+  /** none = settled outside the app (no online payment). */
+  payment: "none" | "unpaid" | "paid" | "refund_pending" | "refunded" | "refund_failed";
 };
 
 export async function listDeliveriesForOps(actor: Actor, view: "open" | "today"): Promise<OpsDelivery[]> {
@@ -59,6 +62,9 @@ export async function listDeliveriesForOps(actor: Actor, view: "open" | "today")
     created_at: Date;
     minutes: number;
     locked: boolean;
+    rider_pay: bigint | null;
+    pay_status: string | null;
+    refund_status: string | null;
   }[]>`
     select d.reference, d.status, c.name as city, o.display_name as business,
            p.area as pickup_area, p.line1 as pickup_line1, x.area as dropoff_area, x.line1 as dropoff_line1,
@@ -66,7 +72,9 @@ export async function listDeliveriesForOps(actor: Actor, view: "open" | "today")
            u.display_name as rider_name, dr.contact_phone_e164 as rider_phone,
            d.fee_minor as fee, d.currency, d.created_at,
            floor(extract(epoch from now() - d.status_changed_at) / 60)::int as minutes,
-           coalesce(k.pickup_attempts >= ${MAX_CODE_ATTEMPTS} or k.dropoff_attempts >= ${MAX_CODE_ATTEMPTS}, false) as locked
+           coalesce(k.pickup_attempts >= ${MAX_CODE_ATTEMPTS} or k.dropoff_attempts >= ${MAX_CODE_ATTEMPTS}, false) as locked,
+           d.rider_pay_minor as rider_pay, pi.status as pay_status,
+           (select r.status from finance.refunds r where r.payment_intent_id = pi.id order by r.created_at desc limit 1) as refund_status
     from logistics.deliveries d
     join geo.cities c on c.id = d.city_id
     join org.organizations o on o.id = d.organization_id
@@ -75,6 +83,10 @@ export async function listDeliveriesForOps(actor: Actor, view: "open" | "today")
     left join fleet.drivers dr on dr.id = d.assigned_driver_id
     left join identity.users u on u.id = dr.user_id
     left join logistics.delivery_codes k on k.delivery_id = d.id
+    left join lateral (
+      select i.id, i.status from finance.payment_intents i where i.delivery_id = d.id
+      order by (i.status in ('successful', 'refunded', 'partially_refunded')) desc, i.created_at desc limit 1
+    ) pi on true
     where (${scope === "all"} or d.city_id = any(${sql.array(scope === "all" ? [] : scope)}::uuid[]))
       and (
         (${view === "open"} and d.status in ${sql(OPEN)})
@@ -105,7 +117,20 @@ export async function listDeliveriesForOps(actor: Actor, view: "open" | "today")
       createdAt: r.created_at,
       minutesInStatus: r.minutes,
       codesLocked: r.locked,
-      needsAttention,
+      needsAttention: r.refund_status === "failed" ? "Refund failed: pay it back by hand" : needsAttention,
+      riderPay: r.rider_pay === null ? null : { amount_minor: r.rider_pay.toString(), currency: r.currency as CurrencyCode },
+      payment:
+        r.pay_status === null
+          ? "none"
+          : r.refund_status === "failed"
+            ? "refund_failed"
+            : r.pay_status === "refunded"
+              ? "refunded"
+              : r.pay_status === "successful" || r.pay_status === "partially_refunded"
+                ? r.refund_status === "requested" || r.refund_status === "processing"
+                  ? "refund_pending"
+                  : "paid"
+                : "unpaid",
     };
   });
 }

@@ -9,6 +9,7 @@ import { getBusinessOverview } from "@/modules/organizations/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
 import { Alert, buttonClasses, DeliveryStatusBadge } from "@/ui";
+import { AutoRefresh } from "../../_components/action-button";
 
 export const metadata: Metadata = { title: "Deliveries" };
 
@@ -52,6 +53,7 @@ export default async function BusinessHome({ params, searchParams }: PageProps<"
 
   return (
     <>
+      {active.length > 0 && <AutoRefresh seconds={8} />}
       {query.registered && (
         <Alert tone="success" title="You're all set">
           Your business is ready. Request your first delivery below.

@@ -45,7 +45,15 @@ export function AutoRefresh({ seconds }: { seconds: number }) {
     const id = window.setInterval(() => {
       if (document.visibilityState === "visible") router.refresh();
     }, seconds * 1000);
-    return () => window.clearInterval(id);
+    // Coming back to the tab or app: update at once instead of waiting.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") router.refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [router, seconds]);
   return null;
 }

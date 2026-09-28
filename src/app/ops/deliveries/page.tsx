@@ -69,7 +69,9 @@ function List({ title, items, highlight = false }: { title: string; items: OpsDe
                   {d.needsAttention && <span className="text-sm font-semibold text-danger">{d.needsAttention}</span>}
                 </span>
                 <span className="flex flex-col items-end gap-1">
+                  <span className="text-base font-bold tabular-nums">{format(fromDto(d.fee))}</span>
                   <DeliveryStatusBadge status={d.status} />
+                  <PaymentBadge payment={d.payment} />
                   <span className="text-xs text-fg-muted">{d.minutesInStatus} min in this step</span>
                 </span>
               </summary>
@@ -79,6 +81,8 @@ function List({ title, items, highlight = false }: { title: string; items: OpsDe
                   <Info label="Customer" value={`${d.recipientName}, ${formatPhoneNational(d.recipientPhone)}`} />
                   <Info label="Rider" value={d.riderName ? `${d.riderName}${d.riderPhone ? `, ${formatPhoneNational(d.riderPhone)}` : ""}` : "None yet"} />
                   <Info label="Fee" value={format(fromDto(d.fee))} />
+                  <Info label="Rider gets" value={d.riderPay ? format(fromDto(d.riderPay)) : "Not set"} />
+                  <Info label="Payment" value={PAYMENT_LABEL[d.payment][0]} />
                 </div>
                 <DeliveryHelp
                   reference={d.reference}
@@ -93,6 +97,20 @@ function List({ title, items, highlight = false }: { title: string; items: OpsDe
       </ul>
     </section>
   );
+}
+
+const PAYMENT_LABEL: Record<OpsDelivery["payment"], [string, string]> = {
+  none: ["Settled outside the app", "bg-surface text-fg-muted"],
+  unpaid: ["Not paid yet", "bg-warning/15 text-warning"],
+  paid: ["Paid online", "bg-success/15 text-success"],
+  refund_pending: ["Refund on its way", "bg-info/15 text-info"],
+  refunded: ["Refunded", "bg-surface text-fg-muted"],
+  refund_failed: ["Refund failed", "bg-danger/15 text-danger"],
+};
+
+function PaymentBadge({ payment }: { payment: OpsDelivery["payment"] }) {
+  const [label, tone] = PAYMENT_LABEL[payment];
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`}>{label}</span>;
 }
 
 function Info({ label, value }: { label: string; value: string }) {

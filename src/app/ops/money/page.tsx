@@ -1,0 +1,229 @@
+import type { Metadata } from "next";
+import { getActor } from "@/modules/identity/server";
+import { type DayFigures, getMoneyReport } from "@/modules/payments/server";
+import { type CurrencyCode, format, fromDto, money } from "@/platform/money";
+import { Alert, Card } from "@/ui";
+
+export const metadata: Metadata = { title: "Money" };
+
+const dayLong = new Intl.DateTimeFormat("en-NG", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+const dateTime = new Intl.DateTimeFormat("en-NG", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Lagos" });
+
+export default async function OpsMoneyPage() {
+  const actor = await getActor();
+  if (!actor) return null;
+  let report;
+  try {
+    report = await getMoneyReport(actor);
+  } catch {
+    return <Alert tone="info">Your role doesn&apos;t include money reports.</Alert>;
+  }
+  const c = report.currency;
+  const m = (v: bigint) => format(money(v, c), "en-NG", { hideZeroMinor: true });
+
+  return (
+    <>
+      <div className="flex flex-col gap-1">
+        <h1 className="text-2xl font-bold">Money</h1>
+        <p className="text-sm text-fg-muted">A delivery&apos;s fee counts on the day it is delivered. &quot;Kept&quot; is the fee minus the rider&apos;s pay.</p>
+      </div>
+
+      <dl className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        <Tile label="Kept today" value={m(report.totals.today.kept)} note={`${report.totals.today.delivered} delivered`} />
+        <Tile label="Kept, last 7 days" value={m(report.totals.last7.kept)} note={`${report.totals.last7.delivered} delivered`} />
+        <Tile label="Kept this month" value={m(report.totals.thisMonth.kept)} note={`from ${m(report.totals.thisMonth.fees)} in fees`} />
+        <Tile label="Owed to riders now" value={format(fromDto(report.owedToRiders), "en-NG", { hideZeroMinor: true })} note="See Rider pay" />
+        <Tile label="Refunds not finished" value={format(fromDto(report.refundsPending), "en-NG", { hideZeroMinor: true })} note="See Refunds below" />
+      </dl>
+
+      <Card className="flex flex-col gap-3">
+        <h2 className="font-semibold">What QuickReach kept each day (last 14 days)</h2>
+        <KeptChart days={report.days.slice(0, 14).reverse()} currency={c} />
+      </Card>
+
+      <section className="flex flex-col gap-2" aria-labelledby="daily-heading">
+        <h2 id="daily-heading" className="font-semibold">
+          Day by day
+        </h2>
+        <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-border bg-bg">
+          <table className="w-full min-w-[900px] text-sm">
+            <thead className="bg-surface text-left text-xs uppercase tracking-wide text-fg-muted">
+              <tr>
+                {["Day", "Requested", "Delivered", "Fees earned", "To riders", "Kept", "Paid online", "Paystack fees", "Refunded", "Paid to riders"].map((h, i) => (
+                  <th key={h} scope="col" className={`px-3 py-2 font-semibold ${i > 0 ? "text-right" : ""}`}>
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {report.days.slice(0, 14).map((d) => (
+                <DayRow key={d.day} d={d} m={m} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <details className="rounded-[var(--radius-lg)] border border-border bg-bg">
+          <summary className="cursor-pointer p-3 text-sm font-semibold text-primary">Earlier days</summary>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[900px] text-sm">
+              <tbody>
+                {report.days.slice(14).map((d) => (
+                  <DayRow key={d.day} d={d} m={m} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <section className="flex flex-col gap-2" aria-labelledby="payouts-heading">
+          <h2 id="payouts-heading" className="font-semibold">
+            Payments to riders
+          </h2>
+          {report.payouts.length === 0 ? (
+            <p className="text-sm text-fg-muted">None recorded yet.</p>
+          ) : (
+            <ul className="flex flex-col overflow-hidden rounded-[var(--radius-lg)] border border-border bg-bg text-sm">
+              {report.payouts.map((p, i) => (
+                <li key={`${p.at.toISOString()}-${i}`} className="flex items-start justify-between gap-3 border-b border-border p-3 last:border-b-0">
+                  <span className="flex flex-col">
+                    <span className="font-medium">{p.rider}</span>
+                    <span className="text-fg-muted">
+                      {dateTime.format(p.at)}
+                      {p.note ? ` · ${p.note}` : ""}
+                      {p.recordedBy ? ` · by ${p.recordedBy}` : ""}
+                    </span>
+                  </span>
+                  <span className="font-bold tabular-nums">{format(fromDto(p.amount))}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="flex flex-col gap-2" aria-labelledby="refunds-heading">
+          <h2 id="refunds-heading" className="font-semibold">
+            Refunds
+          </h2>
+          {report.refunds.length === 0 ? (
+            <p className="text-sm text-fg-muted">No refunds.</p>
+          ) : (
+            <ul className="flex flex-col overflow-hidden rounded-[var(--radius-lg)] border border-border bg-bg text-sm">
+              {report.refunds.map((r) => (
+                <li key={`${r.reference}-${r.at.toISOString()}`} className={`flex items-start justify-between gap-3 border-b border-border p-3 last:border-b-0 ${r.stuck ? "bg-danger/5" : ""}`}>
+                  <span className="flex flex-col">
+                    <span className="font-medium">
+                      {r.business} · {r.reference}
+                    </span>
+                    <span className="text-fg-muted">
+                      {dateTime.format(r.at)} · {REFUND_STATUS[r.status] ?? r.status}
+                    </span>
+                    {r.stuck && <span className="font-semibold text-danger">Needs you: refund by bank transfer and note it in the history.</span>}
+                  </span>
+                  <span className="font-bold tabular-nums">{format(fromDto(r.amount))}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+    </>
+  );
+}
+
+const REFUND_STATUS: Record<string, string> = { requested: "Asked Paystack", processing: "Paystack is sending it", succeeded: "Refunded", failed: "Failed" };
+
+function Tile({ label, value, note }: { label: string; value: string; note: string }) {
+  return (
+    <div className="flex flex-col gap-1 rounded-[var(--radius-md)] border border-border bg-bg p-4">
+      <dt className="text-sm text-fg-muted">{label}</dt>
+      <dd className="text-xl font-bold tabular-nums">{value}</dd>
+      <dd className="text-xs text-fg-muted">{note}</dd>
+    </div>
+  );
+}
+
+function DayRow({ d, m }: { d: DayFigures; m: (v: bigint) => string }) {
+  return (
+    <tr className="border-t border-border">
+      <th scope="row" className="whitespace-nowrap px-3 py-2 text-left font-medium">
+        {dayLong.format(new Date(`${d.day}T00:00:00Z`))}
+      </th>
+      <Num v={d.requested} />
+      <Num v={d.delivered} />
+      <Num v={d.fees} fmt={m} />
+      <Num v={d.riderPay} fmt={m} />
+      <Num v={d.kept} fmt={m} strong />
+      <Num v={d.collectedOnline} fmt={m} />
+      <Num v={d.paymentFees} fmt={m} />
+      <Num v={d.refunds} fmt={m} />
+      <Num v={d.paidToRiders} fmt={m} />
+    </tr>
+  );
+}
+
+function Num({ v, fmt, strong = false }: { v: number | bigint; fmt?: (v: bigint) => string; strong?: boolean }) {
+  const zero = v === 0 || v === 0n;
+  return (
+    <td className={`whitespace-nowrap px-3 py-2 text-right tabular-nums ${zero ? "text-fg-muted" : ""} ${strong ? "font-semibold" : ""}`}>
+      {fmt && typeof v === "bigint" ? fmt(v) : String(v)}
+    </td>
+  );
+}
+
+/**
+ * One series, so no legend (the heading names it). Columns grow from one
+ * baseline with a 4px rounded top; each has a hover tooltip, and the day-by-day
+ * table below is the full data view.
+ */
+function KeptChart({ days, currency }: { days: DayFigures[]; currency: CurrencyCode }) {
+  const W = 700;
+  const H = 180;
+  const top = 20;
+  const bottom = 24;
+  const plotH = H - top - bottom;
+  const slot = W / Math.max(days.length, 1);
+  const barW = Math.min(24, slot - 6);
+  const max = days.reduce((mx, d) => (d.kept > mx ? d.kept : mx), 0n);
+  const peak = days.findIndex((d) => d.kept === max && max > 0n);
+  const fmt = (v: bigint) => format(money(v, currency), "en-NG", { hideZeroMinor: true });
+  if (max <= 0n) return <p className="text-sm text-fg-muted">Nothing earned in these days yet. Completed deliveries will show here.</p>;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-48 w-full" role="img" aria-label="Column chart of what QuickReach kept each day. The table below has the numbers.">
+      <line x1="0" x2={W} y1={H - bottom} y2={H - bottom} className="stroke-border" strokeWidth="1" />
+      {days.map((d, i) => {
+        const h = d.kept > 0n ? Math.max(2, Number((d.kept * BigInt(Math.round(plotH * 100))) / max) / 100) : 0;
+        const x = i * slot + (slot - barW) / 2;
+        const y = H - bottom - h;
+        const r = Math.min(4, h);
+        const label = dayLong.format(new Date(`${d.day}T00:00:00Z`));
+        return (
+          <g key={d.day}>
+            {/* Hover target is the whole column slot, bigger than the bar. */}
+            <rect x={i * slot} y={top} width={slot} height={plotH + bottom} fill="transparent">
+              <title>{`${label}: ${fmt(d.kept)} kept (${d.delivered} delivered)`}</title>
+            </rect>
+            {h > 0 && (
+              <path
+                d={`M${x},${H - bottom} V${y + r} Q${x},${y} ${x + r},${y} H${x + barW - r} Q${x + barW},${y} ${x + barW},${y + r} V${H - bottom} Z`}
+                className="pointer-events-none fill-chart-1"
+              />
+            )}
+            {(i === peak || i === days.length - 1) && d.kept > 0n && (
+              <text x={x + barW / 2} y={y - 6} textAnchor="middle" className="fill-fg text-[11px] font-semibold">
+                {fmt(d.kept)}
+              </text>
+            )}
+            {(i % 2 === days.length % 2 || i === days.length - 1) && (
+              <text x={i * slot + slot / 2} y={H - 6} textAnchor="middle" className="fill-fg-muted text-[11px]">
+                {d.day.slice(8)}
+              </text>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}

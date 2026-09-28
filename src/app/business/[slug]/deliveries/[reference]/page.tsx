@@ -57,7 +57,7 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
         </p>
       </div>
 
-      {!["delivered", "cancelled", "returned", "dispute_resolved"].includes(d.status) && <AutoRefresh seconds={20} />}
+      {!["delivered", "cancelled", "returned", "dispute_resolved"].includes(d.status) && <AutoRefresh seconds={8} />}
 
       {paymentCheck === "paid" && d.status !== "pending" && (
         <Alert tone="success" title="Payment received">

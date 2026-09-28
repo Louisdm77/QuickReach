@@ -421,3 +421,62 @@ export async function cancelDelivery(actor: Actor, organizationId: string, refer
   });
   await sendRefundAfterCancel(refund, requestId);
 }
+
+// ----------------------------------------------------------------- history
+
+export type RiderHistoryItem = {
+  reference: string;
+  takenAt: Date;
+  finishedAt: Date | null;
+  businessName: string;
+  pickupArea: string;
+  dropoffArea: string;
+  outcome: "delivered" | "in_progress" | "handed_back" | "cancelled";
+  releaseReason: string | null;
+  pay: MoneyDto | null;
+};
+
+/** Every job this rider took (not the ones they skipped), newest first. */
+export async function getRiderHistory(actor: Actor, limit = 100): Promise<RiderHistoryItem[]> {
+  authorize(actor, "driver.jobs.view");
+  const driverId = requireRiderId(actor);
+  const rows = await db()<{
+    reference: string;
+    taken_at: Date;
+    ended_at: Date | null;
+    assignment_status: string;
+    release_reason: string | null;
+    delivery_status: string;
+    business: string;
+    pickup_area: string;
+    dropoff_area: string;
+    pay: bigint | null;
+    currency: string;
+  }[]>`
+    select d.reference, coalesce(a.responded_at, a.offered_at) as taken_at, a.ended_at, a.status as assignment_status, a.release_reason,
+           d.status as delivery_status, o.display_name as business,
+           coalesce(p.area, p.line1) as pickup_area, coalesce(x.area, x.line1) as dropoff_area, d.rider_pay_minor as pay, d.currency
+    from logistics.delivery_assignments a
+    join logistics.deliveries d on d.id = a.delivery_id
+    join org.organizations o on o.id = d.organization_id
+    join logistics.delivery_stops p on p.delivery_id = d.id and p.kind = 'pickup'
+    join logistics.delivery_stops x on x.delivery_id = d.id and x.kind = 'dropoff'
+    where a.driver_id = ${driverId} and a.status in ('accepted', 'completed', 'released', 'cancelled')
+    order by coalesce(a.responded_at, a.offered_at) desc
+    limit ${limit}`;
+  return rows.map((r) => {
+    const outcome: RiderHistoryItem["outcome"] =
+      r.assignment_status === "completed" ? "delivered" : r.assignment_status === "released" ? "handed_back" : r.assignment_status === "cancelled" ? "cancelled" : "in_progress";
+    return {
+      reference: r.reference,
+      takenAt: r.taken_at,
+      finishedAt: r.ended_at,
+      businessName: r.business,
+      pickupArea: r.pickup_area,
+      dropoffArea: r.dropoff_area,
+      outcome,
+      releaseReason: r.release_reason && r.release_reason in RELEASE_REASONS ? RELEASE_REASONS[r.release_reason as ReleaseReason] : r.release_reason,
+      pay: outcome === "delivered" && r.pay !== null ? { amount_minor: r.pay.toString(), currency: r.currency as CurrencyCode } : null,
+    };
+  });
+}
