@@ -7,6 +7,7 @@ import { recordRiderEarning } from "@/modules/payments/server";
 import { type CurrencyCode, money, type MoneyDto } from "@/platform/money";
 import type { DeliveryStatus } from "./delivery-machine";
 import { sendRefundAfterCancel, settleOnCancel } from "./delivery-payment";
+import { notifyPickedUp } from "./notify";
 import { type Locked, lockDelivery, transition } from "./transitions";
 
 /**
@@ -308,7 +309,8 @@ export async function confirmPickup(actor: Actor, reference: string, code: strin
     await tx`update logistics.delivery_stops set arrived_at = coalesce(arrived_at, now()), completed_at = now() where delivery_id = ${d.id} and kind = 'pickup'`;
     await transition(tx, d.id, "pick_up", { status: "picked_up" });
     await transition(tx, d.id, "start_transit", { status: "in_transit" });
-    await emitEvent(tx, { type: "delivery.picked_up", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
+    const eventId = await emitEvent(tx, { type: "delivery.picked_up", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
+    await notifyPickedUp(tx, d.id, eventId);
     return { ok: true };
   });
   if (!result.ok) codeError(result, "the business");

@@ -13,12 +13,14 @@ import { formatPhoneNational } from "@/platform/phone";
 import { Alert, Card, DeliveryProgress, DeliveryStatusBadge, deliveryStatusLabel, MapView } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../../../_components/action-button";
 import { cancelDeliveryAction, payForDeliveryAction } from "../../../delivery-actions";
+import { sendTextsSoon } from "../../../../_lib/send-texts";
 
 export const metadata: Metadata = { title: "Delivery" };
 
 const time = new Intl.DateTimeFormat("en-NG", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Lagos" });
 
 export default async function DeliveryPage({ params, searchParams }: PageProps<"/business/[slug]/deliveries/[reference]">) {
+  sendTextsSoon(); // also retries any texts that failed earlier
   const { slug, reference } = await params;
   const actor = await getActor();
   if (!actor) return null;

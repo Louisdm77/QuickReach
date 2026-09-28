@@ -11,6 +11,7 @@ import { canonicalJson } from "@/platform/idempotency";
 import { referenceCode } from "@/platform/ids";
 import { applyBasisPoints, type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money";
 import { type DeliveryPaymentInfo, deliveryPaymentInfo, paymentsRequired } from "./delivery-payment";
+import { notifyDeliveryReleased } from "./notify";
 import { type LivePosition, riderPositionFor } from "./tracking";
 import { type DeliveryRequestInput, UNVERIFIED_DAILY_LIMIT } from "./validation";
 
@@ -319,7 +320,8 @@ export async function createDeliveryRequest(
       resourceId: delivery!.id,
       after: { reference, feeMinor: quote.total_minor.toString(), currency: quote.currency },
     });
-    await emitEvent(tx, { type: "delivery.requested", aggregateType: "delivery", aggregateId: delivery!.id, organizationId, payload: { reference } });
+    const eventId = await emitEvent(tx, { type: "delivery.requested", aggregateType: "delivery", aggregateId: delivery!.id, organizationId, payload: { reference } });
+    if (!needsPayment) await notifyDeliveryReleased(tx, delivery!.id, eventId);
     return { reference, needsPayment };
   });
 }

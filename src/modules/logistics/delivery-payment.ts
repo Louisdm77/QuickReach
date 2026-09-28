@@ -22,6 +22,7 @@ import { emitEvent, recordAudit } from "@/platform/events";
 import { AppError, ConflictError, NotFoundError } from "@/platform/errors";
 import { logger } from "@/platform/logging";
 import { createRefund, initializeTransaction, paystackConfigured, verifyTransaction, verifyWebhookSignature } from "@/platform/paystack";
+import { notifyDeliveryReleased } from "./notify";
 import { transition } from "./transitions";
 
 /**
@@ -110,7 +111,8 @@ async function applyCharge(tx: Tx, charge: Charge, raw: JSONValue, webhookEventI
   const [d] = await tx<{ status: string }[]>`select status from logistics.deliveries where id = ${intent.delivery_id} for update`;
   if (d?.status === "pending") {
     await transition(tx, intent.delivery_id, "request_driver", { status: "searching_for_driver" });
-    await emitEvent(tx, { type: "delivery.paid", aggregateType: "delivery", aggregateId: intent.delivery_id, organizationId: intent.organization_id });
+    const eventId = await emitEvent(tx, { type: "delivery.paid", aggregateType: "delivery", aggregateId: intent.delivery_id, organizationId: intent.organization_id });
+    await notifyDeliveryReleased(tx, intent.delivery_id, eventId);
     return { refund: null };
   }
   if (d?.status === "cancelled") {

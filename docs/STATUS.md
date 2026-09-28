@@ -41,6 +41,7 @@ Last updated: 28 September 2026, Google and Apple sign-in, new brand mark.
 | Live tracking | Riders' phones share their location while online (about every 15 seconds, only with the rider page open). Each delivery has a secret tracking link (/t/...) that the business sends with the WhatsApp message; the customer sees progress, the rider's first name and vehicle, and the rider on a map, only while the job is active. No phone numbers, codes, prices or street address on that page. Businesses see the rider on their delivery map too | integration + screen render tests; screenshot reviewed |
 | Rider documents | Riders upload a face photo, ID/NIN slip, rider's permit, motorcycle papers (and optionally a guarantor form) from their phone; photos are shrunk on the phone, then go straight to a private Supabase Storage bucket through a one-time link. The server records a document only after checking the file arrived in the rider's own folder. Admins open documents with 5-minute private links (each view audited) and approve or reject with a reason the rider sees | integration tests (storage stand-in) + screen render tests; storage rules apply on Supabase only |
 | Online payment (Paystack) | When Paystack keys are set, a confirmed delivery waits ("Waiting for payment") while the business pays on Paystack's page (card, bank transfer, USSD). It goes to riders only after Paystack confirms: by signed webhook (/api/webhooks/paystack, signature checked, each event stored once, amount and currency must match exactly) or by our server asking Paystack when the business returns. Payments and refunds are posted to the ledger (Paystack fees recorded). Cancelling a paid delivery before pickup refunds it in full; cancelling an unpaid one closes the payment page. Without keys, deliveries go to riders at once as before | integration tests with a stand-in Paystack and real signatures |
+| Text messages (SMS) | When a delivery goes to riders, the customer gets a text with the tracking link and delivery code, and free online riders in the city get a "new job" text (at most one per 10 minutes). The customer gets another text at pickup. Texts are queued in the same transaction as the change, built at send time (codes are never copied into the queue), sent right after the response, and retried up to 3 times. Provider: Termii (dnd route). Without Termii keys, texts are recorded as "not set up yet" and not sent | integration tests with a stand-in provider |
 | Design system (start) | Colour tokens with dark mode, buttons, form fields with accessible errors, alerts, cards | used by all screens |
 
 ## Not built yet
@@ -52,12 +53,11 @@ Nothing below exists in working form. It is planned in the later phases.
 - Automatic dispatch (offering each job to the best nearby rider). The pilot uses an open job list, by the owner's choice.
 - Paying riders automatically by Paystack transfer (admins pay by bank transfer and record it for now).
 - Tracking while the rider's phone screen is off (needs the mobile app); failed-delivery and return flow (riders call QuickReach for now); photo proof; 
-- Notifying riders of new jobs by SMS or push (riders keep the page open for now).
+- Push notifications and WhatsApp messages (SMS only for now).
 - Products and the marketplace, customer ordering.
 - Unpaid deliveries are not yet cancelled automatically after the payment page expires (they wait until the business pays or cancels).
 - Operations center live deliveries list, live map, orders and exceptions.
 - Domain services for placing orders, dispatch, payments and settlements.
-- Paystack, SMS, maps and notification provider integrations.
 - The outbox worker and scheduled jobs.
 - A commercial map tile provider (the free OpenStreetMap tiles are for light pilot use only).
 - Delivery zones with their own prices, drawn (non-circular) areas, and commission rates. The actual Ibadan area and prices are set by the owner in `/ops`.

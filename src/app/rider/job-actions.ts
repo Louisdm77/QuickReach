@@ -18,6 +18,7 @@ import {
 } from "@/modules/logistics/server";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText } from "../_lib/form-state";
+import { sendTextsSoon } from "../_lib/send-texts";
 
 /**
  * Rider job actions. The job reference comes from the form, so every service
@@ -59,6 +60,7 @@ function readCode(form: FormData): string | null {
 export async function confirmPickupAction(_prev: FormState, form: FormData): Promise<FormState> {
   const code = readCode(form);
   if (!code) return { fieldErrors: { code: "Enter the 4-digit pickup code." } };
+  sendTextsSoon(); // tells the customer their package is on the way
   return run("rider_confirm_pickup", (actor, rid) => confirmPickup(actor, reference(form), code, rid), "Package collected. Head to the customer.");
 }
 

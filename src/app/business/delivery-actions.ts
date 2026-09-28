@@ -9,6 +9,7 @@ import { cancelDelivery, createDeliveryRequest, quoteDelivery, startDeliveryChec
 import { logger } from "@/platform/logging";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText, formValues, zodFieldErrors } from "../_lib/form-state";
+import { sendTextsSoon } from "../_lib/send-texts";
 
 /** `at` orders the two actions' results so the form shows whichever answered last. */
 export type DeliveryFormState = FormState & { quote?: QuoteView; at?: number };
@@ -75,6 +76,7 @@ export async function confirmDeliveryAction(organizationId: string, slug: string
   } catch (error) {
     return { ...errorToFormState(error, { operation: "create_delivery", values }), at: Date.now() };
   }
+  sendTextsSoon(); // the customer's text, when the delivery went to riders straight away
   if (needsPayment) {
     try {
       checkoutUrl = (await startDeliveryCheckout(actor, organizationId, reference, rid)).checkoutUrl;

@@ -11,10 +11,12 @@ import { formatPhoneNational } from "@/platform/phone";
 import { Alert, buttonClasses, Card } from "@/ui";
 import { DocumentUpload } from "./_components/document-upload";
 import { RiderWork } from "./_components/rider-work";
+import { sendTextsSoon } from "../_lib/send-texts";
 
 export const metadata: Metadata = { title: "Rider" };
 
 export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
+  sendTextsSoon(); // also retries any texts that failed earlier
   const session = await requireSession("/rider");
   const [profile, query] = await Promise.all([getMyRiderProfile(session.userId), searchParams]);
   if (!profile || profile.status === "offboarded") redirect("/rider/apply");

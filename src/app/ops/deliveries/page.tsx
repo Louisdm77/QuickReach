@@ -7,12 +7,14 @@ import { formatPhoneNational } from "@/platform/phone";
 import { DeliveryStatusBadge } from "@/ui";
 import { AutoRefresh } from "../../_components/action-button";
 import { DeliveryHelp } from "../_components/delivery-help";
+import { sendTextsSoon } from "../../_lib/send-texts";
 
 export const metadata: Metadata = { title: "Deliveries" };
 
 const time = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", day: "numeric", month: "short", timeZone: "Africa/Lagos" });
 
 export default async function OpsDeliveriesPage({ searchParams }: PageProps<"/ops/deliveries">) {
+  sendTextsSoon(); // also retries any texts that failed earlier
   const actor = await getActor();
   if (!actor) return null;
   const { view: raw } = await searchParams;

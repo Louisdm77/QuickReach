@@ -29,13 +29,15 @@ export async function recordAudit(tx: Tx, entry: AuditEntry): Promise<void> {
             platform.current_request_id())`;
 }
 
-/** Queue a domain event (e.g. "organization.approved") for notifications and integrations. */
+/** Queue a domain event (e.g. "organization.approved") for notifications and integrations. Returns its id. */
 export async function emitEvent(
   tx: Tx,
   event: { type: string; aggregateType: string; aggregateId: string; organizationId: string | null; payload?: JSONValue },
-): Promise<void> {
-  await tx`
+): Promise<string> {
+  const [row] = await tx<{ id: string }[]>`
     insert into platform.outbox_events (event_type, aggregate_type, aggregate_id, organization_id, payload, request_id)
     values (${event.type}, ${event.aggregateType}, ${event.aggregateId}, ${event.organizationId},
-            ${tx.json(event.payload ?? {})}, platform.current_request_id())`;
+            ${tx.json(event.payload ?? {})}, platform.current_request_id())
+    returning id`;
+  return row!.id;
 }

@@ -26,6 +26,8 @@ vi.mock("next/navigation", async (importOriginal) => ({
   useRouter: () => ({ refresh() {}, push() {}, replace() {}, back() {}, forward() {}, prefetch() {} }),
   usePathname: () => "/",
 }));
+// Pages schedule text sending with after(), which needs a live request; not in these renders.
+vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), after: () => undefined }));
 vi.mock("@/platform/supabase", () => ({
   supabaseServer: async () => ({ auth: { mfa: { listFactors: async () => ({ data: { totp: [], all: [] } }) } } }),
 }));
