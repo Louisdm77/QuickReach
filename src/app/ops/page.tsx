@@ -33,17 +33,18 @@ export default async function OpsOverviewPage() {
     );
   }
 
-  const needsAttention: { text: string; href?: "/ops/businesses" | "/ops/riders" }[] = [
+  type Href = "/ops/businesses" | "/ops/riders" | "/ops/deliveries";
+  const candidates: ({ text: string; href?: Href } | null)[] = [
     overview.businesses.pendingVerification > 0
       ? { text: `${overview.businesses.pendingVerification} businesses waiting for review`, href: "/ops/businesses" as const }
       : null,
     overview.riders.pendingVerification > 0
       ? { text: `${overview.riders.pendingVerification} riders waiting for review`, href: "/ops/riders" as const }
       : null,
-    overview.deliveries.unassigned > 0 ? { text: `${overview.deliveries.unassigned} deliveries waiting for a rider` } : null,
-    overview.deliveries.failedToday > 0 ? { text: `${overview.deliveries.failedToday} failed deliveries today` } : null,
-    overview.documentsAwaitingReview > 0 ? { text: `${overview.documentsAwaitingReview} rider documents awaiting review` } : null,
-  ].filter((x): x is { text: string; href?: "/ops/businesses" | "/ops/riders" } => x !== null);
+    overview.deliveries.unassigned > 0 ? { text: `${overview.deliveries.unassigned} deliveries waiting for a rider`, href: "/ops/deliveries" as const } : null,
+    overview.deliveries.failedToday > 0 ? { text: `${overview.deliveries.failedToday} failed deliveries today`, href: "/ops/deliveries" as const } : null,
+  ];
+  const needsAttention = candidates.filter((x): x is { text: string; href?: Href } => x !== null);
 
   return (
     <div className="flex flex-col gap-6">
@@ -51,7 +52,7 @@ export default async function OpsOverviewPage() {
         <div>
           <h1 className="text-2xl font-bold">Overview</h1>
           <p className="text-sm text-fg-muted">
-            Live figures from the database{overview.scope === "cities" ? " for your cities" : ""}. Updated{" "}
+            {overview.scope === "cities" ? "For your cities. " : ""}Updated{" "}
             {overview.generatedAt.toLocaleTimeString("en-NG", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit" })}.
           </p>
         </div>
@@ -86,9 +87,8 @@ export default async function OpsOverviewPage() {
         <h2 id="today-heading" className="font-semibold">
           Today
         </h2>
-        <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Stat label="Orders placed" value={overview.orders.today} note={`${overview.orders.open} still open`} />
-          <Stat label="Deliveries created" value={overview.deliveries.today} />
+        <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
+          <Stat label="Deliveries requested" value={overview.deliveries.today} />
           <Stat label="Deliveries in progress" value={overview.deliveries.active} />
           <Stat label="Waiting for a rider" value={overview.deliveries.unassigned} attention />
         </dl>
@@ -96,19 +96,18 @@ export default async function OpsOverviewPage() {
 
       <section aria-labelledby="network-heading" className="flex flex-col gap-3">
         <h2 id="network-heading" className="font-semibold">
-          Network
+          Businesses and riders
         </h2>
-        <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Stat label="Verified businesses" value={overview.businesses.active} note={`${overview.businesses.pendingVerification} awaiting review`} />
-          <Stat label="Verified riders" value={overview.riders.active} note={`${overview.riders.pendingVerification} awaiting review`} />
+        <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
+          <Stat label="Approved businesses" value={overview.businesses.active} note={`${overview.businesses.pendingVerification} waiting for review`} />
+          <Stat label="Approved riders" value={overview.riders.active} note={`${overview.riders.pendingVerification} waiting for review`} />
           <Stat label="Riders online now" value={overview.riders.online} />
-          <Stat label="Rider documents to review" value={overview.documentsAwaitingReview} attention />
         </dl>
       </section>
 
       <section aria-labelledby="readiness-heading" className="flex flex-col gap-3">
         <h2 id="readiness-heading" className="font-semibold">
-          City launch readiness
+          Is each city ready?
         </h2>
         <div className="grid gap-4 md:grid-cols-2">
           {overview.cities.map((city) => {

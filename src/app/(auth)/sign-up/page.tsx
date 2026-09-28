@@ -7,9 +7,9 @@ import { SignUpForm } from "../_components/account-forms";
 export const metadata: Metadata = { title: "Create an account" };
 
 export default async function SignUpPage() {
-  if (await getSession()) redirect("/account");
+  if (await getSession()) redirect("/home");
   return (
-    <AuthShell title="Create your account" subtitle="One account for ordering, running your business on QuickReach, or riding with us.">
+    <AuthShell title="Create your account" subtitle="For businesses and riders. It takes one minute.">
       <SignUpForm />
     </AuthShell>
   );

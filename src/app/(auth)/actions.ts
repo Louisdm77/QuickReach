@@ -53,17 +53,20 @@ export async function signUpAction(_prev: FormState, form: FormData): Promise<Fo
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
 
   const supabase = await supabaseServer();
-  const { error } = await supabase.auth.signUp({
+  const { data, error } = await supabase.auth.signUp({
     email: parsed.data.email,
     password: parsed.data.password,
-    options: { data: { display_name: parsed.data.displayName }, emailRedirectTo: callbackUrl("/account") },
+    options: { data: { display_name: parsed.data.displayName }, emailRedirectTo: callbackUrl("/home") },
   });
   if (error) {
     log.warn({ operation: "sign_up", code: error.code, status: error.status }, "sign up failed");
     if (error.code === "weak_password") return { fieldErrors: { password: "Choose a stronger password." }, values };
     if (error.status === 429) return { error: "Too many attempts. Please wait a few minutes and try again.", values };
+    if (error.code === "user_already_exists") return { error: "We couldn't create that account. If you already have one, sign in instead.", values };
     return { error: "We couldn't create your account right now. Please try again.", values };
   }
+  // When email confirmation is switched off (test environments), the person is signed in straight away.
+  if (data.session) redirect("/start" as Route);
   // Same message whether or not the address already had an account.
   return { message: "Check your email for a link to confirm your address. The link works in this browser only." };
 }

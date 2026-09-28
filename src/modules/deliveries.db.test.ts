@@ -288,4 +288,45 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const stranger: Actor = { ...owner, userId: crypto.randomUUID(), memberships: [] };
     await expect(orgs.updateBranchLocation(stranger, orgId, branchId, { ...BODIJA, accuracyM: null }, "req")).rejects.toThrow();
   });
+
+  it("lets an admin unlock codes, remove a rider, and cancel, with a reason", async () => {
+    const rider = await makeRider();
+    await logistics.setRiderOnline(rider, true, "req");
+    const reference = await newDelivery();
+    await logistics.acceptJob(rider, reference, "req");
+    const { pickupCode } = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    const wrong = pickupCode === "0000" ? "1111" : "0000";
+    for (let i = 0; i < 5; i++) await expect(logistics.confirmPickup(rider, reference, wrong, "req")).rejects.toThrow();
+    const open = await logistics.listDeliveriesForOps(admin, "open");
+    expect(open.find((d) => d.reference === reference)?.needsAttention).toBe("Locked after wrong codes");
+
+    await expect(logistics.opsUnlockCodes(admin, reference, "", "req")).rejects.toThrow(/reason/);
+    await logistics.opsUnlockCodes(admin, reference, "called business and customer", "req");
+    await expect(logistics.confirmPickup(rider, reference, wrong, "req")).rejects.toThrow(/4 tries left/);
+
+    await logistics.opsReleaseRider(admin, reference, "rider not answering", "req");
+    expect((await logistics.getOrganizationDelivery(owner, orgId, reference)).status).toBe("searching_for_driver");
+    await logistics.opsCancelDelivery(admin, reference, "business asked by phone", "req");
+    const done = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    expect(done.status).toBe("cancelled");
+    const [audit] = await sql<{ reason: string }[]>`
+      select reason from platform.audit_log where action = 'delivery.cancelled_by_admin' order by occurred_at desc limit 1`;
+    expect(audit?.reason).toBe("business asked by phone");
+
+    const notAdmin: Actor = { ...owner };
+    await expect(logistics.listDeliveriesForOps(notAdmin, "open")).rejects.toThrow();
+    await expect(logistics.opsCancelDelivery(notAdmin, await newDelivery(), "trying", "req")).rejects.toThrow();
+  });
+
+  it("keeps one role per account", async () => {
+    const rider = await makeRider(false);
+    const [city] = await sql<{ id: string }[]>`select id from geo.cities where slug = 'ibadan'`;
+    await expect(
+      orgs.registerBusiness(rider.userId, { businessName: "Rider Shop", vendorType: "restaurant", sellsOnMarketplace: false, usesLogistics: true, branchName: "Main", cityId: city!.id, line1: "1 Road", area: null, landmark: "Near the gate", phone: "+2348031230099", ...BODIJA, accuracyM: null }, "req"),
+    ).rejects.toThrow(/This is a rider account/);
+    const fleet = await import("@/modules/fleet/server");
+    await expect(
+      fleet.applyAsRider(owner.userId, { phone: "+2348031230098", cityId: city!.id, vehicleType: "motorcycle", plateNumber: "OWN-123", make: null, model: null, color: null }, "req"),
+    ).rejects.toThrow(/This is a business account/);
+  });
 });

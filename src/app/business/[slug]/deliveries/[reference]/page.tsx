@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getActor, requireSession } from "@/modules/identity/server";
+import { getActor } from "@/modules/identity/server";
 import { SIZE_OPTIONS } from "@/modules/logistics";
 import { getOrganizationDelivery } from "@/modules/logistics/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
-import { Alert, Card, DeliveryStatusBadge, deliveryStatusLabel, MapView } from "@/ui";
+import { Alert, Card, DeliveryProgress, DeliveryStatusBadge, deliveryStatusLabel, MapView } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../../../_components/action-button";
 import { cancelDeliveryAction } from "../../../delivery-actions";
 
@@ -18,7 +18,6 @@ const time = new Intl.DateTimeFormat("en-NG", { dateStyle: "medium", timeStyle: 
 
 export default async function DeliveryPage({ params, searchParams }: PageProps<"/business/[slug]/deliveries/[reference]">) {
   const { slug, reference } = await params;
-  await requireSession(`/business/${slug}/deliveries/${reference}`);
   const actor = await getActor();
   if (!actor) return null;
   const orNotFound = (error: unknown): never => {
@@ -30,24 +29,22 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
   const dropoff = d.stops.find((s) => s.kind === "dropoff");
 
   return (
-    <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-5 px-4 py-8">
-      <header className="flex flex-col gap-2">
-        <Link href={`/business/${slug}`} className="text-sm text-primary">
-          ← {business.name}
+    <>
+      <div className="flex flex-col gap-3">
+        <Link href={`/business/${slug}`} className="text-sm font-medium text-primary">
+          ← All deliveries
         </Link>
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-bold">Delivery {d.reference}</h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-2xl font-bold">To {d.recipientName}</h1>
           <DeliveryStatusBadge status={d.status} />
         </div>
+        <DeliveryProgress status={d.status} />
         <p className="text-sm text-fg-muted">
-          To {d.recipientName} · {format(fromDto(d.fee))}
-        </p>
-        <p className="text-sm">
           {SIZE_OPTIONS.find((o) => o.value === d.sizeClass)?.label ?? d.sizeClass}
           {d.priority === "express" ? " · Express" : ""}
-          {d.packageDescription ? ` · ${d.packageDescription}` : ""}
+          {d.packageDescription ? ` · ${d.packageDescription}` : ""} · {format(fromDto(d.fee))} · {d.reference}
         </p>
-      </header>
+      </div>
 
       {!["delivered", "cancelled", "returned", "dispute_resolved"].includes(d.status) && <AutoRefresh seconds={20} />}
 
@@ -135,8 +132,9 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
         ))}
       </Card>
 
-      <Card className="flex flex-col gap-2 text-sm">
-        <h2 className="font-semibold">Price</h2>
+      <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-5 text-sm">
+        <summary className="cursor-pointer font-semibold">Price details</summary>
+        <div className="mt-3 flex flex-col gap-2">
         {d.breakdown.map((l) => (
           <p key={l.label} className="flex justify-between">
             <span>{l.label}</span>
@@ -148,11 +146,12 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
           <span className="tabular-nums">{format(fromDto(d.fee))}</span>
         </p>
         <p className="text-xs text-fg-muted">During the pilot no payment is taken in the app; QuickReach will settle delivery fees with you separately.</p>
-      </Card>
+        </div>
+      </details>
 
-      <Card className="flex flex-col gap-2 text-sm">
-        <h2 className="font-semibold">Progress</h2>
-        <ol className="flex flex-col gap-1">
+      <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-5 text-sm">
+        <summary className="cursor-pointer font-semibold">Full history</summary>
+        <ol className="mt-3 flex flex-col gap-1">
           {d.history.map((h, i) => (
             <li key={`${h.status}-${i}`} className="flex justify-between gap-3">
               <span>{deliveryStatusLabel(h.status)}</span>
@@ -160,7 +159,7 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
             </li>
           ))}
         </ol>
-      </Card>
+      </details>
 
       {d.canCancel && (
         <Card className="flex flex-col gap-2 text-sm">
@@ -175,6 +174,6 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
           />
         </Card>
       )}
-    </main>
+    </>
   );
 }

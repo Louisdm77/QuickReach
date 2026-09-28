@@ -63,7 +63,7 @@ function assertApproved(rider: RiderRow): void {
 }
 
 /** Move a delivery along one named edge of the state machine (the database re-checks it). */
-async function transition(tx: Tx, deliveryId: string, event: DeliveryEvent, set: { assignedDriverId?: string | null; assignedVehicleId?: string | null; status: DeliveryStatus }, reason?: string) {
+export async function transition(tx: Tx, deliveryId: string, event: DeliveryEvent, set: { assignedDriverId?: string | null; assignedVehicleId?: string | null; status: DeliveryStatus }, reason?: string) {
   await tx`select set_config('app.transition_event', ${event}, true), set_config('app.transition_reason', ${reason ?? ""}, true)`;
   if (set.assignedDriverId !== undefined) {
     await tx`
@@ -234,9 +234,9 @@ async function findActiveJob(driverId: string): Promise<RiderJob | null> {
 
 // ----------------------------------------------------------------- actions
 
-type Locked = { id: string; organization_id: string; status: DeliveryStatus; assigned_driver_id: string | null; reference: string };
+export type Locked = { id: string; organization_id: string; status: DeliveryStatus; assigned_driver_id: string | null; reference: string };
 
-async function lockDelivery(tx: Tx, reference: string): Promise<Locked> {
+export async function lockDelivery(tx: Tx, reference: string): Promise<Locked> {
   const [d] = await tx<Locked[]>`
     select id, organization_id, status, assigned_driver_id, reference from logistics.deliveries
     where reference = ${reference} for update`;

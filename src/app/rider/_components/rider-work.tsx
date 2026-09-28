@@ -18,10 +18,10 @@ export function RiderWork({ dashboard }: { dashboard: RiderDashboard }) {
     <div className="flex flex-col gap-5">
       {(online || activeJob) && <AutoRefresh seconds={activeJob ? 30 : 15} />}
 
-      <Card className="flex flex-col gap-3">
+      <Card className={`flex flex-col gap-3 ${online ? "border-success/50 bg-success/5" : ""}`}>
         <div className="flex items-center justify-between gap-3">
           <div>
-            <p className="font-semibold">{online ? "You're online" : "You're offline"}</p>
+            <p className="text-lg font-bold">{online ? "You're online" : "You're offline"}</p>
             <p className="text-sm text-fg-muted">
               {online ? "New jobs appear below automatically." : "Go online when you're ready to take deliveries."}
               {completedToday > 0 ? ` Delivered today: ${completedToday}.` : ""}
@@ -71,7 +71,7 @@ function OpenJobs({ jobs }: { jobs: RiderDashboard["openJobs"] }) {
               </p>
               <p className="text-fg-muted">
                 {j.businessName}
-                {j.pickupLandmark ? ` · near ${j.pickupLandmark}` : ""}
+                {j.pickupLandmark ? ` · ${j.pickupLandmark}` : ""}
               </p>
             </div>
             <p className="text-base font-bold tabular-nums">{format(fromDto(j.fee))}</p>
@@ -79,7 +79,7 @@ function OpenJobs({ jobs }: { jobs: RiderDashboard["openJobs"] }) {
           <p className="text-fg-muted">
             {j.tripKm ? `About ${j.tripKm} km trip · ` : ""}
             {sizeLabel(j.sizeClass)}
-            {j.priority === "express" ? " · Express" : ""} · waiting {minutesAgo(j.waitingSince)} min
+            {j.priority === "express" ? " · Express" : ""} · {minutesAgo(j.waitingSince) < 1 ? "just now" : `waiting ${minutesAgo(j.waitingSince)} min`}
           </p>
           <ActionButton action={acceptJobAction} hidden={{ reference: j.reference }} label="Accept job" pendingLabel="Accepting..." />
         </Card>
@@ -131,21 +131,20 @@ function ActiveJob({ job }: { job: RiderJob }) {
         {job.tripKm ? ` · about ${job.tripKm} km` : ""} · {format(fromDto(job.fee))}
       </p>
 
-      <MapView
-        center={{ latitude: job.pickup.latitude, longitude: job.pickup.longitude }}
-        markers={[
-          { latitude: job.pickup.latitude, longitude: job.pickup.longitude, label: "Pickup", tone: "pickup" },
-          { latitude: job.dropoff.latitude, longitude: job.dropoff.longitude, label: "Drop-off", tone: "dropoff" },
-        ]}
-        fit
-        label="Map of pickup and drop-off"
-        className="h-56"
-      />
-
       {collecting ? (
         <>
-          <p className="text-sm font-semibold">Step 1 of 2: collect the package</p>
+          <p className="text-lg font-bold">Step 1 of 2: collect the package</p>
           <StopCard title="Pick up from" stop={job.pickup} />
+          <MapView
+            center={{ latitude: job.pickup.latitude, longitude: job.pickup.longitude }}
+            markers={[
+              { latitude: job.pickup.latitude, longitude: job.pickup.longitude, label: "Pickup", tone: "pickup" },
+              { latitude: job.dropoff.latitude, longitude: job.dropoff.longitude, label: "Drop-off", tone: "dropoff" },
+            ]}
+            fit
+            label="Map of pickup and drop-off"
+            className="h-56"
+          />
           {job.status === "assigned" && (
             <ActionButton action={arriveAtPickupAction} hidden={{ reference: job.reference }} label="I've arrived at pickup" pendingLabel="Saving..." variant="secondary" />
           )}
@@ -168,8 +167,18 @@ function ActiveJob({ job }: { job: RiderJob }) {
         </>
       ) : (
         <>
-          <p className="text-sm font-semibold">Step 2 of 2: deliver to the customer</p>
+          <p className="text-lg font-bold">Step 2 of 2: deliver to the customer</p>
           <StopCard title="Deliver to" stop={job.dropoff} showNote={job.packageDescription} />
+          <MapView
+            center={{ latitude: job.pickup.latitude, longitude: job.pickup.longitude }}
+            markers={[
+              { latitude: job.pickup.latitude, longitude: job.pickup.longitude, label: "Pickup", tone: "pickup" },
+              { latitude: job.dropoff.latitude, longitude: job.dropoff.longitude, label: "Drop-off", tone: "dropoff" },
+            ]}
+            fit
+            label="Map of pickup and drop-off"
+            className="h-56"
+          />
           {locked ? (
             <Alert tone="danger" title="Job locked">
               Too many wrong codes. Keep the package safe and call QuickReach.

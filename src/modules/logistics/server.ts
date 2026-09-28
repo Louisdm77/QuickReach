@@ -24,3 +24,11 @@ export {
   type RiderJob,
   setRiderOnline,
 } from "./rider-jobs";
+export {
+  listDeliveriesForOps,
+  opsCancelDelivery,
+  type OpsDelivery,
+  opsReleaseRider,
+  opsUnlockCodes,
+  WAITING_TOO_LONG_MINUTES,
+} from "./admin";

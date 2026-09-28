@@ -2,20 +2,25 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { enabledVehicleTypes, getMyRiderProfile } from "@/modules/fleet/server";
 import { listCities } from "@/modules/geo/server";
-import { requireSession } from "@/modules/identity/server";
-import { AuthShell } from "@/ui";
+import { getAccountRole, requireSession } from "@/modules/identity/server";
+import { db } from "@/platform/db";
+import { PageTitle } from "../../_components/app-shell";
+import { WrongAccount } from "../../_components/wrong-account";
 import { RiderApplyForm } from "../_components/apply-form";
 
 export const metadata: Metadata = { title: "Ride with QuickReach" };
 
 export default async function RiderApplyPage() {
   const session = await requireSession("/rider/apply");
+  const role = await getAccountRole(db(), session.userId);
+  if (role && role !== "rider") return <WrongAccount role={role} wanted="ride with QuickReach" />;
   const profile = await getMyRiderProfile(session.userId);
   if (profile && profile.status !== "rejected") redirect("/rider");
   const [cities, vehicleTypes] = await Promise.all([listCities(), enabledVehicleTypes()]);
   return (
-    <AuthShell title="Ride with QuickReach" subtitle="Earn by delivering for businesses in your city. Apply here, then we'll meet you to check your documents.">
+    <>
+      <PageTitle sub="Apply here. We'll call you to check your ID and motorcycle papers, then you can start taking jobs.">Ride with QuickReach</PageTitle>
       <RiderApplyForm cities={cities} vehicleTypes={vehicleTypes} />
-    </AuthShell>
+    </>
   );
 }

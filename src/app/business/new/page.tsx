@@ -1,18 +1,31 @@
 import type { Metadata } from "next";
 import { listCities } from "@/modules/geo/server";
-import { requireSession } from "@/modules/identity/server";
+import { getAccountRole, requireSession } from "@/modules/identity/server";
 import { listVendorTypes } from "@/modules/organizations/server";
-import { AuthShell } from "@/ui";
+import { db } from "@/platform/db";
+import { AppShell, PageTitle } from "../../_components/app-shell";
+import { WrongAccount } from "../../_components/wrong-account";
 import { RegisterBusinessForm } from "../_components/register-form";
 
 export const metadata: Metadata = { title: "Register your business" };
 
 export default async function RegisterBusinessPage() {
-  await requireSession("/business/new");
+  const session = await requireSession("/business/new");
+  const role = await getAccountRole(db(), session.userId);
+  if (role && role !== "business") {
+    return (
+      <AppShell homeHref="/home">
+        <WrongAccount role={role} wanted="register a business" />
+      </AppShell>
+    );
+  }
   const [cities, vendorTypes] = await Promise.all([listCities(), listVendorTypes()]);
   return (
-    <AuthShell title="Register your business" subtitle="Tell us about your business. We'll check the details and let you know when you're approved.">
+    <AppShell area="Business" homeHref="/home">
+      <PageTitle back={{ href: "/home", label: "Back" }} sub="We check every business before it can request deliveries. It usually takes a day.">
+        Register your business
+      </PageTitle>
       <RegisterBusinessForm cities={cities} vendorTypes={vendorTypes} />
-    </AuthShell>
+    </AppShell>
   );
 }

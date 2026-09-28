@@ -5,15 +5,15 @@ describe("safe redirects after sign-in", () => {
   it.each([
     ["/ops", "/ops"],
     ["/mfa/setup?next=%2Fops", "/mfa/setup?next=%2Fops"],
-    ["//evil.com", "/account"],
-    ["/\\evil.com", "/account"],
-    ["https://evil.com", "/account"],
-    ["/redirect?to=https://evil.com", "/account"],
-    ["javascript:alert(1)", "/account"],
-    ["/ok\n/evil", "/account"],
-    ["", "/account"],
-    [undefined, "/account"],
-    [["/ops"], "/account"],
+    ["//evil.com", "/home"],
+    ["/\\evil.com", "/home"],
+    ["https://evil.com", "/home"],
+    ["/redirect?to=https://evil.com", "/home"],
+    ["javascript:alert(1)", "/home"],
+    ["/ok\n/evil", "/home"],
+    ["", "/home"],
+    [undefined, "/home"],
+    [["/ops"], "/home"],
   ])("%j -> %s", (input, expected) => {
     expect(safeNextPath(input)).toBe(expected);
   });

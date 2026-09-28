@@ -60,7 +60,7 @@ export async function addBranchAction(organizationId: string, slug: string, _pre
   } catch (error) {
     return errorToFormState(error, { operation: "add_branch", values });
   }
-  revalidatePath(`/business/${slug}`);
+  revalidatePath(`/business/${slug}`, "layout");
   return { ok: true, message: `Branch "${parsed.data.branchName}" added.` };
 }
 
@@ -79,6 +79,6 @@ export async function moveBranchPinAction(organizationId: string, slug: string, 
   } catch (error) {
     return errorToFormState(error, { operation: "move_branch_pin" });
   }
-  revalidatePath(`/business/${slug}`);
+  revalidatePath(`/business/${slug}`, "layout");
   return { ok: true, message: "Branch pin updated." };
 }

@@ -54,7 +54,7 @@ export const totpCodeSchema = z
  * Only same-site relative paths are allowed as post-login destinations.
  * Blocks open redirects such as "//evil.com", "https://evil.com" or "/\\evil.com".
  */
-export function safeNextPath(raw: unknown, fallback = "/account"): string {
+export function safeNextPath(raw: unknown, fallback = "/home"): string {
   if (typeof raw !== "string" || raw.length === 0 || raw.length > 512) return fallback;
   if (!raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) return fallback;
   if (/[\r\n\t]/.test(raw) || raw.includes("://")) return fallback;

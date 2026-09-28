@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Logo } from "./logo";
 
 export function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return <section className={`rounded-[var(--radius-lg)] border border-border bg-bg p-5 ${className}`}>{children}</section>;
@@ -9,9 +9,9 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 px-4 py-10">
       <div className="flex flex-col gap-2">
-        <Link href="/" className="text-sm font-semibold uppercase tracking-wide text-primary">
-          QuickReach
-        </Link>
+        <div className="mb-4">
+          <Logo />
+        </div>
         <h1 className="text-2xl font-bold">{title}</h1>
         {subtitle && <p className="text-fg-muted">{subtitle}</p>}
       </div>

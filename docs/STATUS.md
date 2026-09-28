@@ -1,6 +1,6 @@
 # Build status
 
-Last updated: 28 September 2026, maps for pins, delivery areas and jobs.
+Last updated: 28 September 2026, one role per account, simpler screens, admin deliveries view.
 
 ## Done and tested
 
@@ -30,6 +30,9 @@ Last updated: 28 September 2026, maps for pins, delivery areas and jobs.
 | Rider jobs (pilot) | Approved riders go online at `/rider` and see waiting jobs in their city (pickup area, drop-off area, trip length, fee; the customer's street and phone only after accepting). First to accept gets the job, one job at a time. Collect with the business's pickup code, complete with the customer's delivery code (5 wrong tries locks the job); proof of delivery, status history, audit and events are recorded. A rider can hand a job back before pickup with a reason. The page refreshes itself | integration + screen render tests |
 | Business delivery tracking | The delivery page shows the rider's name, phone and vehicle once assigned, updates by itself, and lets the business cancel until the package is collected | integration + screen render tests |
 | Maps | OpenStreetMap maps (Leaflet): tap to place a pin, with the delivery area drawn as a circle and an instant warning for pins outside it; branch pins can be moved from the business page; admins tap to set the area centre; delivery and rider job pages show pickup and drop-off on a map. Out-of-area errors say how far the pin is from the city centre | integration + screen render tests; checked in a production build |
+| One role per account | An account is an admin, a business, or a rider, never two. Enforced by the database (migration 1200, which also closed the admin's own test business, cancelled its open deliveries and removed its rider record) and with clear messages in the app. New accounts choose "I have a business" or "I want to deliver"; signing in sends each person to their own area | pgTAP + integration + screen render tests |
+| Simpler screens | One frame for every area (logo, Admin / Business / Rider label, Account); business area with Deliveries and Branches tabs, deliveries first; delivery page with a 4-step progress bar; rider job page step by step; account page for settings and sign out; new front page. Marketplace choice hidden until it exists | screen render tests; screenshots reviewed |
+| Admin deliveries | `/ops/deliveries`: everything happening now or in the last 24 hours, stuck and locked jobs first, updating every 20 seconds. Admins can unlock codes, remove an unresponsive rider, or cancel before pickup, each with a recorded reason | integration + screen render tests |
 | Design system (start) | Colour tokens with dark mode, buttons, form fields with accessible errors, alerts, cards | used by all screens |
 
 ## Not built yet
@@ -40,7 +43,7 @@ Nothing below exists in working form. It is planned in the later phases.
 - Our own rate limiting on sign-in (Supabase's built-in limits apply for now).
 - Rider document uploads (checks are done in person for now).
 - Automatic dispatch (offering each job to the best nearby rider). The pilot uses an open job list instead.
-- Live rider location and map tracking; failed-delivery and return flow (riders call QuickReach for now); photo proof; unlocking a job after too many wrong codes (needs an admin screen).
+- Live rider location and map tracking; failed-delivery and return flow (riders call QuickReach for now); photo proof; 
 - Notifying riders of new jobs by SMS or push (riders keep the page open for now).
 - Products and the marketplace, customer ordering.
 - Payment for deliveries (during the pilot, fees are settled outside the app).

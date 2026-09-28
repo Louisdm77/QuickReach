@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCanBecome } from "@/modules/identity/server";
 import { type Actor, authorize, platformCityScope } from "@/modules/access";
 import { db, type Tx, withTransaction } from "@/platform/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
@@ -51,6 +52,7 @@ async function insertBranch(tx: Tx, organizationId: string, vendorId: string, in
 
 export async function registerBusiness(userId: string, input: RegisterBusinessInput, requestId: string): Promise<{ slug: string }> {
   return withTransaction({ actorId: userId, actorType: "user", requestId }, async (tx) => {
+    await assertCanBecome(tx, userId, "business");
     const [pending] = await tx<{ n: number }[]>`
       select count(*)::int as n from org.organizations where created_by = ${userId} and status = 'pending_verification'`;
     if ((pending?.n ?? 0) >= MAX_PENDING_APPLICATIONS) {

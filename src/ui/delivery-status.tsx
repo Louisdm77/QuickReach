@@ -23,3 +23,33 @@ export function DeliveryStatusBadge({ status }: { status: string }) {
   const s = LABELS[status] ?? { label: status, tone: "bg-surface text-fg-muted" };
   return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${s.tone}`}>{s.label}</span>;
 }
+
+const STEPS = ["Booked", "Rider coming", "Picked up", "Delivered"] as const;
+const STEP_OF: Record<string, number> = {
+  pending: 0,
+  searching_for_driver: 0,
+  assigned: 1,
+  at_pickup: 1,
+  picked_up: 2,
+  in_transit: 2,
+  delivered: 3,
+};
+
+/** Four-step progress bar for the normal journey. Other outcomes (cancelled, failed) show nothing. */
+export function DeliveryProgress({ status }: { status: string }) {
+  const current = STEP_OF[status];
+  if (current === undefined) return null;
+  return (
+    <ol className="grid grid-cols-4 gap-1" aria-label={`Progress: ${deliveryStatusLabel(status)}`}>
+      {STEPS.map((step, i) => {
+        const done = i <= current;
+        return (
+          <li key={step} className="flex flex-col gap-1.5" aria-current={i === current ? "step" : undefined}>
+            <span className={`h-2 rounded-full ${done ? "bg-primary" : "bg-border"}`} />
+            <span className={`text-xs ${i === current ? "font-bold text-fg" : done ? "text-fg-muted" : "text-fg-muted/70"}`}>{step}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}

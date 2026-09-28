@@ -1,4 +1,5 @@
 import "server-only";
+import { assertCanBecome } from "@/modules/identity/server";
 import { type Actor, platformCityScope } from "@/modules/access";
 import { db, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
@@ -46,6 +47,7 @@ export async function applyAsRider(userId: string, input: RiderApplicationInput,
   }
 
   await withTransaction({ actorId: userId, actorType: "user", requestId }, async (tx) => {
+    await assertCanBecome(tx, userId, "rider");
     const [city] = await tx`
       select 1 from geo.cities c join geo.regions r on r.id = c.region_id join geo.countries co on co.code = r.country_code
       where c.id = ${input.cityId} and co.is_active`;
