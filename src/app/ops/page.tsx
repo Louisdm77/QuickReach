@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { getActor } from "@/modules/identity/server";
 import { getOperationsOverview, launchReadiness } from "@/modules/operations/server";
 import { Alert, Card } from "@/ui";
@@ -32,12 +33,17 @@ export default async function OpsOverviewPage() {
     );
   }
 
-  const needsAttention = [
-    overview.deliveries.unassigned > 0 && `${overview.deliveries.unassigned} deliveries waiting for a rider`,
-    overview.deliveries.failedToday > 0 && `${overview.deliveries.failedToday} failed deliveries today`,
-    overview.documentsAwaitingReview > 0 && `${overview.documentsAwaitingReview} rider documents awaiting review`,
-    overview.businesses.pendingVerification > 0 && `${overview.businesses.pendingVerification} businesses awaiting verification`,
-  ].filter((x): x is string => typeof x === "string");
+  const needsAttention: { text: string; href?: "/ops/businesses" | "/ops/riders" }[] = [
+    overview.businesses.pendingVerification > 0
+      ? { text: `${overview.businesses.pendingVerification} businesses waiting for review`, href: "/ops/businesses" as const }
+      : null,
+    overview.riders.pendingVerification > 0
+      ? { text: `${overview.riders.pendingVerification} riders waiting for review`, href: "/ops/riders" as const }
+      : null,
+    overview.deliveries.unassigned > 0 ? { text: `${overview.deliveries.unassigned} deliveries waiting for a rider` } : null,
+    overview.deliveries.failedToday > 0 ? { text: `${overview.deliveries.failedToday} failed deliveries today` } : null,
+    overview.documentsAwaitingReview > 0 ? { text: `${overview.documentsAwaitingReview} rider documents awaiting review` } : null,
+  ].filter((x): x is { text: string; href?: "/ops/businesses" | "/ops/riders" } => x !== null);
 
   return (
     <div className="flex flex-col gap-6">
@@ -58,8 +64,16 @@ export default async function OpsOverviewPage() {
         {needsAttention.length > 0 ? (
           <ul className="flex flex-col gap-2">
             {needsAttention.map((item) => (
-              <li key={item}>
-                <Alert tone="warning">{item}</Alert>
+              <li key={item.text}>
+                <Alert tone="warning">
+                  {item.href ? (
+                    <Link href={item.href} className="font-medium underline underline-offset-4">
+                      {item.text}
+                    </Link>
+                  ) : (
+                    item.text
+                  )}
+                </Alert>
               </li>
             ))}
           </ul>

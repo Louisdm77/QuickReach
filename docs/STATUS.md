@@ -1,6 +1,6 @@
 # Build status
 
-Last updated: 27 September 2026, accounts and admin access (phases 4 and 5, first part).
+Last updated: 28 September 2026, business and rider onboarding with admin approval.
 
 ## Done and tested
 
@@ -21,6 +21,9 @@ Last updated: 27 September 2026, accounts and admin access (phases 4 and 5, firs
 | Two-step verification | Authenticator-app (TOTP) setup and verification; required for all QuickReach staff before the operations center opens | unit; live flow to be confirmed on staging |
 | Admin access | Operations center at `/ops`: 404 for anyone without a staff role; owner made super admin with the "Grant platform admin" GitHub workflow (audited) | integration tests |
 | Operations overview | Live counts (orders, deliveries, riders, businesses, documents to review), "needs attention" list, and per-city launch readiness, all read from the database and limited to the staff member's cities | integration tests against a real database |
+| Business registration | Any signed-in person can register a business with its first branch (address, landmark, phone, GPS or pasted map pin checked to be inside the chosen city), becomes its owner, and can add branches; business page shows review status | integration + screen render tests |
+| Rider applications | Apply with phone, city, vehicle and plate (only vehicle types switched on, motorcycles at launch); re-apply after a rejection; rider page shows status | integration + screen render tests |
+| Admin approvals | `/ops/businesses` and `/ops/riders` queues: approve or reject with a note, riders only after confirming in-person document checks; city-limited reviewers only see their cities; decisions are one-time, audited and emitted as events | integration tests |
 | Design system (start) | Colour tokens with dark mode, buttons, form fields with accessible errors, alerts, cards | used by all screens |
 
 ## Not built yet
@@ -29,7 +32,9 @@ Nothing below exists in working form. It is planned in the later phases.
 
 - Phone number + SMS code sign-in (needs an SMS provider).
 - Our own rate limiting on sign-in (Supabase's built-in limits apply for now).
-- Operations center sections beyond the overview (live map, orders, riders, businesses, exceptions), customer app, business dashboard, rider app.
+- Rider document uploads (checks are done in person for now), riders going online and receiving jobs.
+- Businesses requesting deliveries, products and the marketplace, customer ordering.
+- Operations center live map, orders and exceptions.
 - Domain services that write data (placing orders, creating deliveries, dispatch, payments, settlements).
 - Paystack, SMS, maps and notification provider integrations.
 - The outbox worker and scheduled jobs.

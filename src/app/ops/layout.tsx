@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getProfile, requirePlatformStaff } from "@/modules/identity/server";
 import { Button } from "@/ui";
 import { signOutAction } from "../(auth)/actions";
+import { OpsNav } from "./_components/ops-nav";
 
 export const metadata: Metadata = { title: { default: "Operations", template: "%s · QuickReach Operations" }, robots: { index: false } };
 
@@ -32,6 +33,9 @@ export default async function OpsLayout({ children }: LayoutProps<"/ops">) {
               </Button>
             </form>
           </div>
+        </div>
+        <div className="mx-auto w-full max-w-6xl px-4 pb-2">
+          <OpsNav />
         </div>
       </header>
       <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">{children}</div>

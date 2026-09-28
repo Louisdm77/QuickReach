@@ -11,7 +11,9 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    // Database integration tests share one database: run files one at a time when it is configured.
+    fileParallelism: !process.env.TEST_DATABASE_URL,
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     coverage: {
       provider: "v8",
       include: ["src/platform/**", "src/modules/**"],

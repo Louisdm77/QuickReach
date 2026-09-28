@@ -53,4 +53,4 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Database integration tests
-        run: npx vitest run src/modules/operations
+        run: npx vitest run db.test

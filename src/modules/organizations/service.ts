@@ -1,0 +1,271 @@
+import "server-only";
+import { type Actor, authorize, platformCityScope } from "@/modules/access";
+import { db, type Tx, withTransaction } from "@/platform/db";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
+import { emitEvent, recordAudit } from "@/platform/events";
+import { referenceCode } from "@/platform/ids";
+import type { BranchInput, RegisterBusinessInput } from "./validation";
+import { slugify } from "./validation";
+
+/**
+ * Business (organization + vendor + branches) lifecycle.
+ * Every function takes the verified actor and checks authorization itself.
+ */
+
+const MAX_PENDING_APPLICATIONS = 3;
+
+async function assertCityAndPin(tx: Tx, input: BranchInput): Promise<void> {
+  const [city] = await tx<{ ok: boolean; country_active: boolean }[]>`
+    select geo.is_near_city(extensions.st_setsrid(extensions.st_makepoint(${input.longitude}, ${input.latitude}), 4326), c.id) as ok,
+           co.is_active as country_active
+    from geo.cities c
+    join geo.regions r on r.id = c.region_id
+    join geo.countries co on co.code = r.country_code
+    where c.id = ${input.cityId}`;
+  if (!city || !city.country_active) throw ValidationError("branch.city_unavailable", "QuickReach isn't available in that city yet.");
+  if (!city.ok) {
+    throw ValidationError("branch.location_outside_city", "That map location is not in the city you chose. Set the pin at the branch itself.", [
+      { field: "latitude", issue: "Location is outside the chosen city." },
+    ]);
+  }
+}
+
+async function insertBranch(tx: Tx, organizationId: string, vendorId: string, input: BranchInput, code: string): Promise<string> {
+  const [address] = await tx<{ id: string }[]>`
+    insert into geo.addresses (organization_id, label, line1, area, landmark, city_id, contact_phone_e164)
+    values (${organizationId}, ${input.branchName}, ${input.line1}, ${input.area}, ${input.landmark}, ${input.cityId}, ${input.phone})
+    returning id`;
+  const point = tx`extensions.st_setsrid(extensions.st_makepoint(${input.longitude}, ${input.latitude}), 4326)`;
+  await tx`
+    insert into geo.locations (address_id, point, source, accuracy_m, verification)
+    values (${address!.id}, ${point}, ${input.accuracyM !== null && input.accuracyM !== undefined ? "gps" : "map_pin"},
+            ${input.accuracyM ?? null}, 'customer_confirmed')`;
+  const [branch] = await tx<{ id: string }[]>`
+    insert into org.vendor_branches (organization_id, vendor_id, name, code, address_id, point, city_id, phone_e164)
+    values (${organizationId}, ${vendorId}, ${input.branchName}, ${code}, ${address!.id}, ${point}, ${input.cityId}, ${input.phone})
+    returning id`;
+  return branch!.id;
+}
+
+// --------------------------------------------------------------- register
+
+export async function registerBusiness(userId: string, input: RegisterBusinessInput, requestId: string): Promise<{ slug: string }> {
+  return withTransaction({ actorId: userId, actorType: "user", requestId }, async (tx) => {
+    const [pending] = await tx<{ n: number }[]>`
+      select count(*)::int as n from org.organizations where created_by = ${userId} and status = 'pending_verification'`;
+    if ((pending?.n ?? 0) >= MAX_PENDING_APPLICATIONS) {
+      throw ConflictError("organization.too_many_pending", "You already have businesses waiting for review. Please wait for them to be checked.");
+    }
+
+    const [type] = await tx`select 1 from org.vendor_types where code = ${input.vendorType} and is_active`;
+    if (!type) throw ValidationError("organization.vendor_type_invalid", "Choose the kind of business.", [{ field: "vendorType", issue: "Unknown type." }]);
+
+    await assertCityAndPin(tx, input);
+    const [country] = await tx<{ code: string }[]>`
+      select r.country_code as code from geo.cities c join geo.regions r on r.id = c.region_id where c.id = ${input.cityId}`;
+
+    // Readable, unique slug: the name, plus a short random suffix only if taken.
+    const base = slugify(input.businessName);
+    const taken = await tx<{ slug: string }[]>`select slug::text as slug from org.organizations where slug = ${base}`;
+    const slug = taken.length === 0 ? base : `${base.slice(0, 40)}-${referenceCode("QR", 4).slice(3).toLowerCase()}`;
+
+    const [org] = await tx<{ id: string }[]>`
+      insert into org.organizations (slug, display_name, country_code, status, contact_phone_e164, created_by)
+      values (${slug}, ${input.businessName}, ${country!.code}, 'pending_verification', ${input.phone}, ${userId})
+      returning id`;
+    const [vendor] = await tx<{ id: string }[]>`
+      insert into org.vendors (organization_id, vendor_type_code, sells_on_marketplace, uses_logistics, status)
+      values (${org!.id}, ${input.vendorType}, ${input.sellsOnMarketplace}, ${input.usesLogistics}, 'draft')
+      returning id`;
+    await tx`
+      insert into org.organization_members (organization_id, user_id, role_code, all_branches, status)
+      values (${org!.id}, ${userId}, 'owner', true, 'active')`;
+    const branchId = await insertBranch(tx, org!.id, vendor!.id, input, slugify(input.branchName, 30));
+
+    await recordAudit(tx, { actorId: userId, organizationId: org!.id, action: "organization.registered", resourceType: "organization", resourceId: org!.id, after: { slug, vendorType: input.vendorType } });
+    await emitEvent(tx, { type: "organization.registered", aggregateType: "organization", aggregateId: org!.id, organizationId: org!.id, payload: { slug, branchId } });
+    return { slug };
+  });
+}
+
+// ------------------------------------------------------------ member views
+
+export type MyBusiness = { slug: string; name: string; status: string; role: string; reviewNote: string | null };
+
+export async function listMyBusinesses(userId: string): Promise<MyBusiness[]> {
+  const rows = await db()<MyBusiness[]>`
+    select o.slug::text as slug, o.display_name as name, o.status, m.role_code as role, o.review_note as "reviewNote"
+    from org.organization_members m join org.organizations o on o.id = m.organization_id
+    where m.user_id = ${userId} and m.status = 'active'
+    order by o.created_at`;
+  return [...rows];
+}
+
+export type BusinessOverview = {
+  id: string;
+  slug: string;
+  name: string;
+  status: string;
+  reviewNote: string | null;
+  vendorType: string;
+  vendorTypeName: string;
+  sellsOnMarketplace: boolean;
+  usesLogistics: boolean;
+  canManageBranches: boolean;
+  branches: { id: string; name: string; line1: string; area: string | null; landmark: string | null; city: string; phone: string | null }[];
+};
+
+export async function getBusinessOverview(actor: Actor, slug: string): Promise<BusinessOverview> {
+  const sql = db();
+  const [org] = await sql<Omit<BusinessOverview, "branches" | "canManageBranches">[]>`
+    select o.id, o.slug::text as slug, o.display_name as name, o.status, o.review_note as "reviewNote",
+           v.vendor_type_code as "vendorType", t.name as "vendorTypeName",
+           v.sells_on_marketplace as "sellsOnMarketplace", v.uses_logistics as "usesLogistics"
+    from org.organizations o
+    join org.vendors v on v.organization_id = o.id
+    join org.vendor_types t on t.code = v.vendor_type_code
+    where o.slug = ${slug}`;
+  // Same answer for "does not exist" and "not yours" (no probing of business names).
+  if (!org) throw NotFoundError("organization");
+  const membership = actor.memberships.find((m) => m.organizationId === org.id);
+  if (!membership) throw NotFoundError("organization");
+
+  const branches = await sql<BusinessOverview["branches"]>`
+    select b.id, b.name, a.line1, a.area, a.landmark, c.name as city, b.phone_e164 as phone
+    from org.vendor_branches b
+    join geo.addresses a on a.id = b.address_id
+    join geo.cities c on c.id = b.city_id
+    where b.organization_id = ${org.id} and b.is_active
+    order by b.created_at`;
+  const visible = membership.branchIds === null ? [...branches] : branches.filter((b) => membership.branchIds?.includes(b.id));
+  const canManageBranches = (() => {
+    try {
+      authorize(actor, "branches.manage", { organizationId: org.id });
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  return { ...org, branches: visible, canManageBranches };
+}
+
+export async function addBranch(actor: Actor, organizationId: string, input: BranchInput, requestId: string): Promise<void> {
+  authorize(actor, "branches.manage", { organizationId });
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const [org] = await tx<{ status: string }[]>`select status from org.organizations where id = ${organizationId} for update`;
+    if (!org || org.status === "closed" || org.status === "suspended") throw ForbiddenError("organization.not_editable");
+    const [vendor] = await tx<{ id: string }[]>`select id from org.vendors where organization_id = ${organizationId}`;
+    await assertCityAndPin(tx, input);
+    const [{ n } = { n: 0 }] = await tx<{ n: number }[]>`select count(*)::int as n from org.vendor_branches where organization_id = ${organizationId}`;
+    if (n >= 50) throw ConflictError("organization.branch_limit", "Contact QuickReach to add more than 50 branches.");
+    let code = slugify(input.branchName, 30);
+    const clash = await tx`select 1 from org.vendor_branches where organization_id = ${organizationId} and code = ${code}`;
+    if (clash.length > 0) code = `${code.slice(0, 25)}-${n + 1}`;
+    const branchId = await insertBranch(tx, organizationId, vendor!.id, input, code);
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "branch.created", resourceType: "branch", resourceId: branchId, after: { name: input.branchName } });
+  });
+}
+
+// ---------------------------------------------------------------- review
+
+export type BusinessApplication = {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+  vendorTypeName: string;
+  sellsOnMarketplace: boolean;
+  usesLogistics: boolean;
+  contactPhone: string | null;
+  ownerName: string;
+  ownerEmail: string | null;
+  createdAt: Date;
+  reviewedAt: Date | null;
+  reviewNote: string | null;
+  branches: { name: string; line1: string; area: string | null; landmark: string | null; city: string; latitude: number; longitude: number }[];
+};
+
+export async function listBusinessApplications(actor: Actor, status: "pending_verification" | "reviewed"): Promise<BusinessApplication[]> {
+  const scope = platformCityScope(actor, "platform.vendors.verify");
+  if (scope === "none") throw ForbiddenError("organization.review_forbidden");
+  const all = scope === "all";
+  const cities = all ? [] : scope;
+  const sql = db();
+
+  const rows = await sql<Omit<BusinessApplication, "branches">[]>`
+    select o.id, o.display_name as name, o.slug::text as slug, o.status, t.name as "vendorTypeName",
+           v.sells_on_marketplace as "sellsOnMarketplace", v.uses_logistics as "usesLogistics",
+           o.contact_phone_e164 as "contactPhone", u.display_name as "ownerName", u.email::text as "ownerEmail",
+           o.created_at as "createdAt", o.reviewed_at as "reviewedAt", o.review_note as "reviewNote"
+    from org.organizations o
+    join org.vendors v on v.organization_id = o.id
+    join org.vendor_types t on t.code = v.vendor_type_code
+    join identity.users u on u.id = o.created_by
+    where o.is_demo = false
+      and ${status === "pending_verification" ? sql`o.status = 'pending_verification'` : sql`o.status in ('active', 'rejected') and o.reviewed_at is not null`}
+      and (${all} or exists (select 1 from org.vendor_branches b where b.organization_id = o.id and b.city_id = any(${sql.array(cities)}::uuid[])))
+    order by ${status === "pending_verification" ? sql`o.created_at asc` : sql`o.reviewed_at desc`}
+    limit 100`;
+  if (rows.length === 0) return [];
+
+  const branches = await sql<(BusinessApplication["branches"][number] & { organization_id: string })[]>`
+    select b.organization_id, b.name, a.line1, a.area, a.landmark, c.name as city,
+           extensions.st_y(b.point) as latitude, extensions.st_x(b.point) as longitude
+    from org.vendor_branches b
+    join geo.addresses a on a.id = b.address_id
+    join geo.cities c on c.id = b.city_id
+    where b.organization_id = any(${sql.array(rows.map((r) => r.id))}::uuid[])
+    order by b.created_at`;
+  return rows.map((r) => ({
+    ...r,
+    branches: branches.filter((b) => b.organization_id === r.id).map(({ organization_id: _o, ...b }) => b),
+  }));
+}
+
+export async function reviewBusiness(
+  actor: Actor,
+  organizationId: string,
+  decision: { decision: "approve" | "reject"; note: string | null },
+  requestId: string,
+): Promise<void> {
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const [org] = await tx<{ id: string; status: string; city_ids: string[] }[]>`
+      select o.id, o.status, array(select b.city_id from org.vendor_branches b where b.organization_id = o.id) as city_ids
+      from org.organizations o where o.id = ${organizationId} for update`;
+    if (!org) throw NotFoundError("organization");
+
+    // City-limited reviewers may only decide on businesses in their cities.
+    const scope = platformCityScope(actor, "platform.vendors.verify");
+    const allowed = scope === "all" || (scope !== "none" && org.city_ids.some((c) => scope.includes(c)));
+    if (!allowed) throw ForbiddenError("organization.review_forbidden", { organizationId });
+
+    // Two reviewers clicking at once: the second sees it is already decided.
+    if (org.status !== "pending_verification") {
+      throw ConflictError("organization.already_reviewed", "This business has already been reviewed.");
+    }
+
+    if (decision.decision === "approve") {
+      await tx`
+        update org.organizations
+        set status = 'active', verified_at = now(), verified_by = ${actor.userId},
+            reviewed_at = now(), reviewed_by = ${actor.userId}, review_note = ${decision.note}
+        where id = ${organizationId}`;
+      await tx`update org.vendors set status = 'active' where organization_id = ${organizationId}`;
+    } else {
+      await tx`
+        update org.organizations
+        set status = 'rejected', reviewed_at = now(), reviewed_by = ${actor.userId}, review_note = ${decision.note}
+        where id = ${organizationId}`;
+    }
+    const action = decision.decision === "approve" ? "organization.approved" : "organization.rejected";
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action, resourceType: "organization", resourceId: organizationId, reason: decision.note });
+    await emitEvent(tx, { type: action, aggregateType: "organization", aggregateId: organizationId, organizationId, payload: { note: decision.note } });
+  });
+}
+
+export type VendorTypeOption = { code: string; name: string };
+
+export async function listVendorTypes(): Promise<VendorTypeOption[]> {
+  const rows = await db()<VendorTypeOption[]>`select code, name from org.vendor_types where is_active order by name`;
+  return [...rows];
+}
