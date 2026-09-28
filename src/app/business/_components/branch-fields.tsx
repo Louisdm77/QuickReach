@@ -43,7 +43,7 @@ export function BranchFields({
         error={errors?.latitude ?? errors?.longitude}
         center={city?.center ?? null}
         area={city?.deliveryArea ?? null}
-        intro="Search your address or a landmark, then tap the map exactly where your shop is. Riders use this pin to find you."
+        intro="Search your address or a landmark, then move the map until the red pin is exactly on your shop. Riders use this pin to find you."
         gpsHint="Best if you are standing at the branch right now."
       />
     </>

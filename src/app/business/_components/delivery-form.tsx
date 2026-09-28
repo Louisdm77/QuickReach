@@ -57,7 +57,7 @@ export function DeliveryRequestForm({ organizationId, slug, branches }: { organi
           error={e?.latitude ?? e?.longitude}
           area={branch?.area ?? null}
           pickup={branch ? { latitude: branch.latitude, longitude: branch.longitude, label: branch.name } : null}
-          intro="Search the customer's address or a landmark near them, then check the pin. You can also tap the map, or paste the location they send you on WhatsApp (under Other ways)."
+          intro="Search the customer's address or a landmark near them, then check the red pin is on the right place (move the map to adjust). You can also paste the location they send you on WhatsApp (under Other ways)."
           gpsHint="Only if you are at the customer's place right now. Otherwise the pin lands where you are."
         />
       </section>

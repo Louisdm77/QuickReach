@@ -34,6 +34,7 @@ export function MapView({
   fitOnce = false,
   label,
   className = "h-64",
+  centerPin,
 }: {
   center: LatLng;
   zoom?: number;
@@ -46,17 +47,25 @@ export function MapView({
   fitOnce?: boolean;
   label: string;
   className?: string;
+  /**
+   * A pin fixed in the middle of the map: the person moves the map under it
+   * (or taps a spot to bring it there), and the map's centre is reported.
+   * Easier on phones than tapping exactly. `set` is whether a pin is chosen yet.
+   */
+  centerPin?: { set: boolean; onMove: (point: LatLng) => void };
 }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<Leaflet.Map | null>(null);
   const lib = useRef<typeof Leaflet | null>(null);
   const layer = useRef<Leaflet.LayerGroup | null>(null);
   const pick = useRef(onPick);
+  const centered = useRef(centerPin);
   const fitted = useRef(false);
   const [ready, setReady] = useState(false);
   useEffect(() => {
     pick.current = onPick;
-  }, [onPick]);
+    centered.current = centerPin;
+  }, [onPick, centerPin]);
 
   useEffect(() => {
     let cancelled = false;
@@ -67,7 +76,27 @@ export function MapView({
       const m = L.map(box.current, { center: [center.latitude, center.longitude], zoom, scrollWheelZoom: false, attributionControl: true });
       L.tileLayer(MAP_TILES.url, { attribution: MAP_TILES.attribution, maxZoom: MAP_TILES.maxZoom }).addTo(m);
       layer.current = L.layerGroup().addTo(m);
-      m.on("click", (e: Leaflet.LeafletMouseEvent) => pick.current?.({ latitude: e.latlng.lat, longitude: e.latlng.lng }));
+      // Centre-pin mode: only moves the person makes count until a pin is chosen
+      // (so the map fitting itself at the start doesn't choose a spot for them).
+      let userMove = false;
+      m.on("dragstart", () => {
+        userMove = true;
+      });
+      m.on("moveend", () => {
+        const cp = centered.current;
+        if (!cp || !(userMove || cp.set)) return;
+        userMove = false;
+        const c = m.getCenter();
+        cp.onMove({ latitude: c.lat, longitude: c.lng });
+      });
+      m.on("click", (e: Leaflet.LeafletMouseEvent) => {
+        if (centered.current) {
+          userMove = true;
+          m.panTo(e.latlng);
+          return;
+        }
+        pick.current?.({ latitude: e.latlng.lat, longitude: e.latlng.lng });
+      });
       map.current = m;
       setReady(true);
     });
@@ -99,7 +128,7 @@ export function MapView({
     for (const mk of markers) {
       const [variable, fallback] = TONE_VAR[mk.tone];
       L.circleMarker([mk.latitude, mk.longitude], { radius: mk.tone === "pin" || mk.tone === "rider" ? 10 : 8, color: "#ffffff", weight: 3, fillColor: cssColor(variable, fallback), fillOpacity: 1 })
-        .bindTooltip(mk.label, { permanent: markers.length > 1, direction: "top", offset: [0, -8] })
+        .bindTooltip(mk.label, { permanent: markers.length > 1 || (Boolean(centerPin) && mk.tone === "pickup"), direction: "top", offset: [0, -8] })
         .addTo(group);
       bounds.push([mk.latitude, mk.longitude]);
     }
@@ -125,12 +154,30 @@ export function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, fit, viewKey]);
 
-  return (
+  const mapBox = (
     <div
       ref={box}
       role="region"
       aria-label={label}
       className={`relative z-0 w-full overflow-hidden rounded-[var(--radius-md)] border border-border bg-surface ${className}`}
     />
+  );
+  if (!centerPin) return mapBox;
+  return (
+    <div className="relative">
+      {mapBox}
+      {/* The pin's point sits exactly on the map's centre. */}
+      <div className="pointer-events-none absolute left-1/2 top-1/2 z-[1000] -translate-x-1/2 -translate-y-full" aria-hidden>
+        <svg viewBox="0 0 32 44" className={`h-11 w-8 drop-shadow-md ${centerPin.set ? "" : "opacity-60"}`}>
+          <path d="M16 43C16 43 2 26.5 2 16a14 14 0 0 1 28 0c0 10.5-14 27-14 27Z" className="fill-danger stroke-bg" strokeWidth="2.5" />
+          <circle cx="16" cy="16" r="5.5" className="fill-bg" />
+        </svg>
+      </div>
+      {!centerPin.set && (
+        <p className="pointer-events-none absolute inset-x-3 bottom-8 z-[1000] rounded-[var(--radius-md)] bg-fg/85 px-3 py-2 text-center text-sm font-medium text-bg">
+          Move the map until the pin is on the place, or tap the place
+        </p>
+      )}
+    </div>
   );
 }

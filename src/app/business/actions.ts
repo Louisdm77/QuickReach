@@ -73,7 +73,7 @@ export async function moveBranchPinAction(organizationId: string, slug: string, 
     longitude: formText(form, "longitude") || undefined,
     accuracyM: formText(form, "accuracyM") || null,
   });
-  if (!parsed.success) return { fieldErrors: { latitude: "Tap the map to place the pin first." } };
+  if (!parsed.success) return { fieldErrors: { latitude: "Set the location on the map first." } };
   try {
     await updateBranchLocation(actor, organizationId, formText(form, "branchId"), parsed.data, await currentRequestId());
   } catch (error) {

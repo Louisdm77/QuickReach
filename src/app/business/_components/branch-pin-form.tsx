@@ -38,7 +38,7 @@ export function BranchPin({
               defaultValue={{ ...here, accuracyM: null }}
               area={area}
               error={state.fieldErrors?.latitude}
-              intro={`Tap the map exactly where ${branch.name} is.`}
+              intro={`Move the map until the red pin is exactly on ${branch.name}.`}
               gpsHint="Best if you are standing at the branch right now."
             />
             <SubmitButton pendingLabel="Saving...">Save new pin</SubmitButton>

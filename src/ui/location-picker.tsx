@@ -21,7 +21,8 @@ export function parseCoordinates(text: string): Point | null {
 }
 
 /**
- * Captures a location for a branch or a customer's address: tap the map, use
+ * Captures a location for a branch or a customer's address: move the map under
+ * the centre pin (or tap a spot), search, use
  * the phone's GPS (only when standing at the place), or paste a location from
  * a maps app. The delivery area is drawn on the map and a pin outside it is
  * flagged at once; the server re-checks everything.
@@ -33,7 +34,7 @@ export function LocationPicker({
   center,
   pickup,
   gpsHint = "Only if you are standing at the place right now.",
-  intro = "Tap the map where the place is. Zoom in to be exact.",
+  intro = "Move the map until the red pin is exactly on the place, or tap the place. Zoom in to be exact.",
   search,
 }: {
   error?: string | undefined;
@@ -100,7 +101,7 @@ export function LocationPicker({
     justChose.current = true;
     setQuery(r.label);
     setResults(null);
-    setStatus("Pin moved there. Check it's exactly right on the map, and tap to adjust.");
+    setStatus("Pin moved there. Check it's exactly right, and move the map to adjust.");
   }
 
   function place(p: Point, moveView: boolean) {
@@ -110,7 +111,7 @@ export function LocationPicker({
 
   function locateWithGps() {
     if (!("geolocation" in navigator)) {
-      setStatus("This device can't share its location. Tap the map instead.");
+      setStatus("This device can't share its location. Move the map to the place instead.");
       return;
     }
     setStatus("Finding your location...");
@@ -119,7 +120,7 @@ export function LocationPicker({
         place({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracyM: Math.round(pos.coords.accuracy) }, true);
         setStatus(null);
       },
-      () => setStatus("We couldn't get your location. Allow location access, or tap the map instead."),
+      () => setStatus("We couldn't get your location. Allow location access, or move the map to the place instead."),
       { enableHighAccuracy: true, timeout: 20_000, maximumAge: 0 },
     );
   }
@@ -139,7 +140,6 @@ export function LocationPicker({
   const outside = away !== null && area ? away > area.radiusKm : false;
   const markers: MapMarker[] = [
     ...(pickup ? [{ latitude: pickup.latitude, longitude: pickup.longitude, label: pickup.label, tone: "pickup" as const }] : []),
-    ...(point ? [{ latitude: point.latitude, longitude: point.longitude, label: "Pin", tone: "pin" as const }] : []),
   ];
   const errorId = error ? "location-error" : undefined;
   return (
@@ -174,7 +174,7 @@ export function LocationPicker({
             <div id="place-results" className="rounded-[var(--radius-md)] border border-border bg-bg shadow-sm" role="listbox" aria-label="Search results">
               {searching && !results && <p className="p-3 text-sm text-fg-muted">Searching...</p>}
               {results?.length === 0 && (
-                <p className="p-3 text-sm text-fg-muted">No matches. Try a nearby landmark or the area name, or tap the map.</p>
+                <p className="p-3 text-sm text-fg-muted">No matches. Try a nearby landmark or the area name, or move the map to the place.</p>
               )}
               {results?.map((r, i) => (
                 <button
@@ -199,20 +199,25 @@ export function LocationPicker({
         circle={area ?? null}
         markers={markers}
         fitOnce={!defaultValue && Boolean(area || pickup)}
-        onPick={(p) => {
-          place({ ...p, accuracyM: null }, false);
-          setStatus(null);
+        centerPin={{
+          set: point !== null,
+          onMove: (p) => {
+            // The map reports its centre after every move; ignore the echo of a move we made.
+            if (point && Math.abs(point.latitude - p.latitude) < 1e-6 && Math.abs(point.longitude - p.longitude) < 1e-6) return;
+            place({ ...p, accuracyM: null }, false);
+            setStatus(null);
+          },
         }}
-        label="Map. Tap to place the pin."
-        className="h-72"
+        label="Map. Move the map or tap to place the pin."
+        className="h-80"
       />
       {point ? (
         <p className="text-sm" role="status">
-          Pin set at {point.latitude.toFixed(5)}, {point.longitude.toFixed(5)}
-          {point.accuracyM !== null ? ` (GPS, accurate to about ${point.accuracyM} m)` : ""}.
+          <span className="font-semibold text-success">✓ Location set</span> ({point.latitude.toFixed(5)}, {point.longitude.toFixed(5)}
+          {point.accuracyM !== null ? `, GPS, accurate to about ${point.accuracyM} m` : ""}). Move the map to adjust.
         </p>
       ) : (
-        <p className="text-sm text-fg-muted">No pin yet.</p>
+        <p className="text-sm font-medium text-danger">No location yet: move the map or tap the place.</p>
       )}
       {outside && away !== null && area && (
         <p className="text-sm text-danger" role="alert">
