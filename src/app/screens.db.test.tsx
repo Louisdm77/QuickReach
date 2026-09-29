@@ -29,6 +29,11 @@ vi.mock("next/navigation", async (importOriginal) => ({
 }));
 // Pages schedule text sending with after(), which needs a live request; not in these renders.
 vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), after: () => undefined }));
+// No request here either: no cookies (so the light/dark choice is "like my phone").
+vi.mock("next/headers", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/headers")>()),
+  cookies: async () => ({ get: () => undefined }),
+}));
 vi.mock("@/platform/supabase", () => ({
   supabaseServer: async () => ({ auth: { mfa: { listFactors: async () => ({ data: { totp: [], all: [] } }) } } }),
 }));
@@ -133,7 +138,9 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const { default: Branches } = await import("./business/[slug]/branches/page");
     expect(await render(Branches({ params: Promise.resolve({ slug }) } as never))).toContain("Beside the bank");
     const { default: Account } = await import("./account/page");
-    expect(await render(Account({ searchParams: Promise.resolve({}) } as never))).toContain("Business");
+    const account = await render(Account({ searchParams: Promise.resolve({}) } as never));
+    expect(account).toContain("Business");
+    expect(account).toContain("Like my phone"); // light / dark switch
 
     // One role per account: the owner can't also apply as a rider.
     const { default: RiderApply } = await import("./rider/apply/page");

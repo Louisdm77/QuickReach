@@ -28,8 +28,10 @@
   --radius-lg: 22px;
 }
 
+/* Dark colours: when the phone is in dark mode (unless the person chose light),
+   or when the person chose dark in Account. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --qr-bg: #16211c;
     --qr-surface: #0e1512;
     --qr-fg: #eef3ef;
@@ -47,6 +49,32 @@
     --qr-info: #6ea8ff;
     --qr-chart-1: #3fbf8c;
   }
+}
+
+:root {
+  color-scheme: light dark;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --qr-bg: #16211c;
+  --qr-surface: #0e1512;
+  --qr-fg: #eef3ef;
+  --qr-fg-muted: #a7b5ad;
+  --qr-border: #26352e;
+  --qr-primary: #3fbf8c;
+  --qr-primary-fg: #06120d;
+  --qr-primary-soft: #173327;
+  --qr-accent: #ffc940;
+  --qr-accent-fg: #14201a;
+  --qr-accent-soft: #3a3016;
+  --qr-success: #4cc38a;
+  --qr-warning: #f0a33a;
+  --qr-danger: #f2766b;
+  --qr-info: #6ea8ff;
+  --qr-chart-1: #3fbf8c;
 }
 
 @theme inline {
