@@ -111,3 +111,9 @@ applies what is missing).
   the Support tab count).
 - Before real customers: SMS provider, email service, Paystack live mode,
   Google Maps keys, legal and tax advice (see STATUS.md).
+- Android app (later, not started): options explained to the owner on
+  29 Sept 2026. Suggested path: first package the existing site as a Play Store
+  app (Trusted Web Activity), later add native rider background location and
+  push (Capacitor plus Firebase) if needed. Owner needs a Google Play developer
+  account (personal accounts need 12 testers for 14 days before release) and
+  should settle the final web address first.
