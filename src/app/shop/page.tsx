@@ -3,9 +3,11 @@ import Link from "next/link";
 import { listShops } from "@/modules/catalog/server";
 import { listCities } from "@/modules/geo/server";
 import { getProfile } from "@/modules/identity/server";
+import { pushPublicKey } from "@/modules/notifications/server";
 import { getMyAddress } from "@/modules/orders/server";
 import { customerOrGate } from "../_components/customer-gate";
 import { EmptyBox, RiderWithParcel, ShoppingBag } from "../_components/illustrations";
+import { PushToggle } from "../_components/push-toggle";
 
 export const metadata: Metadata = { title: "Home" };
 
@@ -18,7 +20,12 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
   const wanted = typeof query.city === "string" ? query.city : "";
   const city = cities.find((c) => c.id === wanted) ?? cities[0] ?? null;
   const search = typeof query.q === "string" ? query.q.slice(0, 60) : "";
-  const [shops, profile, home] = await Promise.all([city ? listShops(city.id, search || null) : Promise.resolve([]), getProfile(actor.userId), getMyAddress(actor)]);
+  const [shops, profile, home, pushKey] = await Promise.all([
+    city ? listShops(city.id, search || null) : Promise.resolve([]),
+    getProfile(actor.userId),
+    getMyAddress(actor),
+    pushPublicKey().catch(() => null),
+  ]);
   const firstName = profile?.displayName.split(" ")[0] ?? "";
 
   const kinds = [...new Set(shops.map((s) => s.kind))].slice(0, 8);
@@ -51,6 +58,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
           <span className="shrink-0 font-bold text-primary">Add →</span>
         </Link>
       )}
+      {home && pushKey && <PushToggle publicKey={pushKey} variant="banner" reason="Know the moment your order or package moves on, without keeping the app open." />}
 
       <h1 className="text-[30px] leading-[1.1]">
         {greeting()}

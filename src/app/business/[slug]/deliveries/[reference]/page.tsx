@@ -98,17 +98,17 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
             <Card className="flex flex-col gap-1">
               <p className="text-sm text-fg-muted">Delivery code</p>
               <p className="font-mono text-3xl font-bold tracking-widest">{d.dropoffCode}</p>
-              <p className="text-xs text-fg-muted">Send it to your customer. They tell the rider when they receive the package.</p>
+              <p className="text-xs text-fg-muted">Your customer sees this code on their tracking link (and gets it by text). They give it to the rider when they receive the package.</p>
               {dropoff && (
                 <a
                   className="mt-1 text-sm font-medium text-primary underline"
                   target="_blank"
                   rel="noopener noreferrer"
                   href={`https://wa.me/${dropoff.contactPhone.replace("+", "")}?text=${encodeURIComponent(
-                    `Hello ${d.recipientName}, your order from ${business.name} is on its way with QuickReach. Follow it here: ${trackingUrl}\n\nWhen the rider arrives, give them this code: ${d.dropoffCode}`,
+                    `Hello ${d.recipientName}, your order from ${business.name} is on its way with QuickReach. Follow it here, and you'll see your delivery code to give the rider: ${trackingUrl}`,
                   )}`}
                 >
-                  Send on WhatsApp
+                  Send the tracking link on WhatsApp
                 </a>
               )}
             </Card>
@@ -120,7 +120,7 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
         <Card className="flex flex-col gap-2 text-sm">
           <p className="font-semibold">Tracking link for your customer</p>
           <p className="break-all rounded-[var(--radius-md)] bg-surface px-3 py-2 font-mono text-xs">{trackingUrl}</p>
-          <p className="text-fg-muted">They can watch the rider on a map. It&apos;s included when you tap &quot;Send on WhatsApp&quot; above.</p>
+          <p className="text-fg-muted">They see the rider on a map and their delivery code there. It&apos;s included when you tap &quot;Send the tracking link on WhatsApp&quot; above.</p>
         </Card>
       )}
 

@@ -7,7 +7,7 @@ import { recordRiderEarning } from "@/modules/payments/server";
 import { type CurrencyCode, money, type MoneyDto } from "@/platform/money";
 import type { DeliveryStatus } from "./delivery-machine";
 import { sendRefundAfterCancel, settleOnCancel } from "./delivery-payment";
-import { alertFreeRiders, notifyPickedUp } from "./notify";
+import { alertFreeRiders, notifyPickedUp, pushDeliveryStage } from "./notify";
 import { onOrderDelivered, onOrderPickedUp } from "./order-deliveries";
 import { type Locked, lockDelivery, transition } from "./transitions";
 
@@ -264,7 +264,8 @@ export async function acceptJob(actor: Actor, reference: string, requestId: stri
     await transition(tx, d.id, "assign", { status: "assigned", assignedDriverId: driverId, assignedVehicleId: rider.vehicle_id });
 
     await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.accepted", resourceType: "delivery", resourceId: d.id, after: { driverId } });
-    await emitEvent(tx, { type: "delivery.assigned", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, driverId } });
+    const eventId = await emitEvent(tx, { type: "delivery.assigned", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, driverId } });
+    await pushDeliveryStage(tx, d.id, "assigned", eventId);
   });
 }
 
@@ -318,6 +319,7 @@ export async function confirmPickup(actor: Actor, reference: string, code: strin
     await onOrderPickedUp(tx, d.id);
     const eventId = await emitEvent(tx, { type: "delivery.picked_up", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
     await notifyPickedUp(tx, d.id, eventId);
+    await pushDeliveryStage(tx, d.id, "picked_up", eventId);
     return { ok: true };
   });
   if (!result.ok) codeError(result, "the business");
@@ -353,7 +355,8 @@ export async function confirmDropoff(actor: Actor, reference: string, code: stri
     const [pay] = await tx<{ pay: bigint | null; currency: string }[]>`select rider_pay_minor as pay, currency from logistics.deliveries where id = ${d.id}`;
     if (pay?.pay) await recordRiderEarning(tx, { deliveryId: d.id, driverId, pay: money(pay.pay, pay.currency as CurrencyCode) });
     await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.delivered", resourceType: "delivery", resourceId: d.id, after: { proof: "otp" } });
-    await emitEvent(tx, { type: "delivery.delivered", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
+    const eventId = await emitEvent(tx, { type: "delivery.delivered", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
+    await pushDeliveryStage(tx, d.id, "delivered", eventId);
     return { ok: true };
   });
   if (!result.ok) codeError(result, "the customer");

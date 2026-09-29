@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getMyRiderProfile } from "@/modules/fleet/server";
 import { getAccountRole, getActor, getProfile, requireSession } from "@/modules/identity/server";
+import { pushPublicKey } from "@/modules/notifications/server";
 import { getMyAddress } from "@/modules/orders/server";
 import { getBusinessOverview, listMyBusinesses } from "@/modules/organizations/server";
 import { formatPhoneNational } from "@/platform/phone";
@@ -10,7 +11,9 @@ import { supabaseServer } from "@/platform/supabase";
 import { Alert, buttonClasses, Card, SubmitButton } from "@/ui";
 import { signOutAction } from "../(auth)/actions";
 import { AppShell, type Area, PageTitle } from "../_components/app-shell";
-import { CUSTOMER_TABS, RIDER_TABS } from "../_components/area-tabs";
+import { customerTabs, riderTabs } from "../_components/area-tab-counts";
+import { helpCount } from "../_components/help-count";
+import { PushToggle } from "../_components/push-toggle";
 import { updateBusinessAction, updateProfileAction } from "./actions";
 import { DetailsForm } from "./profile-forms";
 
@@ -33,6 +36,13 @@ const AREA: Record<"staff" | "business" | "rider" | "customer", { area: Area; ho
   customer: { area: "Shop", home: "/shop", label: "Back to the shop", kind: "Customer" },
 };
 
+const NOTIFY_REASON: Record<"staff" | "business" | "rider" | "customer", string> = {
+  staff: "Get an alert on this device when something needs QuickReach's attention.",
+  business: "Get an alert when a new order comes in and when your deliveries move along.",
+  rider: "Get an alert when a new delivery job comes in near you.",
+  customer: "Get an alert when your order or package moves to the next step, and when support replies.",
+};
+
 /** Your profile (name, phone, and your business, rider details or address), sign-in security and signing out. */
 export default async function AccountPage({ searchParams }: PageProps<"/account">) {
   const session = await requireSession("/account");
@@ -42,17 +52,21 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
   const hasMfa = (factors?.totp ?? []).some((f) => f.status === "verified");
   const info = role ? AREA[role] : null;
   const actor = await getActor();
-  const [rider, business, home] = await Promise.all([
+  const [rider, business, home, pushKey, unreadHelp] = await Promise.all([
     role === "rider" ? getMyRiderProfile(session.userId) : Promise.resolve(null),
     role === "business" && actor ? firstBusiness(actor, session.userId) : Promise.resolve(null),
     role === "customer" && actor ? getMyAddress(actor) : Promise.resolve(null),
+    pushPublicKey().catch(() => null),
+    helpCount(session.userId),
   ]);
 
   return (
     <AppShell
       {...(info ? { area: info.area } : {})}
       homeHref={info?.home ?? "/start"}
-      {...(role === "customer" ? { tabs: CUSTOMER_TABS } : role === "rider" && (await riderApproved(session.userId)) ? { tabs: RIDER_TABS } : {})}
+      help={role !== "staff"}
+      helpCount={unreadHelp}
+      {...(role === "customer" ? { tabs: await customerTabs(actor) } : role === "rider" && (await riderApproved(session.userId)) ? { tabs: await riderTabs(actor) } : {})}
     >
       <PageTitle back={{ href: info?.home ?? "/start", label: info?.label ?? "Back" }}>Account</PageTitle>
       {params.password_updated && <Alert tone="success">Your password has been updated.</Alert>}
@@ -137,6 +151,23 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
             {home ? "Change address" : "Add your address"}
           </Link>
         </Card>
+      )}
+
+      {pushKey && (
+        <Card className="flex flex-col gap-3">
+          <h2 className="font-semibold">Phone notifications</h2>
+          <PushToggle publicKey={pushKey} variant="full" reason={NOTIFY_REASON[role ?? "customer"]} />
+        </Card>
+      )}
+
+      {role !== "staff" && (
+        <Link href="/help" className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4">
+          <span className="flex flex-col">
+            <span className="font-bold">Help and support{unreadHelp ? <span className="ml-1 text-danger">({unreadHelp})</span> : null}</span>
+            <span className="text-sm text-fg-muted">Chat with QuickReach, or call, WhatsApp or email us.</span>
+          </span>
+          <span className="shrink-0 whitespace-nowrap font-bold text-primary">Open →</span>
+        </Link>
       )}
 
       <Card className="flex flex-col gap-3">

@@ -3,6 +3,8 @@ export {
   acceptOrder,
   becomeCustomer,
   confirmOrderPayment,
+  countMyLiveOrders,
+  countNewShopOrders,
   getMyOrder,
   listMyOrders,
   listShopOrders,

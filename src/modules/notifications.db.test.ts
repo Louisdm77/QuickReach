@@ -7,6 +7,19 @@ import type { Actor } from "@/modules/access";
  */
 const url = process.env.TEST_DATABASE_URL;
 
+// Phone notifications: the push service is replaced by a stand-in that says
+// which browsers have gone away.
+const gone = new Set<string>();
+const pushed: { endpoint: string; title: string; url: string }[] = [];
+vi.mock("@/platform/push", () => ({
+  pushPublicKey: async () => "BTestPublicKey",
+  sendPush: async (to: { endpoint: string }, message: { title: string; url: string }) => {
+    if (gone.has(to.endpoint)) return "gone";
+    pushed.push({ endpoint: to.endpoint, title: message.title, url: message.url });
+    return "sent";
+  },
+}));
+
 describe.skipIf(!url)("delivery text messages (database)", () => {
   let logistics: typeof import("@/modules/logistics/server");
   let notifications: typeof import("@/modules/notifications/server");
@@ -134,5 +147,45 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
     const last = (await texts(customerPhone)).at(-1);
     expect(last?.status).toBe("suppressed");
     expect(last?.last_error).toBe("nothing to send");
+  });
+
+  it("sends phone notifications to people who turned them on, and forgets browsers that went away", async () => {
+    // Finish the rider's job from the earlier test so they're free for new ones.
+    const [open] = await sql<{ reference: string; code: string }[]>`
+      select d.reference, c.dropoff_code as code from logistics.deliveries d join logistics.delivery_codes c on c.delivery_id = d.id
+      where d.assigned_driver_id = ${rider.driverId} and d.status in ('assigned', 'at_pickup', 'picked_up', 'in_transit')`;
+    if (open) await logistics.confirmDropoff(rider, open.reference, open.code, "req");
+    await sql`delete from engagement.notifications where recipient_user_id = ${rider.userId}`;
+
+    const device = (who: string) => ({ endpoint: `https://push.example.com/${who}-${crypto.randomUUID()}`, p256dh: `B${"a".repeat(86)}`, auth: "abcdefghijklmnopqrstuv" });
+    await expect(notifications.savePushSubscription(owner.userId, { endpoint: "http://insecure", p256dh: "x", auth: "y" }, null)).rejects.toThrow();
+    const riderDevice = device("rider");
+    const ownerDevice = device("owner");
+    await notifications.savePushSubscription(rider.userId, riderDevice, "test");
+    await notifications.savePushSubscription(owner.userId, ownerDevice, "test");
+    expect(await notifications.countPushDevices(owner.userId)).toBe(1);
+
+    const reference = await book();
+    const queued = async (userId: string) =>
+      sql<{ template: string; status: string }[]>`
+        select template_code as template, status from engagement.notifications where recipient_user_id = ${userId} and channel = 'push' order by created_at`;
+    expect((await queued(rider.userId)).map((n) => n.template)).toEqual(["rider.new_job"]);
+
+    await logistics.acceptJob(rider, reference, "req");
+    expect((await queued(owner.userId)).map((n) => n.template)).toContain("delivery.assigned");
+
+    gone.add(riderDevice.endpoint);
+    await notifications.sendQueuedPush(100);
+    expect(pushed.some((p) => p.endpoint === ownerDevice.endpoint && p.url.includes(reference))).toBe(true);
+    expect((await queued(owner.userId)).at(-1)?.status).toBe("sent");
+    expect((await queued(rider.userId)).at(-1)?.status).toBe("suppressed");
+    expect(await notifications.countPushDevices(rider.userId)).toBe(0);
+
+    // Nobody who turned notifications off gets anything queued.
+    await notifications.removePushSubscription(owner.userId, ownerDevice.endpoint);
+    const detail = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    const before = (await queued(owner.userId)).length;
+    await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
+    expect((await queued(owner.userId)).length).toBe(before);
   });
 });

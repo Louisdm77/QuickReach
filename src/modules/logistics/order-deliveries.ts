@@ -1,5 +1,5 @@
 import "server-only";
-import { queueSms } from "@/modules/notifications/server";
+import { businessUserIds, queuePush, queueSms } from "@/modules/notifications/server";
 import { recordOrderFulfilled, requestFullRefund } from "@/modules/payments/server";
 import type { Tx } from "@/platform/db";
 import { emitEvent } from "@/platform/events";
@@ -120,11 +120,15 @@ export async function onOrderDeliveryCancelled(tx: Tx, deliveryId: string, cance
 
 /** A customer's order has been paid: tell the business there's a new order to accept. */
 export async function onOrderPaid(tx: Tx, orderId: string): Promise<void> {
-  const [o] = await tx<{ organization_id: string; status: string; phone: string | null }[]>`
-    select o.organization_id, o.status, coalesce(b.phone_e164, org.contact_phone_e164) as phone
+  const [o] = await tx<{ organization_id: string; status: string; phone: string | null; reference: string; slug: string }[]>`
+    select o.organization_id, o.status, coalesce(b.phone_e164, org.contact_phone_e164) as phone, o.reference, org.slug::text as slug
     from commerce.orders o join org.vendor_branches b on b.id = o.branch_id join org.organizations org on org.id = o.organization_id
     where o.id = ${orderId}`;
   if (!o || o.status !== "pending") return;
   const eventId = await emitEvent(tx, { type: "order.paid", aggregateType: "order", aggregateId: orderId, organizationId: o.organization_id });
   if (o.phone) await queueSms(tx, { template: "order.vendor_new", phone: o.phone, organizationId: o.organization_id, sourceEventId: eventId, variables: { orderId } });
+  await queuePush(tx, {
+    userIds: await businessUserIds(tx, o.organization_id), template: "order.vendor_new", sourceEventId: eventId, organizationId: o.organization_id,
+    message: { title: `New order ${o.reference}`, body: "A customer has paid. Open your Orders tab to accept it.", url: `/business/${o.slug}/orders` },
+  });
 }

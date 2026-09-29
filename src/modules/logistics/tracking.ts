@@ -79,11 +79,18 @@ export type TrackingView = {
   dropoff: { area: string; latitude: number; longitude: number };
   /** True when the delivery ended long enough ago that only a summary is shown. */
   archived: boolean;
+  /**
+   * The code the receiver gives the rider, shown to whoever holds the link
+   * (the receiver) until the package is delivered. The pickup code never is.
+   */
+  deliveryCode: string | null;
 };
 
 /**
  * What the customer's tracking link shows. No sign-in: the token is the key.
- * Deliberately excludes phone numbers, codes, the full address and prices.
+ * Deliberately excludes phone numbers, the pickup code, the full address and
+ * prices. The delivery code is shown while the delivery is on its way, so the
+ * receiver has it in the app instead of waiting for a text or WhatsApp.
  */
 export async function getTrackingView(token: string): Promise<TrackingView | null> {
   if (!/^[A-Za-z0-9_-]{20,40}$/.test(token)) return null;
@@ -103,12 +110,14 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
     line1: string;
     x_lat: number;
     x_lng: number;
+    code: string | null;
   }[]>`
     select d.id, d.status, case when o.slug = 'personal-sends' then p.contact_name else o.display_name end as business, d.created_at, d.delivered_at, d.status_changed_at,
            u.display_name as rider_name, nullif(concat_ws(' ', v.color, v.make, v.model), '') as vehicle,
            extensions.st_y(p.point) as p_lat, extensions.st_x(p.point) as p_lng,
-           x.area, x.line1, extensions.st_y(x.point) as x_lat, extensions.st_x(x.point) as x_lng
+           x.area, x.line1, extensions.st_y(x.point) as x_lat, extensions.st_x(x.point) as x_lng, k.dropoff_code as code
     from logistics.deliveries d
+    left join logistics.delivery_codes k on k.delivery_id = d.id
     join org.organizations o on o.id = d.organization_id
     join logistics.delivery_stops p on p.delivery_id = d.id and p.kind = 'pickup'
     join logistics.delivery_stops x on x.delivery_id = d.id and x.kind = 'dropoff'
@@ -130,5 +139,6 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
     pickup: { latitude: d.p_lat, longitude: d.p_lng },
     dropoff: { area: d.area ?? d.line1, latitude: d.x_lat, longitude: d.x_lng },
     archived,
+    deliveryCode: ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit"].includes(d.status) ? d.code : null,
   };
 }

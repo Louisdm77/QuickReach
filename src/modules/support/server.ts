@@ -1,0 +1,23 @@
+// Server-only entry point for help and support.
+export {
+  countMyUnreadTickets,
+  countOpenTickets,
+  getMyTicket,
+  getSupportContact,
+  getTicket,
+  listMyTickets,
+  listTickets,
+  openTicket,
+  replyAsAgent,
+  replyToMyTicket,
+  saveSupportContact,
+  setTicketStatus,
+  SUPPORT_TOPICS,
+  type SupportContact,
+  type SupportTopic,
+  type TicketFilter,
+  type TicketMessage,
+  type TicketStatus,
+  type TicketSummary,
+  type TicketView,
+} from "./service";

@@ -1,5 +1,5 @@
 import "server-only";
-import { queueSms } from "@/modules/notifications/server";
+import { businessUserIds, queuePush, queueSms } from "@/modules/notifications/server";
 import type { Tx } from "@/platform/db";
 
 /** Riders get at most one "new job" text in this many minutes. */
@@ -47,6 +47,12 @@ export async function alertFreeRiders(tx: Tx, deliveryId: string, sourceEventId:
   for (const r of riders) {
     await queueSms(tx, { template: "rider.new_job", phone: r.phone, userId: r.user_id, sourceEventId, variables: { area: d.area ?? d.line1 } });
   }
+  await queuePush(tx, {
+    userIds: riders.map((r) => r.user_id),
+    template: "rider.new_job",
+    sourceEventId,
+    message: { title: "New delivery job", body: `A job is waiting near ${d.area ?? d.line1}. Open QuickReach to accept it.`, url: "/rider" },
+  });
 }
 
 /** The rider has the package: tell the customer it's on the way. */
@@ -55,4 +61,61 @@ export async function notifyPickedUp(tx: Tx, deliveryId: string, sourceEventId: 
     select d.organization_id, x.contact_phone_e164 as phone from logistics.deliveries d
     join logistics.delivery_stops x on x.delivery_id = d.id and x.kind = 'dropoff' where d.id = ${deliveryId}`;
   if (d) await queueSms(tx, { template: "delivery.customer_picked_up", phone: d.phone, organizationId: d.organization_id, sourceEventId, variables: { deliveryId } });
+}
+
+export type DeliveryStage = "assigned" | "picked_up" | "delivered" | "cancelled";
+
+const STAGE_TEXT: Record<DeliveryStage, { title: string; body: (who: string) => string }> = {
+  assigned: { title: "A rider is coming", body: (who) => `${who} is heading to collect the package.` },
+  picked_up: { title: "On the way", body: (who) => `${who} has the package and is on the way.` },
+  delivered: { title: "Delivered", body: () => "The package has been delivered." },
+  cancelled: { title: "Delivery cancelled", body: () => "This delivery was cancelled. Open QuickReach for details." },
+};
+
+/**
+ * Phone notification to whoever is waiting on a delivery when it moves on:
+ * the shopper for a shop order, the sender for a personal send, and the
+ * business for its own deliveries (and when a shop order is delivered).
+ */
+export async function pushDeliveryStage(tx: Tx, deliveryId: string, stage: DeliveryStage, sourceEventId: string): Promise<void> {
+  const [d] = await tx<{
+    reference: string; organization_id: string; org_slug: string; is_personal: boolean;
+    order_ref: string | null; order_user: string | null; sender_user: string | null; rider: string | null;
+  }[]>`
+    select d.reference, d.organization_id, o.slug::text as org_slug, o.slug = 'personal-sends' as is_personal,
+           ord.reference as order_ref, oc.user_id as order_user, sc.user_id as sender_user,
+           split_part(du.display_name, ' ', 1) as rider
+    from logistics.deliveries d
+    join org.organizations o on o.id = d.organization_id
+    left join commerce.fulfillments f on f.id = d.fulfillment_id
+    left join commerce.orders ord on ord.id = f.order_id
+    left join identity.customers oc on oc.id = ord.customer_id
+    left join logistics.delivery_requests r on r.id = d.delivery_request_id
+    left join identity.customers sc on sc.id = r.sender_customer_id
+    left join fleet.drivers dr on dr.id = d.assigned_driver_id
+    left join identity.users du on du.id = dr.user_id
+    where d.id = ${deliveryId}`;
+  if (!d) return;
+  const who = d.rider ? `Your rider ${d.rider}` : "Your rider";
+  const text = STAGE_TEXT[stage];
+  const template = `delivery.${stage}`;
+  if (d.order_ref && d.order_user) {
+    const body = stage === "assigned" ? `${who} is heading to the shop for your order.` : stage === "picked_up" ? `${who} has your order and is on the way.` : stage === "delivered" ? "Your order has been delivered. Enjoy!" : text.body(who);
+    await queuePush(tx, { userIds: [d.order_user], template, sourceEventId, message: { title: `Order ${d.order_ref}: ${text.title.toLowerCase()}`, body, url: `/orders/${d.order_ref}` } });
+    if (stage === "delivered") {
+      await queuePush(tx, {
+        userIds: await businessUserIds(tx, d.organization_id), template, sourceEventId, organizationId: d.organization_id,
+        message: { title: `Order ${d.order_ref} delivered`, body: "The customer has their order.", url: `/business/${d.org_slug}/orders` },
+      });
+    }
+    return;
+  }
+  if (d.is_personal) {
+    if (d.sender_user) await queuePush(tx, { userIds: [d.sender_user], template, sourceEventId, message: { title: text.title, body: text.body(who), url: `/send/${d.reference}` } });
+    return;
+  }
+  await queuePush(tx, {
+    userIds: await businessUserIds(tx, d.organization_id), template, sourceEventId, organizationId: d.organization_id,
+    message: { title: `${d.reference}: ${text.title.toLowerCase()}`, body: text.body(d.rider ? `Rider ${d.rider}` : "The rider"), url: `/business/${d.org_slug}/deliveries/${d.reference}` },
+  });
 }

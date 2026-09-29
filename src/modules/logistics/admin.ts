@@ -7,7 +7,7 @@ import type { CurrencyCode, MoneyDto } from "@/platform/money";
 import type { DeliveryStatus } from "./delivery-machine";
 import { MAX_CODE_ATTEMPTS } from "./rider-jobs";
 import { sendRefundAfterCancel, settleOnCancel } from "./delivery-payment";
-import { alertFreeRiders } from "./notify";
+import { alertFreeRiders, pushDeliveryStage } from "./notify";
 import { lockDelivery, transition } from "./transitions";
 
 /**
@@ -163,7 +163,8 @@ export async function opsCancelDelivery(actor: Actor, reference: string, reason:
       where delivery_id = ${d.id} and status in ('accepted', 'offered')`;
     await transition(tx, d.id, "cancel", { status: "cancelled" }, `admin: ${why}`);
     await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.cancelled_by_admin", resourceType: "delivery", resourceId: d.id, reason: why, before: { status: d.status } });
-    await emitEvent(tx, { type: "delivery.cancelled", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, by: "admin" } });
+    const eventId = await emitEvent(tx, { type: "delivery.cancelled", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, by: "admin" } });
+    await pushDeliveryStage(tx, d.id, "cancelled", eventId);
     return settleOnCancel(tx, d.id, actor.userId, `Cancelled by QuickReach: ${why}`);
   });
   await sendRefundAfterCancel(refund, requestId);

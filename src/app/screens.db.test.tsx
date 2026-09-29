@@ -418,4 +418,42 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("anyone can reach support; staff answer from the admin inbox", async () => {
+    const support = await import("@/modules/support/server");
+    await as(buyerId);
+    const { default: Help } = await import("./help/page");
+    const empty = await render(Help());
+    expect(empty).toContain("Help and support");
+    expect(empty).toContain("Send us a message");
+    expect(empty).not.toContain("Call us"); // no contact details set yet
+    const { reference } = await support.openTicket(buyerId, { topic: "order_issue", message: "Where is my amala?", reference: null }, "req_screens");
+
+    const admin = await as(adminId);
+    await support.saveSupportContact(admin, { phone: "08031110000", whatsapp: "08031110000", email: "help@example.com", hours: "Every day, 8am to 8pm" }, "req_screens");
+    const { default: Inbox } = await import("./ops/support/page");
+    const inbox = await render(Inbox({ searchParams: Promise.resolve({}) } as never));
+    expect(inbox).toContain("Where is my amala?");
+    expect(inbox).toContain("Needs a reply");
+    const { default: OpsTicket } = await import("./ops/support/[reference]/page");
+    const thread = await render(OpsTicket({ params: Promise.resolve({ reference }) } as never));
+    expect(thread).toContain("Screen Buyer");
+    expect(thread).toContain("Send reply");
+    await support.replyAsAgent(admin, reference, "It's on the way now.", false, "req_screens");
+
+    await as(buyerId);
+    const withContact = await render(Help());
+    expect(withContact).toContain("Call us");
+    expect(withContact).toContain("https://wa.me/2348031110000");
+    expect(withContact).toContain("New reply");
+    const { default: Ticket } = await import("./help/[reference]/page");
+    const convo = await render(Ticket({ params: Promise.resolve({ reference }), searchParams: Promise.resolve({}) } as never));
+    expect(convo).toContain("It&#x27;s on the way now.");
+    expect(convo).toContain("QuickReach replied");
+    const { default: Account } = await import("./account/page");
+    const account = await render(Account({ searchParams: Promise.resolve({}) } as never));
+    expect(account).toContain("Phone notifications");
+    expect(account).toContain("Help and support");
+    await support.saveSupportContact(admin, { phone: "", whatsapp: "", email: "", hours: "" }, "req_screens");
+  });
 });

@@ -4,6 +4,7 @@ import type { JSONValue } from "postgres";
 import { type Actor, authorize } from "@/modules/access";
 import { assertCanBecome } from "@/modules/identity/server";
 import { confirmChargeByReference, createOrderDelivery, paymentsRequired, priceOrderDelivery, sendRefundAfterCancel } from "@/modules/logistics/server";
+import { queuePush } from "@/modules/notifications/server";
 import { cancelOpenIntents, createOrderIntent, latestOrderIntent, requestFullRefund, setCheckoutUrl } from "@/modules/payments/server";
 import { coreEnv } from "@/platform/config/env";
 import { db, type Tx, withTransaction } from "@/platform/db";
@@ -284,6 +285,8 @@ export type OrderView = {
   refund: "none" | "pending" | "done";
   deliveryReference: string | null;
   trackingToken: string | null;
+  /** The code the customer gives the rider, while the order is on its way to them. */
+  deliveryCode: string | null;
 };
 
 type OrderRow = {
@@ -310,6 +313,7 @@ type OrderRow = {
   delivery_reference: string | null;
   delivery_status: string | null;
   tracking_token: string | null;
+  delivery_code: string | null;
 };
 
 const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
@@ -318,7 +322,8 @@ const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
          o.recipient_name, o.recipient_phone_e164 as recipient_phone, a.line1, a.area, o.customer_note as note, o.cancel_reason,
          pi.status as pay_status,
          (select r.status from finance.refunds r where r.payment_intent_id = pi.id order by r.created_at desc limit 1) as refund_status,
-         d.reference as delivery_reference, d.status as delivery_status, d.tracking_token
+         d.reference as delivery_reference, d.status as delivery_status, d.tracking_token,
+         (select k.dropoff_code from logistics.delivery_codes k where k.delivery_id = d.id) as delivery_code
   from commerce.orders o
   join org.organizations org on org.id = o.organization_id
   left join geo.addresses a on a.id = o.delivery_address_id
@@ -362,6 +367,7 @@ async function toView(sql: ReturnType<typeof db>, r: OrderRow): Promise<OrderVie
     refund: r.refund_status === "succeeded" ? "done" : r.refund_status ? "pending" : "none",
     deliveryReference: r.delivery_reference,
     trackingToken: r.tracking_token,
+    deliveryCode: ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit"].includes(r.delivery_status ?? "") ? r.delivery_code : null,
   };
 }
 
@@ -432,8 +438,22 @@ export async function acceptOrder(actor: Actor, organizationId: string, referenc
       values (${o.id}, ${organizationId}, ${o.branch_id}, now() + make_interval(mins => ${prepMinutes}))`;
     await moveFulfillment(tx, o.id, "accept", "accepted");
     await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.accepted", resourceType: "order", resourceId: o.id, after: { prepMinutes } });
-    await emitEvent(tx, { type: "order.accepted", aggregateType: "order", aggregateId: o.id, organizationId, payload: { reference, prepMinutes } });
+    const eventId = await emitEvent(tx, { type: "order.accepted", aggregateType: "order", aggregateId: o.id, organizationId, payload: { reference, prepMinutes } });
+    await pushToShopper(tx, o.id, eventId, "order.accepted", (shop) => ({
+      title: `Order ${reference} accepted`,
+      body: prepMinutes > 0 ? `${shop} is preparing your order (about ${prepMinutes} minutes).` : `${shop} is preparing your order.`,
+    }));
   });
+}
+
+/** Phone notification to the customer who placed the order. */
+async function pushToShopper(tx: Tx, orderId: string, eventId: string, template: string, text: (shop: string) => { title: string; body: string }) {
+  const [o] = await tx<{ user_id: string; reference: string; shop: string }[]>`
+    select c.user_id, o.reference, org.display_name as shop from commerce.orders o
+    join identity.customers c on c.id = o.customer_id join org.organizations org on org.id = o.organization_id where o.id = ${orderId}`;
+  if (!o) return;
+  const t = text(o.shop);
+  await queuePush(tx, { userIds: [o.user_id], template, sourceEventId: eventId, message: { ...t, url: `/orders/${o.reference}` } });
 }
 
 /** The business can't do the order: cancel it and refund the customer in full. */
@@ -452,7 +472,11 @@ export async function rejectOrder(actor: Actor, organizationId: string, referenc
     await moveFulfillment(tx, o.id, "cancel", "cancelled");
     await cancelOpenIntents(tx, null, o.id);
     await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.rejected", resourceType: "order", resourceId: o.id, reason: why });
-    await emitEvent(tx, { type: "order.cancelled", aggregateType: "order", aggregateId: o.id, organizationId, payload: { reference, by: "business" } });
+    const eventId = await emitEvent(tx, { type: "order.cancelled", aggregateType: "order", aggregateId: o.id, organizationId, payload: { reference, by: "business" } });
+    await pushToShopper(tx, o.id, eventId, "order.rejected", (shop) => ({
+      title: `Order ${reference} cancelled`,
+      body: `${shop} couldn't take your order: ${why}. Your money is being refunded.`,
+    }));
     return requestFullRefund(tx, { orderId: o.id, requestedBy: actor.userId, reason: `Rejected by the shop: ${why}` });
   });
   await sendRefundAfterCancel(refund, requestId);
@@ -499,4 +523,26 @@ export async function markOrderReady(actor: Actor, organizationId: string, refer
     await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.ready", resourceType: "order", resourceId: o.id, after: { delivery: delivery.reference } });
     return { deliveryReference: delivery.reference };
   });
+}
+
+// ------------------------------------------------------------ tab counts
+
+/** Paid orders the business hasn't accepted yet (shown beside its Orders tab). */
+export async function countNewShopOrders(actor: Actor, organizationId: string): Promise<number> {
+  authorize(actor, "orders.view", { organizationId });
+  const [row] = await db()<{ n: number }[]>`
+    select count(*)::int as n from commerce.orders o
+    where o.organization_id = ${organizationId} and o.channel = 'marketplace' and o.status = 'pending'
+      and exists (select 1 from finance.payment_intents i where i.order_id = o.id and i.status = 'successful')`;
+  return row?.n ?? 0;
+}
+
+/** The customer's orders still on their way (shown beside their Orders tab). */
+export async function countMyLiveOrders(actor: Actor): Promise<number> {
+  if (!actor.customerId) return 0;
+  const [row] = await db()<{ n: number }[]>`
+    select count(*)::int as n from commerce.orders o
+    where o.customer_id = ${actor.customerId} and o.status in ('pending', 'confirmed', 'preparing', 'ready')
+      and o.placed_at > now() - interval '3 days'`;
+  return row?.n ?? 0;
 }

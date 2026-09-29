@@ -5,12 +5,14 @@ import { VEHICLE_LABELS, type VehicleType } from "@/modules/fleet";
 import { getMyRiderProfile, myDocuments } from "@/modules/fleet/server";
 import { getActor, requireSession } from "@/modules/identity/server";
 import { getRiderDashboard, HANDED_BACK_HIDDEN_MIN } from "@/modules/logistics/server";
+import { pushPublicKey } from "@/modules/notifications/server";
 import { getRiderEarnings } from "@/modules/payments/server";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, buttonClasses, Card } from "@/ui";
 import { DocumentUpload } from "./_components/document-upload";
 import { RiderWork } from "./_components/rider-work";
+import { PushToggle } from "../_components/push-toggle";
 import { sendTextsSoon } from "../_lib/send-texts";
 
 export const metadata: Metadata = { title: "Rider" };
@@ -22,6 +24,7 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
   if (!profile || profile.status === "offboarded") redirect("/rider/apply");
   const actor = profile.status === "active" ? await getActor() : null;
   const [dashboard, earnings] = actor ? await Promise.all([getRiderDashboard(actor), getRiderEarnings(actor)]) : [null, null];
+  const pushKey = actor ? await pushPublicKey().catch(() => null) : null;
   const justDelivered = typeof query.delivered === "string" ? earnings?.completed.find((c) => c.reference === query.delivered) : undefined;
   const vehicle = profile.vehicle;
   const documents = await myDocuments(session.userId);
@@ -36,6 +39,7 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
 
   return (
     <>
+      {pushKey && <PushToggle publicKey={pushKey} variant="banner" reason="Hear about new jobs near you straight away, even when QuickReach is closed." />}
       {query.applied && <Alert tone="success" title="Application sent">Next, upload your documents below.</Alert>}
       {query.handed_back && (
         <Alert tone="info" title="Job handed back">

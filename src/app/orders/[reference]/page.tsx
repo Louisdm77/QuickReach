@@ -11,6 +11,7 @@ import { ActionButton, AutoRefresh } from "../../_components/action-button";
 import { PageTitle } from "../../_components/app-shell";
 import { customerOrGate } from "../../_components/customer-gate";
 import { OrderProgress, OrderStageBadge } from "../../_components/order-stage";
+import { CodeBox } from "../../_components/tracking-parts";
 import { sendTextsSoon } from "../../_lib/send-texts";
 import { payOrderAgainAction } from "../../shop/actions";
 
@@ -67,6 +68,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
           <ActionButton action={payOrderAgainAction} hidden={{ reference: order.reference }} label={`Pay ${format(fromDto(order.total))}`} pendingLabel="Opening payment..." />
         )}
         {order.stage === "awaiting_shop" && <p className="text-sm text-fg-muted">We&apos;ve told {order.shopName}. You&apos;ll see here when they accept.</p>}
+        {order.deliveryCode && <CodeBox label="Your delivery code" hint="Give it to the rider only once you have your order" code={order.deliveryCode} />}
         {order.trackingToken && ["rider_to_shop", "on_the_way"].includes(order.stage) && (
           <Link href={`/t/${order.trackingToken}`} className={buttonClasses("primary", true)}>
             See the rider on the map

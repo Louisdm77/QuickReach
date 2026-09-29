@@ -5,6 +5,7 @@ import { getActor, getSession } from "@/modules/identity/server";
 import { opsCancelDelivery, opsReleaseRider, opsUnlockCodes } from "@/modules/logistics/server";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText } from "../_lib/form-state";
+import { sendTextsSoon } from "../_lib/send-texts";
 
 async function staffActor() {
   const session = await getSession();
@@ -35,6 +36,7 @@ export async function opsDeliveryAction(_prev: FormState, form: FormData): Promi
   } catch (error) {
     return errorToFormState(error, { operation: `ops_delivery_${op}` });
   }
+  sendTextsSoon(); // riders, and whoever is waiting on the delivery
   revalidatePath("/ops/deliveries");
   return { ok: true, message: DONE[op] ?? "Done." };
 }

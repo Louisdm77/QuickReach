@@ -16,6 +16,7 @@ export async function acceptOrderAction(organizationId: string, slug: string, _p
   } catch (error) {
     return errorToFormState(error, { operation: "accept_order" });
   }
+  sendTextsSoon(); // tells the customer
   revalidatePath(`/business/${slug}/orders`);
   return { ok: true };
 }
@@ -30,6 +31,7 @@ export async function rejectOrderAction(organizationId: string, slug: string, _p
   } catch (error) {
     return errorToFormState(error, { operation: "reject_order", values });
   }
+  sendTextsSoon(); // tells the customer
   revalidatePath(`/business/${slug}/orders`);
   return { ok: true };
 }

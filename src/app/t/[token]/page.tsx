@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { getTrackingView } from "@/modules/logistics/server";
 import { deliveryStatusLabel, Logo, type MapMarker } from "@/ui";
 import { AutoRefresh } from "../../_components/action-button";
-import { RiderCard, TrackingHeadline, TrackingMap, TrackingPanel, TrackingSteps } from "../../_components/tracking-parts";
+import { CodeBox, RiderCard, TrackingHeadline, TrackingMap, TrackingPanel, TrackingSteps } from "../../_components/tracking-parts";
 
 // A private link: never indexed, never cached.
 export const metadata: Metadata = { title: "Track your delivery", robots: { index: false, follow: false } };
@@ -67,11 +67,8 @@ export default async function TrackingPage({ params }: PageProps<"/t/[token]">) 
               {t.status === "delivered" && t.deliveredAt && (
                 <div className="rounded-[var(--radius-lg)] bg-primary-soft p-5 text-center font-display text-xl font-extrabold">Delivered at {time.format(t.deliveredAt)}. Enjoy!</div>
               )}
-              {["assigned", "at_pickup", "picked_up", "in_transit"].includes(t.status) && (
-                <div className="rounded-[var(--radius-lg)] bg-accent p-4 text-sm text-accent-fg">
-                  <p className="font-bold">When the rider arrives</p>
-                  <p>Give them the 4-digit delivery code we texted you. Only give it once you have your package.</p>
-                </div>
+              {t.deliveryCode && (
+                <CodeBox label="Your delivery code" hint="Give it to the rider only once you have your package" code={t.deliveryCode} />
               )}
               <p className="text-xs text-fg-muted">Delivering to {t.dropoff.area}. This page updates by itself.</p>
             </Wrap>

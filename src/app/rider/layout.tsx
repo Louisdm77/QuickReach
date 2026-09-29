@@ -1,7 +1,8 @@
 import { getMyRiderProfile } from "@/modules/fleet/server";
-import { getSession } from "@/modules/identity/server";
+import { getActor, getSession } from "@/modules/identity/server";
 import { AppShell } from "../_components/app-shell";
-import { RIDER_TABS } from "../_components/area-tabs";
+import { riderTabs } from "../_components/area-tab-counts";
+import { helpCount } from "../_components/help-count";
 
 /** Every rider page uses the same frame; approved riders get Jobs and Earnings tabs. */
 export default async function RiderLayout({ children }: LayoutProps<"/rider">) {
@@ -12,9 +13,10 @@ export default async function RiderLayout({ children }: LayoutProps<"/rider">) {
     <AppShell
       area="Rider"
       homeHref="/rider"
+      helpCount={await helpCount(session?.userId)}
       {...(approved
         ? {
-            tabs: RIDER_TABS,
+            tabs: await riderTabs(await getActor()),
           }
         : {})}
     >

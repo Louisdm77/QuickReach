@@ -45,6 +45,7 @@ export async function setOnlineAction(_prev: FormState, form: FormData): Promise
 }
 
 export async function acceptJobAction(_prev: FormState, form: FormData): Promise<FormState> {
+  sendTextsSoon(); // tells the customer a rider is coming
   return run("rider_accept_job", (actor, rid) => acceptJob(actor, reference(form), rid));
 }
 
@@ -68,6 +69,7 @@ export async function confirmDropoffAction(_prev: FormState, form: FormData): Pr
   const code = readCode(form);
   if (!code) return { fieldErrors: { code: "Enter the 4-digit delivery code." } };
   const ref = reference(form);
+  sendTextsSoon(); // tells the customer (and the shop) it was delivered
   const result = await run("rider_confirm_dropoff", async (actor, rid) => {
     await confirmDropoff(actor, ref, code, rid);
   });
@@ -83,6 +85,7 @@ export async function declineJobAction(_prev: FormState, form: FormData): Promis
 export async function releaseJobAction(_prev: FormState, form: FormData): Promise<FormState> {
   const reason = formText(form, "reason");
   if (!(reason in RELEASE_REASONS)) return { fieldErrors: { reason: "Choose a reason." } };
+  sendTextsSoon(); // alerts other riders
   const result = await run("rider_release_job", (actor, rid) => releaseJob(actor, reference(form), reason as ReleaseReason, rid));
   if (result.ok) redirect("/rider?handed_back=1");
   return result;

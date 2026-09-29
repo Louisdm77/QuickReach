@@ -464,3 +464,12 @@ export async function priceOrderDelivery(
   const [rs] = await tx<{ bps: number }[]>`select rider_share_bps as bps from pricing.rule_sets where id = ${priced.ruleSetId}`;
   return { quote: priced.quote, ruleSetId: priced.ruleSetId, riderShareBps: rs?.bps ?? 8000, distanceM: priced.distanceM, cityId: ctx.branch.cityId };
 }
+
+/** Deliveries the business booked but hasn't paid for yet (shown beside its Deliveries tab). */
+export async function countDeliveriesAwaitingPayment(actor: Actor, organizationId: string): Promise<number> {
+  authorize(actor, "deliveries.view", { organizationId });
+  const [row] = await db()<{ n: number }[]>`
+    select count(*)::int as n from logistics.deliveries
+    where organization_id = ${organizationId} and status = 'pending' and created_at > now() - interval '3 days'`;
+  return row?.n ?? 0;
+}

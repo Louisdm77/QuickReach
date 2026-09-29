@@ -5,11 +5,13 @@ import { notFound } from "next/navigation";
 import { getActor } from "@/modules/identity/server";
 import { UNVERIFIED_DAILY_LIMIT } from "@/modules/logistics";
 import { listOrganizationDeliveries } from "@/modules/logistics/server";
+import { pushPublicKey } from "@/modules/notifications/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
 import { Alert, buttonClasses, DeliveryStatusBadge } from "@/ui";
 import { AutoRefresh } from "../../_components/action-button";
+import { PushToggle } from "../../_components/push-toggle";
 
 export const metadata: Metadata = { title: "Deliveries" };
 
@@ -25,9 +27,10 @@ export default async function BusinessHome({ params, searchParams }: PageProps<"
     throw error;
   });
   const canDeliver = (business.status === "active" || business.status === "pending_verification") && business.usesLogistics;
-  const [query, deliveries] = await Promise.all([
+  const [query, deliveries, pushKey] = await Promise.all([
     searchParams,
     canDeliver ? listOrganizationDeliveries(actor, business.id, 30).catch(() => []) : Promise.resolve([]),
+    pushPublicKey().catch(() => null),
   ]);
   const base = `/business/${business.slug}`;
   const active = deliveries.filter((d) => ACTIVE.includes(d.status));
@@ -54,6 +57,7 @@ export default async function BusinessHome({ params, searchParams }: PageProps<"
   return (
     <>
       {active.length > 0 && <AutoRefresh seconds={8} />}
+      {pushKey && <PushToggle publicKey={pushKey} variant="banner" reason="Hear straight away when a new order comes in and when your deliveries move along." />}
       {query.registered && (
         <Alert tone="success" title="You're all set">
           Your business is ready. Request your first delivery below.

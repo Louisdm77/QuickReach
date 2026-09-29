@@ -25,6 +25,8 @@ export type Tab = {
   label: string;
   /** Shown in the phone tab bar. */
   icon?: TabIcon;
+  /** Things waiting for this person here (new orders, jobs...), shown as "Orders (2)". */
+  count?: number;
   /** Match only this exact path (for "home" tabs)... */
   exact?: boolean;
   /** ...plus these sub-paths. */
@@ -65,6 +67,7 @@ export function TabNav({ tabs, label, hideOnPhone = false }: { tabs: Tab[]; labe
         >
           <span className="inline-flex items-center gap-1.5">
             {t.label}
+            <Count n={t.count} />
             <Pending />
           </span>
         </Link>
@@ -102,11 +105,29 @@ export function BottomTabs({ tabs, label }: { tabs: Tab[]; label: string }) {
             <span className="absolute -right-0.5 -top-0.5">
               <Pending />
             </span>
+            {t.count ? (
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-extrabold leading-none text-white" aria-hidden>
+                {t.count > 99 ? "99+" : t.count}
+              </span>
+            ) : null}
           </span>
-          <span className="max-w-full truncate">{t.label}</span>
+          <span className="max-w-full truncate">
+            {t.label}
+            <Count n={t.count} />
+          </span>
         </Link>
       ))}
     </nav>
+  );
+}
+
+/** "(2)" beside a tab's name when things are waiting there. */
+function Count({ n }: { n: number | undefined }) {
+  if (!n) return null;
+  return (
+    <span className="ml-0.5 text-danger" aria-label={`, ${n} waiting`}>
+      ({n > 99 ? "99+" : n})
+    </span>
   );
 }
 
@@ -118,6 +139,39 @@ function Pending() {
       aria-hidden
       className={`block h-3 w-3 rounded-full border-2 border-current border-r-transparent ${pending ? "animate-spin opacity-100" : "opacity-0"} transition-opacity`}
     />
+  );
+}
+
+/** The Help button in the header, with "(n)" when support has replied. */
+export function HelpLink({ count }: { count?: number | undefined }) {
+  return (
+    <Link
+      href="/help"
+      aria-label={count ? `Help, ${count} new ${count === 1 ? "reply" : "replies"}` : "Help"}
+      className="relative flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border border-border px-3 text-sm font-bold text-fg hover:border-fg/40 active:scale-95"
+    >
+      <HelpIcon />
+      <span className="hidden sm:inline">
+        Help
+        {count ? <span className="ml-1 text-danger">({count > 99 ? "99+" : count})</span> : null}
+      </span>
+      {count ? (
+        <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-extrabold leading-none text-white sm:hidden" aria-hidden>
+          {count > 99 ? "99+" : count}
+        </span>
+      ) : null}
+    </Link>
+  );
+}
+
+function HelpIcon() {
+  const { pending } = useLinkStatus();
+  if (pending) return <span className="block h-5 w-5 animate-spin rounded-full border-2 border-primary border-r-transparent" aria-hidden />;
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M4 12a8 8 0 1 1 3.3 6.5L4 20l1.2-3.6A8 8 0 0 1 4 12Z" />
+      <path d="M9.8 9.6a2.3 2.3 0 0 1 4.4.9c0 1.5-2.2 2-2.2 3.2M12 16.5v.01" />
+    </svg>
   );
 }
 

@@ -1,7 +1,7 @@
 import type { Route } from "next";
 import Link from "next/link";
 import { Logo } from "@/ui";
-import { AccountLink, BottomTabs, type Tab, TabNav } from "./tab-nav";
+import { AccountLink, BottomTabs, HelpLink, type Tab, TabNav } from "./tab-nav";
 
 export { Logo } from "@/ui";
 
@@ -28,6 +28,8 @@ export function AppShell({
   title,
   tabs,
   wide = false,
+  help = true,
+  helpCount,
   children,
 }: {
   area?: Area;
@@ -36,6 +38,10 @@ export function AppShell({
   title?: React.ReactNode;
   tabs?: Tab[];
   wide?: boolean;
+  /** The Help button in the header (not needed in the admin area). */
+  help?: boolean;
+  /** Support replies the person hasn't read yet. */
+  helpCount?: number;
   children: React.ReactNode;
 }) {
   const width = wide ? "max-w-6xl" : "max-w-2xl";
@@ -48,7 +54,10 @@ export function AppShell({
             <Logo href={homeHref} />
             {area && <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wide ${AREA_STYLE[area]}`}>{area}</span>}
           </div>
-          <AccountLink />
+          <div className="flex shrink-0 items-center gap-2">
+            {help && <HelpLink count={helpCount} />}
+            <AccountLink />
+          </div>
         </div>
         {(title || tabs) && (
           <div className={`mx-auto w-full ${width} px-4`}>

@@ -462,16 +462,19 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     expect(onJob?.rider?.firstName).toBeTruthy();
     expect(onJob?.riderPosition?.latitude).toBeCloseTo(7.43, 3);
     expect((await logistics.getOrganizationDelivery(owner, orgId, reference)).riderPosition).not.toBeNull();
-    // Nothing private on the public page: no phone numbers, codes or street address.
+    // Nothing private on the public page: no phone numbers, pickup code or street address.
+    // The receiver does see their own delivery code, so they don't need a text or WhatsApp for it.
     const json = JSON.stringify(onJob);
     expect(json).not.toContain("8059998888");
-    expect(json).not.toContain(detail.dropoffCode!);
+    expect(json).not.toContain(`"${detail.pickupCode}"`);
+    expect(onJob?.deliveryCode).toBe(detail.dropoffCode);
     expect(json).not.toContain("5 Dugbe Market Road");
 
     await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
     await logistics.confirmDropoff(rider, reference, detail.dropoffCode!, "req");
     const done = await logistics.getTrackingView(detail.trackingToken);
     expect(done?.status).toBe("delivered");
+    expect(done?.deliveryCode).toBeNull();
     expect(done?.riderPosition).toBeNull();
     expect(done?.rider).toBeNull();
   });
