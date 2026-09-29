@@ -456,4 +456,16 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     expect(account).toContain("Help and support");
     await support.saveSupportContact(admin, { phone: "", whatsapp: "", email: "", hours: "" }, "req_screens");
   });
+
+  it("the admin sees everyone on the People page", async () => {
+    await as(adminId);
+    const { default: People } = await import("./ops/people/page");
+    const all = await render(People({ searchParams: Promise.resolve({}) } as never));
+    expect(all).toContain("Download spreadsheet");
+    expect(all).toContain("Screen Buyer");
+    const riders = await render(People({ searchParams: Promise.resolve({ role: "rider", q: "Screen" }) } as never));
+    expect(riders).toContain("Screen Rider");
+    expect(riders).not.toContain("Screen Buyer");
+    expect(riders).toContain("/ops/people/export?q=Screen&amp;role=rider");
+  });
 });
