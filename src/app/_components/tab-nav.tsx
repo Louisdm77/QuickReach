@@ -54,7 +54,7 @@ function useActiveTab(tabs: Tab[]) {
 export function TabNav({ tabs, label, hideOnPhone = false }: { tabs: Tab[]; label: string; hideOnPhone?: boolean }) {
   const items = useActiveTab(tabs);
   return (
-    <nav aria-label={label} className={`-mb-px gap-1 overflow-x-auto ${hideOnPhone ? "hidden md:flex" : "flex"}`}>
+    <nav aria-label={label} className={`-mb-px gap-1 overflow-x-auto ${hideOnPhone ? "hidden lg:flex" : "flex"}`}>
       {items.map(({ tab: t, active, onClick }) => (
         <Link
           onClick={onClick}
@@ -73,14 +73,19 @@ export function TabNav({ tabs, label, hideOnPhone = false }: { tabs: Tab[]; labe
   );
 }
 
+/**
+ * Written out in full so the stylesheet includes them. (No inline styles: the
+ * security policy blocks them, which once made this bar stack up vertically.)
+ */
+const COLUMNS: Record<number, string> = { 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4", 5: "grid-cols-5" };
+
 /** The app-style tab bar fixed to the bottom of phone screens, where the thumb is. */
 export function BottomTabs({ tabs, label }: { tabs: Tab[]; label: string }) {
   const items = useActiveTab(tabs);
   return (
     <nav
       aria-label={label}
-      className="fixed inset-x-0 bottom-0 z-20 grid border-t border-border bg-bg/95 px-1 pb-[max(env(safe-area-inset-bottom),8px)] pt-1.5 backdrop-blur md:hidden"
-      style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
+      className={`fixed inset-x-0 bottom-0 z-20 grid border-t border-border bg-bg/95 px-1 pb-[max(env(safe-area-inset-bottom),8px)] pt-1.5 backdrop-blur lg:hidden ${COLUMNS[tabs.length] ?? "grid-cols-5"}`}
     >
       {items.map(({ tab: t, active, onClick }) => (
         <Link

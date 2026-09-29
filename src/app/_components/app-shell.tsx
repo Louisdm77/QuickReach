@@ -62,12 +62,12 @@ export function AppShell({
         </div>
         {(title || tabs) && (
           <div className={`mx-auto w-full ${width} px-4`}>
-            {title && <div className={`font-display truncate text-xl font-extrabold ${bottomBar ? "pb-2 md:pb-1" : "pb-1"}`}>{title}</div>}
+            {title && <div className={`font-display truncate text-xl font-extrabold ${bottomBar ? "pb-2 lg:pb-1" : "pb-1"}`}>{title}</div>}
             {tabs && <TabNav tabs={tabs} label={`${area ?? "Main"} sections`} hideOnPhone={bottomBar} />}
           </div>
         )}
       </header>
-      <main className={`mx-auto flex w-full ${width} flex-1 flex-col gap-5 px-4 pt-5 ${bottomBar ? "pb-28 md:pb-8" : "pb-8"}`}>{children}</main>
+      <main className={`mx-auto flex w-full ${width} flex-1 flex-col gap-5 px-4 pt-5 ${bottomBar ? "pb-28 lg:pb-8" : "pb-8"}`}>{children}</main>
       {bottomBar && tabs && <BottomTabs tabs={tabs} label={`${area ?? "Main"} sections`} />}
     </div>
   );
