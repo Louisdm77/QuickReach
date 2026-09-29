@@ -7,6 +7,7 @@ Businesses can sell on the QuickReach marketplace, keep selling on WhatsApp, Ins
 - Engineering constitution: [docs/CONSTITUTION.md](docs/CONSTITUTION.md)
 - Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - What is built and what is not yet: [docs/STATUS.md](docs/STATUS.md)
+- Picking up the project in a new session: [docs/HANDOVER.md](docs/HANDOVER.md)
 
 ## Stack
 

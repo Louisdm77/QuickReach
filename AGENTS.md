@@ -10,6 +10,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # QuickReach engineering rules
 
+New session? Read `docs/HANDOVER.md` first: it has the owner's preferences, past decisions and how changes are shipped.
+
 Read `docs/CONSTITUTION.md` before any major change; it is the permanent engineering constitution. The essentials:
 
 - Modular monolith. Domain code lives in `src/modules/<domain>` and is imported only through its `index.ts`. `src/platform` never imports domain modules. `npm run check:boundaries` enforces this.
