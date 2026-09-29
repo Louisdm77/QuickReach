@@ -32,6 +32,8 @@ export default async function OpsMoneyPage() {
         </p>
       </div>
 
+      <DownloadReport />
+
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Tile label="Kept today" value={m(report.totals.today.kept)} note={`${report.totals.today.delivered} delivered`} />
         <Tile label="Kept, last 7 days" value={m(report.totals.last7.kept)} note={`${report.totals.last7.delivered} delivered`} />
@@ -261,5 +263,51 @@ function KeptChart({ days, currency }: { days: DayFigures[]; currency: CurrencyC
         );
       })}
     </svg>
+  );
+}
+
+const iso = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(d);
+
+/** Download the figures as a PDF: quick picks, or any dates (up to a year). */
+function DownloadReport() {
+  const now = new Date();
+  const today = iso(now);
+  const yesterday = iso(new Date(now.getTime() - 86_400_000));
+  const weekAgo = iso(new Date(now.getTime() - 6 * 86_400_000));
+  const monthStart = `${today.slice(0, 8)}01`;
+  const href = (from: string, to: string) => `/ops/money/report?from=${from}&to=${to}`;
+  const quick: [string, string, string][] = [
+    ["Today", today, today],
+    ["Yesterday", yesterday, yesterday],
+    ["Last 7 days", weekAgo, today],
+    ["This month", monthStart, today],
+  ];
+  return (
+    <section className="flex flex-col gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4" aria-labelledby="download-h">
+      <h2 id="download-h" className="font-semibold">
+        Download a PDF report
+      </h2>
+      <div className="flex flex-wrap gap-2">
+        {quick.map(([label, from, to]) => (
+          <a key={label} href={href(from, to)} download className="rounded-full border-2 border-border px-4 py-2 text-sm font-bold hover:border-fg/40">
+            {label}
+          </a>
+        ))}
+      </div>
+      <form action="/ops/money/report" method="get" className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1 text-sm font-bold">
+          From
+          <input type="date" name="from" required defaultValue={monthStart} max={today} className="min-h-11 rounded-[var(--radius-md)] border border-border bg-bg px-3 font-normal" />
+        </label>
+        <label className="flex flex-col gap-1 text-sm font-bold">
+          To
+          <input type="date" name="to" required defaultValue={today} max={today} className="min-h-11 rounded-[var(--radius-md)] border border-border bg-bg px-3 font-normal" />
+        </label>
+        <button type="submit" className="min-h-11 rounded-[var(--radius-md)] bg-primary px-4 font-bold text-primary-fg">
+          Download PDF
+        </button>
+      </form>
+      <p className="text-xs text-fg-muted">The PDF has your company name at the top, the totals, every day in the dates you chose, and the payments and refunds in that time.</p>
+    </section>
   );
 }

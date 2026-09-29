@@ -1,28 +1,30 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getMyRiderProfile } from "@/modules/fleet/server";
-import { getAccountRole, getProfile, requireSession } from "@/modules/identity/server";
+import { getAccountRole, getActor, getProfile, requireSession } from "@/modules/identity/server";
+import { getMyAddress } from "@/modules/orders/server";
+import { getBusinessOverview, listMyBusinesses } from "@/modules/organizations/server";
+import { formatPhoneNational } from "@/platform/phone";
 import { db } from "@/platform/db";
 import { supabaseServer } from "@/platform/supabase";
-import { Alert, Button, buttonClasses, Card } from "@/ui";
-import { cookies } from "next/headers";
+import { Alert, buttonClasses, Card, SubmitButton } from "@/ui";
 import { signOutAction } from "../(auth)/actions";
-import { THEME_COOKIE, themeFrom } from "../_lib/theme";
-import { setThemeAction } from "../_lib/theme-actions";
 import { AppShell, type Area, PageTitle } from "../_components/app-shell";
 import { CUSTOMER_TABS, RIDER_TABS } from "../_components/area-tabs";
+import { updateBusinessAction, updateProfileAction } from "./actions";
+import { DetailsForm } from "./profile-forms";
 
 async function riderApproved(userId: string): Promise<boolean> {
   return (await getMyRiderProfile(userId))?.status === "active";
 }
 
+async function firstBusiness(actor: NonNullable<Awaited<ReturnType<typeof getActor>>>, userId: string) {
+  const mine = (await listMyBusinesses(userId)).filter((b) => b.status !== "closed");
+  return mine[0] ? getBusinessOverview(actor, mine[0].slug).catch(() => null) : null;
+}
+
 export const metadata: Metadata = { title: "Account" };
 
-const THEMES = [
-  { value: "light", label: "Light", icon: "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4" },
-  { value: "dark", label: "Dark", icon: "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" },
-  { value: "auto", label: "Like my phone", icon: "M7 2h10v20H7ZM11 18h2" },
-] as const;
 
 const AREA: Record<"staff" | "business" | "rider" | "customer", { area: Area; home: string; label: string; kind: string }> = {
   staff: { area: "Admin", home: "/ops", label: "Back to admin", kind: "QuickReach admin" },
@@ -31,7 +33,7 @@ const AREA: Record<"staff" | "business" | "rider" | "customer", { area: Area; ho
   customer: { area: "Shop", home: "/shop", label: "Back to the shop", kind: "Customer" },
 };
 
-/** Account settings only: who you are, sign-in security. Work happens in each area. */
+/** Your profile (name, phone, and your business, rider details or address), sign-in security and signing out. */
 export default async function AccountPage({ searchParams }: PageProps<"/account">) {
   const session = await requireSession("/account");
   const [profile, role, params] = await Promise.all([getProfile(session.userId), getAccountRole(db(), session.userId), searchParams]);
@@ -39,7 +41,12 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
   const { data: factors } = await supabase.auth.mfa.listFactors();
   const hasMfa = (factors?.totp ?? []).some((f) => f.status === "verified");
   const info = role ? AREA[role] : null;
-  const theme = themeFrom((await cookies()).get(THEME_COOKIE)?.value);
+  const actor = await getActor();
+  const [rider, business, home] = await Promise.all([
+    role === "rider" ? getMyRiderProfile(session.userId) : Promise.resolve(null),
+    role === "business" && actor ? firstBusiness(actor, session.userId) : Promise.resolve(null),
+    role === "customer" && actor ? getMyAddress(actor) : Promise.resolve(null),
+  ]);
 
   return (
     <AppShell
@@ -50,35 +57,87 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
       <PageTitle back={{ href: info?.home ?? "/start", label: info?.label ?? "Back" }}>Account</PageTitle>
       {params.password_updated && <Alert tone="success">Your password has been updated.</Alert>}
 
-      <Card className="flex flex-col gap-3">
-        <Row label="Name" value={profile?.displayName ?? "Not set"} />
-        <Row label="Email" value={profile?.email ?? "Not set"} />
-        <Row label="Account type" value={info?.kind ?? "Not chosen yet"} />
+      <Card className="flex flex-col gap-4">
+        <div className="flex items-center gap-3">
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-accent font-display text-2xl font-extrabold text-accent-fg" aria-hidden>
+            {(profile?.displayName ?? "?").slice(0, 1).toUpperCase()}
+          </span>
+          <div className="min-w-0">
+            <p className="truncate font-display text-xl font-extrabold">{profile?.displayName ?? "Not set"}</p>
+            <p className="truncate text-sm text-fg-muted">
+              {info?.kind ?? "Account type not chosen yet"} · {profile?.email ?? "no email"}
+            </p>
+          </div>
+        </div>
+        <h2 className="font-semibold">Your details</h2>
+        <DetailsForm
+          action={updateProfileAction}
+          fields={[
+            { name: "displayName", label: "Your name", value: profile?.displayName ?? "", autoComplete: "name" },
+            {
+              name: "phone",
+              label: "Phone number",
+              type: "tel",
+              value: profile?.phone ? formatPhoneNational(profile.phone) : rider?.phone ? formatPhoneNational(rider.phone) : "",
+              autoComplete: "tel",
+              hint: role === "rider" ? "Businesses and customers call you on this number." : "Riders and QuickReach call you on this number.",
+            },
+          ]}
+        />
       </Card>
 
-      <Card className="flex flex-col gap-3">
-        <h2 className="font-semibold">Appearance</h2>
-        <form action={setThemeAction} className="grid grid-cols-3 gap-2" aria-label="Light or dark">
-          {THEMES.map((t) => (
-            <button
-              key={t.value}
-              type="submit"
-              name="theme"
-              value={t.value}
-              aria-pressed={theme === t.value}
-              className={`flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-[var(--radius-md)] border-2 px-2 text-sm font-bold ${
-                theme === t.value ? "border-fg bg-accent-soft" : "border-border bg-bg"
-              }`}
-            >
-              <svg viewBox="0 0 24 24" className="h-6 w-6 fill-none stroke-current" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d={t.icon} />
-              </svg>
-              {t.label}
-            </button>
-          ))}
-        </form>
-        <p className="text-sm text-fg-muted">Saved on this phone or computer.</p>
-      </Card>
+      {business && (
+        <Card className="flex flex-col gap-3">
+          <h2 className="font-semibold">Your business</h2>
+          {business.canEditDetails ? (
+            <DetailsForm
+              action={updateBusinessAction.bind(null, business.id)}
+              fields={[
+                { name: "name", label: "Business name", value: business.name, autoComplete: "organization" },
+                { name: "phone", label: "Business phone", type: "tel", value: business.contactPhone ? formatPhoneNational(business.contactPhone) : "", hint: "Shown to QuickReach and used for order texts." },
+              ]}
+            />
+          ) : (
+            <>
+              <Row label="Business" value={business.name} />
+              <Row label="Phone" value={business.contactPhone ? formatPhoneNational(business.contactPhone) : "Not set"} />
+            </>
+          )}
+          <Row label="Type" value={business.vendorTypeName} />
+          <Row label="Status" value={business.status === "active" ? "Verified" : business.status === "pending_verification" ? "Not verified yet" : business.status} />
+          <Link href={`/business/${business.slug}/branches`} className="text-sm font-bold text-primary">
+            Branches and addresses →
+          </Link>
+        </Card>
+      )}
+
+      {rider && (
+        <Card className="flex flex-col gap-3">
+          <h2 className="font-semibold">Your rider details</h2>
+          <Row label="City" value={rider.city} />
+          <Row label="Vehicle" value={rider.vehicle ? [rider.vehicle.color, rider.vehicle.make, rider.vehicle.model].filter(Boolean).join(" ") || rider.vehicle.type : "Not set"} />
+          <Row label="Plate number" value={rider.vehicle?.plateNumber ?? "Not set"} />
+          <Row label="Status" value={rider.status === "active" ? "Approved" : rider.status === "pending_verification" ? "Waiting for approval" : rider.status} />
+          <p className="text-xs text-fg-muted">To change your vehicle, contact QuickReach (it needs checking again).</p>
+        </Card>
+      )}
+
+      {role === "customer" && (
+        <Card className="flex flex-col gap-3">
+          <h2 className="font-semibold">Your address</h2>
+          {home ? (
+            <p className="text-sm">
+              {[home.line1, home.area].filter(Boolean).join(", ")}
+              {home.landmark ? <span className="block text-fg-muted">Landmark: {home.landmark}</span> : null}
+            </p>
+          ) : (
+            <p className="text-sm text-fg-muted">Not added yet. We fill it in for your orders once it&apos;s saved.</p>
+          )}
+          <Link href="/address?next=/account" className={buttonClasses("secondary")}>
+            {home ? "Change address" : "Add your address"}
+          </Link>
+        </Card>
+      )}
 
       <Card className="flex flex-col gap-3">
         <h2 className="font-semibold">Security</h2>
@@ -97,9 +156,9 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
       </Card>
 
       <form action={signOutAction}>
-        <Button type="submit" variant="secondary" fullWidth>
+        <SubmitButton pendingLabel="Signing out..." variant="secondary">
           Sign out
-        </Button>
+        </SubmitButton>
       </form>
     </AppShell>
   );

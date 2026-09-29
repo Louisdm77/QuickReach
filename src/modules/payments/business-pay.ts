@@ -72,19 +72,33 @@ export async function getBusinessEarnings(actor: Actor, organizationId: string):
   };
 }
 
-export type BusinessBalance = { organizationId: string; name: string; phone: string | null; city: string; owed: MoneyDto; ordersThisWeek: number; lastPaidAt: Date | null };
+export type BusinessBalance = {
+  organizationId: string;
+  name: string;
+  phone: string | null;
+  city: string;
+  owed: MoneyDto;
+  ordersThisWeek: number;
+  lastPaidAt: Date | null;
+  /** Their saved bank account, if they added one for withdrawals. */
+  bankAccount: string | null;
+  /** A withdrawal on its way to their bank. */
+  withdrawing: MoneyDto | null;
+};
 
 export async function listBusinessBalances(actor: Actor): Promise<BusinessBalance[]> {
   const scope = platformCityScope(actor, "settlements.view");
   if (scope === "none") throw ForbiddenError("payouts.view_forbidden");
   const sql = db();
-  const rows = await sql<{ id: string; name: string; phone: string | null; city: string; currency: string; owed: bigint; week: number; last_paid: Date | null }[]>`
+  const rows = await sql<{ id: string; name: string; phone: string | null; city: string; currency: string; owed: bigint; week: number; last_paid: Date | null; bank: string | null; withdrawing: bigint | null }[]>`
     select o.id, o.display_name as name, o.contact_phone_e164 as phone, c.name as city, co.currency_code as currency,
            coalesce((select -b.balance_minor from finance.account_balances b join finance.ledger_accounts a on a.id = b.account_id
                      where a.owner_type = 'organization' and a.owner_id = o.id and a.purpose = 'sales_payable' and a.currency = co.currency_code), 0)::bigint as owed,
            (select count(*)::int from commerce.orders x where x.organization_id = o.id and x.status = 'fulfilled'
               and x.status_changed_at >= date_trunc('week', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos') as week,
-           (select max(p.completed_at) from finance.payouts p where p.organization_id = o.id and p.status = 'paid') as last_paid
+           (select max(p.completed_at) from finance.payouts p where p.organization_id = o.id and p.status = 'paid') as last_paid,
+           (select a.bank_name || ' ••••' || a.account_last4 from finance.payout_accounts a where a.organization_id = o.id and a.is_default) as bank,
+           (select sum(p.amount_minor)::bigint from finance.payouts p where p.organization_id = o.id and p.status in ('pending', 'processing')) as withdrawing
     from org.organizations o
     join geo.countries co on co.code = o.country_code
     join lateral (select b.city_id from org.vendor_branches b where b.organization_id = o.id order by b.created_at limit 1) b on true
@@ -100,6 +114,8 @@ export async function listBusinessBalances(actor: Actor): Promise<BusinessBalanc
     owed: toDto(money(r.owed, r.currency as CurrencyCode)),
     ordersThisWeek: r.week,
     lastPaidAt: r.last_paid,
+    bankAccount: r.bank,
+    withdrawing: r.withdrawing ? toDto(money(r.withdrawing, r.currency as CurrencyCode)) : null,
   }));
 }
 

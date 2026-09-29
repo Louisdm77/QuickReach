@@ -120,3 +120,28 @@ function Pending() {
     />
   );
 }
+
+/** The Account button in the header: shows a spinner the moment it's tapped. */
+export function AccountLink() {
+  return (
+    <Link
+      href="/account"
+      aria-label="Account"
+      className="flex h-11 min-w-11 items-center justify-center gap-2 rounded-full border border-border px-3 text-sm font-bold text-fg hover:border-fg/40 active:scale-95"
+    >
+      <AccountIcon />
+      <span className="hidden sm:inline">Account</span>
+    </Link>
+  );
+}
+
+function AccountIcon() {
+  const { pending } = useLinkStatus();
+  if (pending) return <span className="block h-5 w-5 animate-spin rounded-full border-2 border-primary border-r-transparent" aria-hidden />;
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current" strokeWidth="2" aria-hidden>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21c0-4 4-6 8-6s8 2 8 6" strokeLinecap="round" />
+    </svg>
+  );
+}

@@ -1,7 +1,7 @@
 import "server-only";
 import { type Actor, platformCityScope } from "@/modules/access";
 import { db } from "@/platform/db";
-import { ForbiddenError } from "@/platform/errors";
+import { ForbiddenError, ValidationError } from "@/platform/errors";
 import { type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money";
 
 /**
@@ -30,7 +30,11 @@ export type DayFigures = {
 export type MoneyReport = {
   currency: CurrencyCode;
   days: DayFigures[];
-  totals: Record<"today" | "last7" | "thisMonth", Omit<DayFigures, "day">>;
+  /** today / last7 / thisMonth count back from the last day; range is every day in the report. */
+  totals: Record<"today" | "last7" | "thisMonth" | "range", Omit<DayFigures, "day">>;
+  /** First and last day covered (YYYY-MM-DD). */
+  from: string;
+  to: string;
   owedToRiders: MoneyDto;
   owedToBusinesses: MoneyDto;
   /** Paid by customers for orders not delivered yet: not QuickReach's, not the business's yet. */
@@ -58,9 +62,29 @@ function add(a: Omit<DayFigures, "day">, b: Omit<DayFigures, "day">): Omit<DayFi
   };
 }
 
-export async function getMoneyReport(actor: Actor, dayCount = 31): Promise<MoneyReport> {
+/** The last N days up to today, or an exact range of days (YYYY-MM-DD, Lagos days, at most a year). */
+export type ReportRange = number | { from: string; to: string };
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export async function getMoneyReport(actor: Actor, range: ReportRange = 31): Promise<MoneyReport> {
   const scope = platformCityScope(actor, "settlements.view");
   if (scope === "none") throw ForbiddenError("money.view_forbidden");
+  let dayCount = 31;
+  let from: string | null = null;
+  let to: string | null = null;
+  if (typeof range === "number") {
+    dayCount = Math.min(Math.max(Math.trunc(range), 1), 366);
+  } else {
+    if (!DAY.test(range.from) || !DAY.test(range.to) || Number.isNaN(Date.parse(range.from)) || Number.isNaN(Date.parse(range.to))) {
+      throw ValidationError("report.dates", "Choose the dates again.", [{ field: "from", issue: "Not a date." }]);
+    }
+    if (range.from > range.to) throw ValidationError("report.order", "The start date is after the end date.", [{ field: "from", issue: "After the end date." }]);
+    if ((Date.parse(range.to) - Date.parse(range.from)) / 86_400_000 > 365) throw ValidationError("report.too_long", "Choose at most one year at a time.", [{ field: "from", issue: "Too long." }]);
+    from = range.from;
+    to = range.to;
+  }
+  const ranged = from !== null;
   const all = scope === "all";
   const cities = all ? [] : scope;
   const sql = db();
@@ -70,11 +94,12 @@ export async function getMoneyReport(actor: Actor, dayCount = 31): Promise<Money
 
   const rows = await sql<{ day: string; requested: number; delivered: number; fees: bigint; rider_pay: bigint; collected: bigint; pay_fees: bigint; refunds: bigint; paid_riders: bigint; item_sales: bigint; paid_businesses: bigint }[]>`
     with bounds as (
-      select (now() at time zone 'Africa/Lagos')::date - (${dayCount}::int - 1) as first_day
+      select coalesce(${from}::date, (now() at time zone 'Africa/Lagos')::date - (${dayCount}::int - 1)) as first_day,
+             coalesce(${to}::date, (now() at time zone 'Africa/Lagos')::date) as last_day
     ),
     since as (select (b.first_day::timestamp at time zone 'Africa/Lagos') as ts from bounds b),
     days as (
-      select generate_series((select first_day from bounds), (now() at time zone 'Africa/Lagos')::date, interval '1 day')::date as day
+      select generate_series((select first_day from bounds), (select last_day from bounds), interval '1 day')::date as day
     ),
     scoped as materialized (
       select d.id, d.status, d.created_at, d.delivered_at, d.fee_minor, d.rider_pay_minor from logistics.deliveries d
@@ -194,7 +219,8 @@ export async function getMoneyReport(actor: Actor, dayCount = 31): Promise<Money
       where p.status = 'paid'
         and (${all} or dr.home_city_id = any(${sql.array(cities)}::uuid[])
              or exists (select 1 from org.vendor_branches vb where vb.organization_id = org.id and vb.city_id = any(${sql.array(cities)}::uuid[])))
-      order by p.created_at desc limit 50`,
+        ${ranged ? sql`and coalesce(p.completed_at, p.created_at) >= (${from}::date::timestamp at time zone 'Africa/Lagos') and coalesce(p.completed_at, p.created_at) < ((${to}::date + 1)::timestamp at time zone 'Africa/Lagos')` : sql``}
+      order by p.created_at desc limit ${ranged ? 1000 : 50}`,
     sql<{ at: Date; reference: string; business: string; amount: bigint; currency: string; status: string; stuck: boolean }[]>`
       select r.created_at as at, coalesce(o.reference, d.reference) as reference, org.display_name as business, r.amount_minor as amount, r.currency, r.status,
              (r.status = 'failed' or (r.status in ('requested', 'processing') and r.created_at < now() - interval '3 days')) as stuck
@@ -203,7 +229,8 @@ export async function getMoneyReport(actor: Actor, dayCount = 31): Promise<Money
       left join commerce.orders o on o.id = i.order_id left join org.vendor_branches b on b.id = o.branch_id
       join org.organizations org on org.id = coalesce(o.organization_id, d.organization_id)
       where (${all} or coalesce(d.city_id, b.city_id) = any(${sql.array(cities)}::uuid[]))
-      order by stuck desc, r.created_at desc limit 50`,
+        ${ranged ? sql`and r.created_at >= (${from}::date::timestamp at time zone 'Africa/Lagos') and r.created_at < ((${to}::date + 1)::timestamp at time zone 'Africa/Lagos')` : sql``}
+      order by stuck desc, r.created_at desc limit ${ranged ? 1000 : 50}`,
   ]);
 
   return {
@@ -213,7 +240,10 @@ export async function getMoneyReport(actor: Actor, dayCount = 31): Promise<Money
       today: sum((d) => d.day === today),
       last7: sum((d) => days.indexOf(d) < 7),
       thisMonth: sum((d) => d.day.startsWith(monthPrefix)),
+      range: sum(() => true),
     },
+    from: days.at(-1)?.day ?? "",
+    to: days[0]?.day ?? "",
     owedToRiders: toDto(money(owed[0]?.owed ?? 0n, currency)),
     owedToBusinesses: toDto(money(owedBusinesses[0]?.owed ?? 0n, currency)),
     heldForOrders: toDto(money(held[0]?.total ?? 0n, currency)),

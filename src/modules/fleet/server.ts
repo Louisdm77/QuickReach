@@ -1,5 +1,5 @@
 // Server-only entry point: rider applications and staff review.
-export { applyAsRider, enabledVehicleTypes, getMyRiderProfile, listRiderApplications, reviewRider } from "./service";
+export { applyAsRider, enabledVehicleTypes, getMyRiderProfile, listRiderApplications, reviewRider, updateMyRiderPhone } from "./service";
 export {
   DOCUMENT_KINDS,
   type DocumentKind,

@@ -38,7 +38,10 @@ export function LocationPicker({
   search,
   fieldPrefix = "",
   legend = "Exact location",
+  gpsFirst = false,
 }: {
+  /** Show "Use my current location" as a big button above the map (for someone setting where they are now). */
+  gpsFirst?: boolean;
   legend?: string;
   /** Names the hidden fields `${prefix}Latitude` etc., so one form can hold two pickers. */
   fieldPrefix?: string;
@@ -157,6 +160,16 @@ export function LocationPicker({
         {intro}
         {area ? " The green circle is the area QuickReach delivers to." : ""}
       </p>
+      {gpsFirst && (
+        <Button type="button" variant="accent" onClick={locateWithGps}>
+          <svg viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+            <circle cx="12" cy="12" r="8" />
+          </svg>
+          Use my current location
+        </Button>
+      )}
       {search && (
         <div className="relative flex flex-col gap-1.5">
           <label htmlFor={searchId} className="text-sm font-medium">

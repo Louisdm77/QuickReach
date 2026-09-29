@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from "react";
 import type { Product } from "@/modules/catalog";
+import type { HomeAddress } from "@/modules/orders";
 import type { Circle } from "@/platform/maps";
 import { type CurrencyCode, format, fromDto, money } from "@/platform/money";
 import { Alert, Button, Field, LocationPicker, SubmitButton } from "@/ui";
@@ -25,6 +26,8 @@ export function ShopOrder({
   pickup,
   area,
   defaultName,
+  defaultPhone = "",
+  home = null,
 }: {
   slug: string;
   shopName: string;
@@ -32,6 +35,9 @@ export function ShopOrder({
   pickup: { latitude: number; longitude: number; label: string };
   area: Circle | null;
   defaultName: string;
+  /** Filled in from the customer's profile and saved address. */
+  defaultPhone?: string;
+  home?: HomeAddress | null;
 }) {
   const [cart, setCart] = useState<Cart>({});
   const [quoted, quoteAction, quoting] = useActionState(
@@ -202,7 +208,7 @@ export function ShopOrder({
               required
               autoComplete="tel"
               hint="The rider calls this number on arrival."
-              defaultValue={v?.recipientPhone}
+              defaultValue={v?.recipientPhone ?? defaultPhone}
               error={e?.recipientPhone}
             />
             <Field
@@ -210,13 +216,13 @@ export function ShopOrder({
               name="line1"
               required
               autoComplete="street-address"
-              defaultValue={v?.line1}
+              defaultValue={v?.line1 ?? home?.line1}
               error={e?.line1}
             />
             <Field
               label="Area (optional)"
               name="area"
-              defaultValue={v?.area}
+              defaultValue={v?.area ?? home?.area ?? ""}
               error={e?.area}
             />
             <Field
@@ -224,7 +230,7 @@ export function ShopOrder({
               name="landmark"
               required
               hint='For example "yellow gate opposite the church".'
-              defaultValue={v?.landmark}
+              defaultValue={v?.landmark ?? home?.landmark ?? ""}
               error={e?.landmark}
             />
             <Field
@@ -238,6 +244,7 @@ export function ShopOrder({
               error={e?.latitude ?? e?.longitude}
               area={area}
               pickup={pickup}
+              defaultValue={home ? { latitude: home.latitude, longitude: home.longitude, accuracyM: home.accuracyM } : null}
               intro="Search your address or a landmark near you, then check the pin is on the right place."
               gpsHint="Use this if you are at the delivery address now."
             />

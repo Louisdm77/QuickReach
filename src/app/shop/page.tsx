@@ -3,6 +3,7 @@ import Link from "next/link";
 import { listShops } from "@/modules/catalog/server";
 import { listCities } from "@/modules/geo/server";
 import { getProfile } from "@/modules/identity/server";
+import { getMyAddress } from "@/modules/orders/server";
 import { customerOrGate } from "../_components/customer-gate";
 import { EmptyBox, RiderWithParcel, ShoppingBag } from "../_components/illustrations";
 
@@ -17,7 +18,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
   const wanted = typeof query.city === "string" ? query.city : "";
   const city = cities.find((c) => c.id === wanted) ?? cities[0] ?? null;
   const search = typeof query.q === "string" ? query.q.slice(0, 60) : "";
-  const [shops, profile] = await Promise.all([city ? listShops(city.id, search || null) : Promise.resolve([]), getProfile(actor.userId)]);
+  const [shops, profile, home] = await Promise.all([city ? listShops(city.id, search || null) : Promise.resolve([]), getProfile(actor.userId), getMyAddress(actor)]);
   const firstName = profile?.displayName.split(" ")[0] ?? "";
 
   const kinds = [...new Set(shops.map((s) => s.kind))].slice(0, 8);
@@ -25,20 +26,31 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
 
   return (
     <>
-      <div className="flex items-center justify-between gap-3">
-        <span className="flex min-h-11 items-center gap-2 rounded-full border border-border bg-bg py-1.5 pl-1.5 pr-4">
-          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary-soft text-primary">
-            <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z" />
-              <circle cx="12" cy="9.5" r="2.5" />
-            </svg>
-          </span>
-          <span className="flex flex-col leading-tight">
-            <span className="text-[11px] text-fg-muted">Delivering in</span>
-            <span className="text-sm font-bold">{city?.name ?? "No city yet"}</span>
-          </span>
+      <Link href="/address" className="flex w-fit max-w-full min-h-11 items-center gap-2 rounded-full border border-border bg-bg py-1.5 pl-1.5 pr-4">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-soft text-primary">
+          <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z" />
+            <circle cx="12" cy="9.5" r="2.5" />
+          </svg>
         </span>
-      </div>
+        <span className="flex min-w-0 flex-col leading-tight">
+          <span className="text-[11px] text-fg-muted">Deliver to</span>
+          <span className="truncate text-sm font-bold">{home ? [home.line1, home.area].filter(Boolean).join(", ") : "Add your address"}</span>
+        </span>
+        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0 fill-none stroke-current" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </Link>
+
+      {!home && (
+        <Link href="/address" className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border-2 border-primary bg-primary-soft p-4">
+          <span className="flex flex-col">
+            <span className="font-bold">Where should we deliver?</span>
+            <span className="text-sm text-fg-muted">Save your address once, and we fill it in for every order.</span>
+          </span>
+          <span className="shrink-0 font-bold text-primary">Add →</span>
+        </Link>
+      )}
 
       <h1 className="text-[30px] leading-[1.1]">
         {greeting()}

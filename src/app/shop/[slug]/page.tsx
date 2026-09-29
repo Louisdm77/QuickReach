@@ -3,6 +3,8 @@ import { getShop } from "@/modules/catalog/server";
 import { listCities } from "@/modules/geo/server";
 import { getProfile } from "@/modules/identity/server";
 import { paymentsRequired } from "@/modules/logistics/server";
+import { getMyAddress } from "@/modules/orders/server";
+import { formatPhoneNational } from "@/platform/phone";
 import { Alert } from "@/ui";
 import { PageTitle } from "../../_components/app-shell";
 import { customerOrGate } from "../../_components/customer-gate";
@@ -27,7 +29,7 @@ export default async function ShopPage({ params }: PageProps<"/shop/[slug]">) {
       </>
     );
   }
-  const [cities, profile] = await Promise.all([listCities(), getProfile(actor.userId)]);
+  const [cities, profile, home] = await Promise.all([listCities(), getProfile(actor.userId), getMyAddress(actor)]);
   const area = cities.find((c) => c.id === shop.cityId)?.deliveryArea ?? null;
 
   return (
@@ -43,6 +45,8 @@ export default async function ShopPage({ params }: PageProps<"/shop/[slug]">) {
         pickup={{ ...shop.pickup, label: shop.name }}
         area={area}
         defaultName={profile?.displayName ?? ""}
+        defaultPhone={profile?.phone ? formatPhoneNational(profile.phone) : ""}
+        home={home}
       />
     </>
   );

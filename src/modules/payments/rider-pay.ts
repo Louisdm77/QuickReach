@@ -122,19 +122,25 @@ export type RiderBalance = {
   owed: MoneyDto;
   deliveredThisWeek: number;
   lastPaidAt: Date | null;
+  /** Their saved bank account ("GTBank ••••1234"), if they added one for withdrawals. */
+  bankAccount: string | null;
+  /** A withdrawal on its way to their bank. */
+  withdrawing: MoneyDto | null;
 };
 
 export async function listRiderBalances(actor: Actor): Promise<RiderBalance[]> {
   const scope = platformCityScope(actor, "settlements.view");
   if (scope === "none") throw ForbiddenError("payouts.view_forbidden");
   const sql = db();
-  const rows = await sql<{ driver_id: string; name: string; phone: string | null; city: string; currency: string; owed: bigint; week: number; last_paid: Date | null }[]>`
+  const rows = await sql<{ driver_id: string; name: string; phone: string | null; city: string; currency: string; owed: bigint; week: number; last_paid: Date | null; bank: string | null; withdrawing: bigint | null }[]>`
     select d.id as driver_id, u.display_name as name, d.contact_phone_e164 as phone, c.name as city, co.currency_code as currency,
            coalesce((select -b.balance_minor from finance.account_balances b join finance.ledger_accounts a on a.id = b.account_id
                      where a.owner_type = 'driver' and a.owner_id = d.id and a.purpose = 'earnings_payable' and a.currency = co.currency_code), 0)::bigint as owed,
            (select count(*)::int from logistics.deliveries x where x.assigned_driver_id = d.id and x.status = 'delivered'
               and x.delivered_at >= date_trunc('week', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos') as week,
-           (select max(p.completed_at) from finance.payouts p where p.driver_id = d.id and p.status = 'paid') as last_paid
+           (select max(p.completed_at) from finance.payouts p where p.driver_id = d.id and p.status = 'paid') as last_paid,
+           (select a.bank_name || ' ••••' || a.account_last4 from finance.payout_accounts a where a.driver_id = d.id and a.is_default) as bank,
+           (select sum(p.amount_minor)::bigint from finance.payouts p where p.driver_id = d.id and p.status in ('pending', 'processing')) as withdrawing
     from fleet.drivers d
     join identity.users u on u.id = d.user_id
     join geo.cities c on c.id = d.home_city_id join geo.regions r on r.id = c.region_id join geo.countries co on co.code = r.country_code
@@ -142,7 +148,7 @@ export async function listRiderBalances(actor: Actor): Promise<RiderBalance[]> {
       and (${scope === "all"} or d.home_city_id = any(${sql.array(scope === "all" ? [] : scope)}::uuid[]))
     order by owed desc, u.display_name`;
   return rows
-    .filter((r) => r.owed !== 0n || r.week > 0)
+    .filter((r) => r.owed !== 0n || r.week > 0 || r.withdrawing)
     .map((r) => ({
       driverId: r.driver_id,
       name: r.name,
@@ -151,6 +157,8 @@ export async function listRiderBalances(actor: Actor): Promise<RiderBalance[]> {
       owed: toDto(money(r.owed, r.currency as CurrencyCode)),
       deliveredThisWeek: r.week,
       lastPaidAt: r.last_paid,
+      bankAccount: r.bank,
+      withdrawing: r.withdrawing ? toDto(money(r.withdrawing, r.currency as CurrencyCode)) : null,
     }));
 }
 

@@ -140,7 +140,6 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const { default: Account } = await import("./account/page");
     const account = await render(Account({ searchParams: Promise.resolve({}) } as never));
     expect(account).toContain("Business");
-    expect(account).toContain("Like my phone"); // light / dark switch
 
     // One role per account: the owner can't also apply as a rider.
     const { default: RiderApply } = await import("./rider/apply/page");
@@ -303,7 +302,8 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const { default: Payouts } = await import("./ops/payouts/page");
     const payouts = await render(Payouts());
     expect(payouts).toContain("Screen Rider");
-    expect(payouts).toContain("Record payment");
+    expect(payouts).toContain("withdraw it to their own bank account themselves");
+    expect(payouts).toContain("Paid this rider outside the app? Record it");
   });
 
   it("a customer orders from a shop; the business accepts; the admin sees what's owed", async () => {
@@ -358,6 +358,17 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
       const detail = await render(OrderPage({ params: Promise.resolve({ reference: orderRef }), searchParams: Promise.resolve({}) } as never));
       expect(detail).toContain("2 × Screen Test Amala");
       expect(detail).toContain("Screen Buyer");
+
+      // Home address: asked for on the home page, then shown there and used for orders.
+      const { default: AddressPage } = await import("./address/page");
+      expect(await render(AddressPage({ searchParams: Promise.resolve({}) } as never))).toContain("Where should we deliver?");
+      await orders.saveMyAddress(buyer, { line1: "7 Ring Road", area: "Ring Road", landmark: "Near the roundabout", latitude: 7.3686, longitude: 3.8712, accuracyM: null }, "req_screens");
+      const withHome = await render(Shops({ searchParams: Promise.resolve({}) } as never));
+      expect(withHome).toContain("7 Ring Road, Ring Road");
+      const { default: Account } = await import("./account/page");
+      const account = await render(Account({ searchParams: Promise.resolve({}) } as never));
+      expect(account).toContain("Your details");
+      expect(account).toContain("Change address");
 
       // Sending a package to someone.
       const { default: NewSend } = await import("./send/new/page");

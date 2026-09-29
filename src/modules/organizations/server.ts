@@ -8,4 +8,5 @@ export {
   registerBusiness,
   reviewBusiness,
   updateBranchLocation,
+  updateBusinessDetails,
 } from "./service";

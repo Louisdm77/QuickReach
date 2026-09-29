@@ -4,6 +4,7 @@ import { type Actor, platformCityScope } from "@/modules/access";
 import { db, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
+import { normalizePhone } from "@/platform/phone";
 import type { RiderApplicationInput, VehicleType } from "./validation";
 
 /**
@@ -181,5 +182,17 @@ export async function reviewRider(
       after: { checkedInPerson: decision.checkedInPerson },
     });
     await emitEvent(tx, { type: action, aggregateType: "driver", aggregateId: driverId, organizationId: null });
+  });
+}
+
+/** A rider changes the phone number businesses and customers call them on. */
+export async function updateMyRiderPhone(userId: string, phoneInput: string, requestId: string): Promise<void> {
+  const phone = normalizePhone(phoneInput);
+  if (!phone) throw ValidationError("rider.phone", "Enter a valid Nigerian phone number, for example 0803 123 4567.", [{ field: "phone", issue: "Not a valid phone number." }]);
+  await withTransaction({ actorId: userId, actorType: "driver", requestId }, async (tx) => {
+    const [d] = await tx<{ id: string; phone: string | null }[]>`select id, contact_phone_e164 as phone from fleet.drivers where user_id = ${userId} for update`;
+    if (!d) throw NotFoundError("rider");
+    await tx`update fleet.drivers set contact_phone_e164 = ${phone} where id = ${d.id}`;
+    await recordAudit(tx, { actorId: userId, organizationId: null, action: "rider.phone_updated", resourceType: "driver", resourceId: d.id, before: { phone: d.phone }, after: { phone } });
   });
 }

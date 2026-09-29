@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { listCities } from "@/modules/geo/server";
 import { getProfile } from "@/modules/identity/server";
 import { paymentsRequired } from "@/modules/logistics/server";
+import { getMyAddress } from "@/modules/orders/server";
+import { formatPhoneNational } from "@/platform/phone";
 import { Alert } from "@/ui";
 import { PageTitle } from "../../_components/app-shell";
 import { customerOrGate } from "../../_components/customer-gate";
@@ -12,7 +14,7 @@ export const metadata: Metadata = { title: "Send a package" };
 export default async function NewSendPage() {
   const { actor, gate } = await customerOrGate("/send/new");
   if (!actor) return gate;
-  const [cities, profile] = await Promise.all([listCities(), getProfile(actor.userId)]);
+  const [cities, profile, home] = await Promise.all([listCities(), getProfile(actor.userId), getMyAddress(actor)]);
   const open = cities.filter((c) => (c.status === "pilot" || c.status === "live") && c.deliveryArea);
   return (
     <>
@@ -23,7 +25,12 @@ export default async function NewSendPage() {
       {open.length === 0 ? (
         <Alert tone="info">QuickReach isn&apos;t delivering in any city yet. Please check back soon.</Alert>
       ) : (
-        <SendForm area={open[0]!.deliveryArea} defaultName={profile?.displayName ?? ""} />
+        <SendForm
+          area={open[0]!.deliveryArea}
+          defaultName={profile?.displayName ?? ""}
+          defaultPhone={profile?.phone ? formatPhoneNational(profile.phone) : ""}
+          home={home}
+        />
       )}
     </>
   );

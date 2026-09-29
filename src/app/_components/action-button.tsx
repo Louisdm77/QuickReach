@@ -32,6 +32,7 @@ export function ActionButton({
       ))}
       {state.error && <Alert tone="danger">{state.error}</Alert>}
       <Button type="submit" variant={variant} fullWidth={fullWidth} disabled={pending} aria-disabled={pending}>
+        {pending && <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden />}
         {pending ? pendingLabel : label}
       </Button>
     </form>

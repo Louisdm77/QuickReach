@@ -5,6 +5,7 @@ import { db, type Tx, withTransaction } from "@/platform/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { referenceCode } from "@/platform/ids";
+import { normalizePhone } from "@/platform/phone";
 import type { BranchInput, RegisterBusinessInput } from "./validation";
 import { slugify } from "./validation";
 
@@ -114,13 +115,17 @@ export type BusinessOverview = {
   sellsOnMarketplace: boolean;
   usesLogistics: boolean;
   canManageBranches: boolean;
+  /** The phone customers and riders call about the business. */
+  contactPhone: string | null;
+  /** Owners can change the business name and phone. */
+  canEditDetails: boolean;
   branches: { id: string; name: string; line1: string; area: string | null; landmark: string | null; city: string; cityId: string; phone: string | null; latitude: number; longitude: number }[];
 };
 
 export async function getBusinessOverview(actor: Actor, slug: string): Promise<BusinessOverview> {
   const sql = db();
-  const [org] = await sql<Omit<BusinessOverview, "branches" | "canManageBranches">[]>`
-    select o.id, o.slug::text as slug, o.display_name as name, o.status, o.review_note as "reviewNote",
+  const [org] = await sql<Omit<BusinessOverview, "branches" | "canManageBranches" | "canEditDetails">[]>`
+    select o.id, o.slug::text as slug, o.display_name as name, o.status, o.review_note as "reviewNote", o.contact_phone_e164 as "contactPhone",
            v.vendor_type_code as "vendorType", t.name as "vendorTypeName",
            v.sells_on_marketplace as "sellsOnMarketplace", v.uses_logistics as "usesLogistics"
     from org.organizations o
@@ -149,7 +154,31 @@ export async function getBusinessOverview(actor: Actor, slug: string): Promise<B
       return false;
     }
   })();
-  return { ...org, branches: visible, canManageBranches };
+  const canEditDetails = (() => {
+    try {
+      authorize(actor, "org.update", { organizationId: org.id });
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  return { ...org, branches: visible, canManageBranches, canEditDetails };
+}
+
+/** The owner changes the business's name or contact phone. (The web address stays the same.) */
+export async function updateBusinessDetails(actor: Actor, organizationId: string, input: { name: string; phone: string }, requestId: string): Promise<void> {
+  authorize(actor, "org.update", { organizationId });
+  const name = input.name.trim().replace(/\s+/g, " ");
+  if (name.length < 2 || name.length > 120) throw ValidationError("business.name", "Enter the business name.", [{ field: "name", issue: "Enter the business name." }]);
+  const phone = normalizePhone(input.phone);
+  if (!phone) throw ValidationError("business.phone", "Enter a valid Nigerian phone number, for example 0803 123 4567.", [{ field: "phone", issue: "Not a valid phone number." }]);
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const [before] = await tx<{ name: string; phone: string | null }[]>`
+      select display_name as name, contact_phone_e164 as phone from org.organizations where id = ${organizationId} for update`;
+    if (!before) throw NotFoundError("organization");
+    await tx`update org.organizations set display_name = ${name}, contact_phone_e164 = ${phone} where id = ${organizationId}`;
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "business.details_updated", resourceType: "organization", resourceId: organizationId, before, after: { name, phone } });
+  });
 }
 
 export async function addBranch(actor: Actor, organizationId: string, input: BranchInput, requestId: string): Promise<void> {

@@ -1,7 +1,7 @@
 import type { Route } from "next";
 import Link from "next/link";
 import { Logo } from "@/ui";
-import { BottomTabs, type Tab, TabNav } from "./tab-nav";
+import { AccountLink, BottomTabs, type Tab, TabNav } from "./tab-nav";
 
 export { Logo } from "@/ui";
 
@@ -48,17 +48,7 @@ export function AppShell({
             <Logo href={homeHref} />
             {area && <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wide ${AREA_STYLE[area]}`}>{area}</span>}
           </div>
-          <Link
-            href="/account"
-            aria-label="Account"
-            className="flex h-11 min-w-11 items-center justify-center gap-2 rounded-full border border-border px-3 text-sm font-bold text-fg hover:border-fg/40"
-          >
-            <svg viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current" strokeWidth="2" aria-hidden>
-              <circle cx="12" cy="8" r="4" />
-              <path d="M4 21c0-4 4-6 8-6s8 2 8 6" strokeLinecap="round" />
-            </svg>
-            <span className="hidden sm:inline">Account</span>
-          </Link>
+          <AccountLink />
         </div>
         {(title || tabs) && (
           <div className={`mx-auto w-full ${width} px-4`}>

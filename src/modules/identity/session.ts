@@ -41,13 +41,13 @@ export const getActor = cache(async (): Promise<Actor | null> => {
   return buildActor(await loadActorRows(session.userId), session.mfaVerifiedAt);
 });
 
-export type Profile = { displayName: string; email: string | null; status: string };
+export type Profile = { displayName: string; email: string | null; phone: string | null; status: string };
 
 export const getProfile = cache(async (userId: string): Promise<Profile | null> => {
-  const rows = await db()<{ display_name: string; email: string | null; status: string }[]>`
-    select display_name, email::text as email, status from identity.users where id = ${userId}`;
+  const rows = await db()<{ display_name: string; email: string | null; phone: string | null; status: string }[]>`
+    select display_name, email::text as email, phone_e164 as phone, status from identity.users where id = ${userId}`;
   const row = rows[0];
-  return row ? { displayName: row.display_name, email: row.email, status: row.status } : null;
+  return row ? { displayName: row.display_name, email: row.email, phone: row.phone, status: row.status } : null;
 });
 
 const signInPath = (next: string) => `/sign-in?next=${encodeURIComponent(next)}`;

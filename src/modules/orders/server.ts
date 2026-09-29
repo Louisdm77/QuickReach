@@ -15,3 +15,4 @@ export {
   rejectOrder,
   resumeOrderPayment,
 } from "./marketplace";
+export { getMyAddress, type HomeAddress, saveMyAddress } from "./customer-address";

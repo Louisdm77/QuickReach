@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
+import type { HomeAddress } from "@/modules/orders";
 import type { Circle } from "@/platform/maps";
 import { format, fromDto } from "@/platform/money";
 import { Alert, Button, Field, LocationPicker } from "@/ui";
@@ -29,7 +30,7 @@ const SIZES = [
  * price). Every step stays in the page (off screen when not shown), so the maps
  * and what was typed are kept when going back and forth.
  */
-export function SendForm({ area, defaultName }: { area: Circle | null; defaultName: string }) {
+export function SendForm({ area, defaultName, defaultPhone = "", home = null }: { area: Circle | null; defaultName: string; defaultPhone?: string; home?: HomeAddress | null }) {
   const [quoted, quoteAction, quoting] = useActionState(quoteSendAction, {} as SendState);
   const [placed, placeAction, placing] = useActionState(placeSendAction, {} as SendState);
   const latest = (placed.at ?? 0) > (quoted.at ?? 0) ? placed : quoted;
@@ -39,7 +40,7 @@ export function SendForm({ area, defaultName }: { area: Circle | null; defaultNa
   const [step, setStep] = useState<Step>("pickup");
   const [missing, setMissing] = useState<string | null>(null);
   const [size, setSize] = useState<string>(v?.sizeClass ?? "small");
-  const [summary, setSummary] = useState({ from: "", to: "" });
+  const [summary, setSummary] = useState({ from: home?.line1 ?? "", to: "" });
   const form = useRef<HTMLFormElement>(null);
 
   // A server error sends the person back to the step that needs fixing.
@@ -116,13 +117,14 @@ export function SendForm({ area, defaultName }: { area: Circle | null; defaultNa
       <section className={`flex flex-col gap-4 ${hidden("pickup")}`} aria-hidden={step !== "pickup"} inert={step !== "pickup"}>
         <h2 className="text-xl font-extrabold">Where should the rider collect it?</h2>
         <Field label="Your name" name="senderName" required autoComplete="name" defaultValue={v?.senderName ?? defaultName} error={e?.senderName} />
-        <Field label="Your phone number" name="senderPhone" type="tel" required autoComplete="tel" hint="The rider calls this number to collect the package." defaultValue={v?.senderPhone} error={e?.senderPhone} />
-        <Field label="Pickup address" name="pickupLine1" required defaultValue={v?.pickupLine1} error={e?.pickupLine1} />
-        <Field label="Landmark" name="pickupLandmark" required hint='For example "blue gate beside the pharmacy".' defaultValue={v?.pickupLandmark} error={e?.pickupLandmark} />
-        <Field label="Area (optional)" name="pickupArea" defaultValue={v?.pickupArea} error={e?.pickupArea} />
+        <Field label="Your phone number" name="senderPhone" type="tel" required autoComplete="tel" hint="The rider calls this number to collect the package." defaultValue={v?.senderPhone ?? defaultPhone} error={e?.senderPhone} />
+        <Field label="Pickup address" name="pickupLine1" required defaultValue={v?.pickupLine1 ?? home?.line1} error={e?.pickupLine1} />
+        <Field label="Landmark" name="pickupLandmark" required hint='For example "blue gate beside the pharmacy".' defaultValue={v?.pickupLandmark ?? home?.landmark ?? ""} error={e?.pickupLandmark} />
+        <Field label="Area (optional)" name="pickupArea" defaultValue={v?.pickupArea ?? home?.area ?? ""} error={e?.pickupArea} />
         <LocationPicker
           fieldPrefix="pickup"
           legend="Pickup location"
+          defaultValue={home ? { latitude: home.latitude, longitude: home.longitude, accuracyM: home.accuracyM } : null}
           search={searchPlacesAction}
           area={area}
           error={e?.pickupLatitude ?? e?.pickupLongitude}
