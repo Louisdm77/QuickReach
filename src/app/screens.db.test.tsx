@@ -317,6 +317,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const products = await render(Products({ params: Promise.resolve({ slug }) } as never));
     expect(products).toContain("Your shop is open now");
     expect(products).toContain("Mon to Sun, open all day");
+    expect(products).toContain("Customer ratings");
     expect(products).toContain("Screen Test Amala");
 
     await as(buyerId);
@@ -462,6 +463,12 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     expect(account).toContain("Phone notifications");
     expect(account).toContain("Help and support");
     await support.saveSupportContact(admin, { phone: "", whatsapp: "", email: "", hours: "" }, "req_screens");
+  });
+
+  it("the admin Reviews page renders", async () => {
+    await as(adminId);
+    const { default: Reviews } = await import("./ops/reviews/page");
+    expect(await render(Reviews({ searchParams: Promise.resolve({ view: "recent" }) } as never))).toContain("1 or 2 stars (");
   });
 
   it("the admin sees everyone on the People page", async () => {
