@@ -46,6 +46,8 @@ export function ShopOrder({
   branches?: { id: string; name: string; area: string | null; line1: string }[];
 }) {
   const [cart, setCart] = useState<Cart>({});
+  // The branch ticked right now (a total is only good for the branch it was worked out for).
+  const [branch, setBranch] = useState<string>("");
   const [quoted, quoteAction, quoting] = useActionState(
     quoteOrderAction.bind(null, slug),
     {} as CheckoutState,
@@ -79,8 +81,10 @@ export function ShopOrder({
     0n,
   );
   // A price is only good for exactly the cart it was worked out for.
+  const quotedBranch = quoted.values?.branchId ?? "";
+  const branchChanged = branches.length > 1 && Boolean(quoted.quote) && branch !== "" && branch !== quotedBranch;
   const quote =
-    quoted.quote && quoted.values?.items === items ? quoted.quote : null;
+    quoted.quote && quoted.values?.items === items && !branchChanged ? quoted.quote : null;
 
   const change = (variantId: string, by: number) =>
     setCart((c) => {
@@ -242,7 +246,14 @@ export function ShopOrder({
               {e?.branchId && <p className="text-sm text-danger">{e.branchId}</p>}
               {branches.map((b) => (
                 <label key={b.id} className="flex cursor-pointer items-start gap-3 rounded-[var(--radius-md)] border border-border bg-bg p-3 has-[:checked]:border-primary has-[:checked]:bg-primary-soft">
-                  <input type="radio" name="branchId" value={b.id} defaultChecked={v?.branchId === b.id} className="mt-1 h-5 w-5 accent-[var(--color-primary)]" />
+                  <input
+                    type="radio"
+                    name="branchId"
+                    value={b.id}
+                    defaultChecked={v?.branchId === b.id}
+                    onChange={() => setBranch(b.id)}
+                    className="mt-1 h-5 w-5 accent-[var(--color-primary)]"
+                  />
                   <span className="flex flex-col">
                     <span className="font-bold">{b.name}</span>
                     <span className="text-sm text-fg-muted">{[b.line1, b.area].filter(Boolean).join(", ")}</span>
@@ -250,6 +261,12 @@ export function ShopOrder({
                 </label>
               ))}
             </fieldset>
+          )}
+
+          {branchChanged && (
+            <Alert tone="warning" title="You changed the branch">
+              The delivery price depends on the branch. Tap &quot;See total&quot; to get the new total before you pay.
+            </Alert>
           )}
 
           {!quote && (
