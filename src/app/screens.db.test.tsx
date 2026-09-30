@@ -170,9 +170,9 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const { default: Home } = await import("./home/page");
     expect(await redirectOf(Home())).toBe("/ops");
     const { default: OpsBusinesses } = await import("./ops/businesses/page");
-    expect(await render(OpsBusinesses({ searchParams: Promise.resolve({}) } as never))).toContain("Screen Test Foods");
+    expect(await render(OpsBusinesses({ searchParams: Promise.resolve({ view: "pending" }) } as never))).toContain("Screen Test Foods");
     const { default: OpsRiders } = await import("./ops/riders/page");
-    expect(await render(OpsRiders({ searchParams: Promise.resolve({}) } as never))).toContain("0803 000 2222");
+    expect(await render(OpsRiders({ searchParams: Promise.resolve({ view: "pending" }) } as never))).toContain("0803 000 2222");
     const { default: Overview } = await import("./ops/page");
     expect(await render(Overview())).toContain("waiting for review");
 
