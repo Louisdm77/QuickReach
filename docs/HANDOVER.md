@@ -74,6 +74,21 @@ Done this way so far:
    connection explicitly: checkout passes its transaction (never db() inside a
    transaction). Saving hours also lists the shop (sells_on_marketplace = true).
    Tested with the pool at one connection.
+
+Lists shown to the owner are renumbered from 1 each time (the chat renumbers
+lists anyway, so gaps caused wrong picks).
+
+Ratings (6a) were written fresh on 30 Sept evening and REVERTED the same
+night: the owner said nothing worked after they went live. It is the second
+time ratings coincided with the app hanging, and ratings are the only code
+that reads engagement.reviews (changed by migration 2100). Suspect a lock
+held on that table in the live database. The owner was asked to run, in the
+Supabase SQL editor: select pid, state, now() - xact_start, left(query, 80)
+from pg_stat_activity where pid in (select pid from pg_locks where relation =
+'engagement.reviews'::regclass). Do not try ratings again until that is
+understood. The code is in commit 4f6aae6.
+Fix (1 Oct): admin Deliveries list said "Settled outside the app" for shop
+order deliveries; it now uses the order's payment.
 9b. Product options: extra catalog.product_variants per product (the main price
    stays the variant named 'Default', shown as "Regular"). Product form has an
    "Other sizes or choices" box, one "Name, price" per line (parseOptionLines);
