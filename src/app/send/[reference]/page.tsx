@@ -6,6 +6,7 @@ import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
 import { currentRequestId } from "@/platform/request";
+import { smsConfigured } from "@/platform/sms";
 import { Alert, buttonClasses, deliveryStatusLabel } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../_components/action-button";
 import { customerOrGate } from "../../_components/customer-gate";
@@ -32,6 +33,11 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
   const done = ["delivered", "cancelled", "returned", "dispute_resolved"].includes(d.status);
   const trackingUrl = `${coreEnv().APP_URL}/t/${d.trackingToken}`;
   const dropoff = d.stops.find((s) => s.kind === "dropoff");
+  // The receiver may not have QuickReach, so the sender passes their code on.
+  const texted = smsConfigured();
+  const forReceiver = `Hello ${d.recipientName}, I've sent you a package with QuickReach. Follow it here: ${trackingUrl}${
+    d.dropoffCode ? `\n\nWhen the rider arrives with it, give them this delivery code: ${d.dropoffCode}` : ""
+  }`;
 
   const sender = d.stops.find((s) => s.kind === "pickup");
   const markers = [
@@ -49,7 +55,7 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
 
         {paymentCheck === "paid" && d.status !== "pending" && (
           <Alert tone="success" title="Payment received">
-            We&apos;re finding a rider now. {d.recipientName} gets a text with a tracking link and their delivery code.
+            We&apos;re finding a rider now. Send {d.recipientName} their delivery code below: they give it to the rider when the package arrives.
           </Alert>
         )}
         {d.status === "pending" && (
@@ -83,18 +89,27 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
         )}
 
         {d.status !== "pending" && d.pickupCode && <CodeBox label="Pickup code" hint="Give it to the rider when you hand over the package" code={d.pickupCode} tone="plain" />}
-        {d.status !== "pending" && d.dropoffCode && <CodeBox label="Delivery code" hint={`We texted it to ${d.recipientName}`} code={d.dropoffCode} />}
+        {d.status !== "pending" && d.dropoffCode && (
+          <CodeBox
+            label={`${d.recipientName}'s delivery code`}
+            hint={`Send it to ${d.recipientName}${texted ? " (we also text it)" : ""}. They give it to the rider when the package arrives.`}
+            code={d.dropoffCode}
+          />
+        )}
         {!done && d.status !== "pending" && dropoff && (
-          <a
-            className={buttonClasses("secondary", true)}
-            target="_blank"
-            rel="noopener noreferrer"
-            href={`https://wa.me/${dropoff.contactPhone.replace("+", "")}?text=${encodeURIComponent(
-              `Hello ${d.recipientName}, I've sent you a package with QuickReach. Follow it here: ${trackingUrl}${d.dropoffCode ? `\n\nWhen the rider arrives, give them this code: ${d.dropoffCode}` : ""}`,
-            )}`}
-          >
-            Share tracking link on WhatsApp
-          </a>
+          <div className="flex flex-col gap-2">
+            <a
+              className={buttonClasses("primary", true)}
+              target="_blank"
+              rel="noopener noreferrer"
+              href={`https://wa.me/${dropoff.contactPhone.replace("+", "")}?text=${encodeURIComponent(forReceiver)}`}
+            >
+              {d.dropoffCode ? "Send the code and tracking link on WhatsApp" : "Send the tracking link on WhatsApp"}
+            </a>
+            <a className={buttonClasses("secondary", true)} href={`sms:${dropoff.contactPhone}?&body=${encodeURIComponent(forReceiver)}`}>
+              Send by text message instead
+            </a>
+          </div>
         )}
 
         <div className="flex flex-col rounded-[var(--radius-lg)] border border-border bg-bg px-4 text-sm">

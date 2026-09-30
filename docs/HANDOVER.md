@@ -60,6 +60,10 @@ Done this way so far:
    pickup code and the tracking link (with the WhatsApp button) only. The
    customer's order page, the tracking link and the text still show it.
    Personal sends are unchanged (item 6 on the list).
+6. Personal sends: the sender's page shows "<name>'s delivery code" with
+   "send it to them" (says "we also text it" only when SMS is set up), a main
+   WhatsApp button with the code and tracking link, and a text message (sms:)
+   button. The send form wording no longer promises a text.
 
 ## The owner and how to work with them
 

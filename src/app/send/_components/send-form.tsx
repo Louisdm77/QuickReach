@@ -159,7 +159,7 @@ export function SendForm({ area, defaultName, defaultPhone = "", home = null }: 
           type="tel"
           required
           autoComplete="off"
-          hint="They get a text with a tracking link and the code to give the rider."
+          hint="You'll get their delivery code to send them, with a tracking link. They give the code to the rider."
           defaultValue={v?.recipientPhone}
           error={e?.recipientPhone}
         />
@@ -215,7 +215,7 @@ export function SendForm({ area, defaultName, defaultPhone = "", home = null }: 
             <rect x="4" y="10" width="16" height="11" rx="2" />
             <path d="M8 10V7a4 4 0 0 1 8 0v3" />
           </svg>
-          <span>You give the rider a pickup code. The receiver gets a text with a tracking link and the code to give the rider.</span>
+          <span>You give the rider a pickup code. You also get the receiver&apos;s delivery code to send them (WhatsApp or text); they give it to the rider.</span>
         </div>
 
         {!quote ? (
