@@ -6,7 +6,7 @@ decisions already made, and what is still open. What is built (and what is
 not) is in [STATUS.md](STATUS.md); the rules are in
 [CONSTITUTION.md](CONSTITUTION.md).
 
-Last updated: 29 September 2026.
+Last updated: 30 September 2026.
 
 ## The owner and how to work with them
 
@@ -108,6 +108,16 @@ sold out; default hours for existing shops; rider profile codes removed). The ow
 migrations up to 1700. Assume 1800 onward may still need the owner to run the
 workflow; ask them to run it if unsure (running it again is safe, it only
 applies what is missing).
+
+## When the live site misbehaves
+
+- Open `/api/health` on the live site (no sign-in needed). It shows whether the
+  database and sign-in service answer, the database connections, whether the
+  migrations are current, and `pageErrors`: the last errors phones reported
+  from the "Something went wrong" screen (cleaned of emails and numbers).
+- An error screen with a "Reference" came from the server (Vercel logs have
+  it). One without a reference happened in the browser; the page reloads
+  itself once (usually a phone holding an old copy of the app after a deploy).
 
 ## Open items to raise with the owner
 

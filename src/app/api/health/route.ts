@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { supabaseConnection } from "@/platform/config/connection";
 import { appliedMigration, db, EXPECTED_MIGRATION } from "@/platform/db";
+import { getSetting } from "@/platform/settings";
 
 export const dynamic = "force-dynamic";
 
 /**
  * GET /api/health: is the app able to use its database right now? Plain
- * numbers only (no names, queries or data), so it is safe to open without
+ * numbers and cleaned-up error messages only (no names, queries or data), so it is safe to open without
  * signing in and to send to support when something is stuck.
  */
 function within<T>(ms: number, work: Promise<T>): Promise<T | "timeout"> {
@@ -31,7 +32,13 @@ export async function GET() {
     )
       .then((r) => (r === "timeout" ? [{ timeout: true }] : r))
       .catch(() => [{ error: true }]);
-    details = { connections: activity, migration: { applied: await within(6000, appliedMigration()).catch(() => null), expected: EXPECTED_MIGRATION } };
+    // The last errors phones reported from the error screen (cleaned: no names, ids or numbers).
+    const pageErrors = await within(4000, getSetting<unknown[]>("debug.client_errors")).catch(() => null);
+    details = {
+      connections: activity,
+      migration: { applied: await within(6000, appliedMigration()).catch(() => null), expected: EXPECTED_MIGRATION },
+      pageErrors: Array.isArray(pageErrors) ? pageErrors.slice(0, 8) : [],
+    };
   }
   // The sign-in service (Supabase Auth): every signed-in page checks it.
   const { url, anonKey } = supabaseConnection();
