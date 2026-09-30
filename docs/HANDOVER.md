@@ -39,6 +39,20 @@ privacy changes, fuller default admin tabs, send screen blank fix, ratings and
 reviews, shop options/sold out/opening hours, shop QR poster, choosing a rider,
 sender sees both codes, steady nav, error screen and health page changes.
 
+## How we add features now (owner's rule, 30 Sept 2026)
+
+- One feature at a time, chosen by the owner from a numbered list.
+- Write it fresh. Do NOT copy or port the rolled-back 30 Sept code
+  (commits 32e1c8e to 76c1658, and the reverted "Bring back ratings..."
+  commit); the owner believes the hang is in that code.
+- Keep each change small and plain. Test, ship, tell the owner exactly what
+  changed, then wait for them to confirm it works (and nothing hangs) before
+  showing the list again for the next pick.
+
+Done this way so far:
+1. Send a package screen: a step no longer opens on empty space (hidden steps
+   take no height; each step jumps to the top when shown).
+
 ## The owner and how to work with them
 
 - The owner is not a developer. Explain things simply, step by step, in plain

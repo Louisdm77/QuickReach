@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { HomeAddress } from "@/modules/orders";
 import type { Circle } from "@/platform/maps";
 import { format, fromDto } from "@/platform/money";
@@ -73,10 +73,23 @@ export function SendForm({ area, defaultName, defaultPhone = "", home = null }: 
     setMissing(null);
     readSummary();
     setStep(next);
-    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  const hidden = (s: Step) => (step === s ? "" : "pointer-events-none absolute -left-[200vw] top-0 w-full");
+  // Each new step starts at the top of the screen. This runs right after the
+  // step is drawn, and jumps (no smooth scrolling, which phones sometimes skip),
+  // so the screen is never left looking at the empty space below a short step.
+  const firstStep = useRef(true);
+  useLayoutEffect(() => {
+    if (firstStep.current) {
+      firstStep.current = false;
+      return;
+    }
+    window.scrollTo(0, 0);
+  }, [step]);
+
+  // Steps not being shown stay in the page (so their maps and what was typed are
+  // kept) but take up no space at all, so they can't make the page longer.
+  const hidden = (s: Step) => (step === s ? "" : "pointer-events-none invisible absolute left-0 top-0 h-0 w-full overflow-hidden");
 
   return (
     <form ref={form} action={quoteAction} className="relative flex flex-col gap-5" noValidate onChange={readSummary}>
