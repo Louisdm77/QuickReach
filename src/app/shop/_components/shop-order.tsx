@@ -245,6 +245,10 @@ export function ShopOrder({
               aria-live="polite"
             >
               <h3 className="font-semibold">Your order</h3>
+              <p className="text-sm text-fg-muted">
+                From {shopName}
+                {quote.branchName && quote.branchName !== shopName ? `, ${quote.branchName}` : ""} (the branch nearest to you)
+              </p>
               <ul className="flex flex-col gap-1 text-sm">
                 {quote.lines.map((l) => (
                   <li key={l.name} className="flex justify-between gap-4">

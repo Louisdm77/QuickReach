@@ -338,4 +338,23 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect(await orders.listMyOrders(stranger)).toHaveLength(0);
     expect((await orders.listMyOrders(customer)).map((o) => o.reference)).toContain(reference);
   });
+
+  it("sends each order from the business's branch nearest to the customer", async () => {
+    const orgs = await import("@/modules/organizations/server");
+    // A second branch in Dugbe, right beside the customer (the first branch is in Bodija).
+    await orgs.addBranch(owner, orgId, { branchName: "Dugbe", cityId: ibadanId, line1: "1 Dugbe Road", area: "Dugbe", landmark: "By the market", phone: "+2348031236666", latitude: 7.389, longitude: 3.8915, accuracyM: 10 }, "req");
+    const near = await orders.quoteOrder(customer, checkout(1), "req");
+    expect(near.branchName).toBe("Dugbe");
+    const far = await orders.quoteOrder(customer, checkout(1, { ...BODIJA, line1: "9 Bodija Estate", area: "Bodija" }), "req");
+    expect(far.branchName).toBe("Bodija");
+    expect(BigInt(near.delivery.amount_minor)).toBeLessThanOrEqual(BigInt(far.delivery.amount_minor));
+
+    const { reference } = await placePaid(customer, 1);
+    expect((await orders.listShopOrders(owner, orgId)).find((o) => o.reference === reference)?.branchName).toBe("Dugbe");
+    await orders.acceptOrder(owner, orgId, reference, 10, "req");
+    const { deliveryReference } = await orders.markOrderReady(owner, orgId, reference, "req");
+    const delivery = await logistics.getOrganizationDelivery(owner, orgId, deliveryReference);
+    expect(delivery.branchName).toBe("Dugbe");
+    expect(delivery.stops.find((x) => x.kind === "pickup")?.line1).toBe("1 Dugbe Road");
+  });
 });

@@ -70,6 +70,21 @@ async function loadShop(tx: Tx, slug: string): Promise<ShopRow> {
   return shop;
 }
 
+/**
+ * The branch that makes and hands over this order: the business's open branch
+ * nearest to where it's going (read with the checkout's own transaction).
+ */
+async function nearestBranch(tx: Tx, organizationId: string, latitude: number, longitude: number): Promise<{ id: string; name: string } | null> {
+  const [b] = await tx<{ id: string; name: string }[]>`
+    select b.id, b.name from org.vendor_branches b
+    where b.organization_id = ${organizationId} and b.is_active
+    order by extensions.st_distance(b.point::extensions.geography,
+               extensions.st_setsrid(extensions.st_makepoint(${longitude}, ${latitude}), 4326)::extensions.geography),
+             b.created_at
+    limit 1`;
+  return b ?? null;
+}
+
 type PricedLine = { variantId: string; productName: string; unit: bigint; quantity: number; line: bigint; sizeClass: string };
 
 /** Prices the basket from the database. Anything unavailable stops the order. */
@@ -110,6 +125,8 @@ export type OrderQuote = {
   total: MoneyDto;
   expiresAt: Date;
   canPay: boolean;
+  /** The branch it's collected from (the nearest one). */
+  branchName: string;
 };
 
 export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: string): Promise<OrderQuote> {
@@ -118,7 +135,8 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
   return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const shop = await loadShop(tx, input.shopSlug);
     const { lines, subtotal, sizeClass } = await priceItems(tx, shop.id, input.items);
-    const delivery = await priceOrderDelivery(tx, { organizationId: shop.id, branchId: shop.branch_id, latitude: input.latitude, longitude: input.longitude, sizeClass });
+    const branch = (await nearestBranch(tx, shop.id, input.latitude, input.longitude)) ?? { id: shop.branch_id, name: shop.name };
+    const delivery = await priceOrderDelivery(tx, { organizationId: shop.id, branchId: branch.id, latitude: input.latitude, longitude: input.longitude, sizeClass });
     const c = shop.currency as CurrencyCode;
     const deliveryTotal = delivery.quote.total.amountMinor; // delivery fee + service fee
     const total = subtotal + deliveryTotal;
@@ -134,7 +152,7 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
          distance_m, breakdown, expires_at, input_fingerprint, pickup_branch_id)
       values (${shop.id}, ${customerId}, ${delivery.ruleSetId}, 'order_checkout', ${c}, ${subtotal}, ${delivery.quote.deliveryFee.amountMinor},
               ${delivery.quote.serviceFee.amountMinor}, ${total}, ${delivery.distanceM}, ${tx.json(breakdown)},
-              now() + make_interval(mins => ${QUOTE_MINUTES}), ${fingerprint(customerId, input)}, ${shop.branch_id})
+              now() + make_interval(mins => ${QUOTE_MINUTES}), ${fingerprint(customerId, input)}, ${branch.id})
       returning id, expires_at`;
     return {
       quoteId: q!.id,
@@ -144,6 +162,7 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
       total: toDto(money(total, c)),
       expiresAt: q!.expires_at,
       canPay: paymentsRequired(),
+      branchName: branch.name,
     };
   });
 }
@@ -297,12 +316,15 @@ export type OrderView = {
   refund: "none" | "pending" | "done";
   deliveryReference: string | null;
   trackingToken: string | null;
+  /** The branch that makes the order. */
+  branchName: string | null;
   /** The code the customer gives the rider, while the order is on its way to them. */
   deliveryCode: string | null;
 };
 
 type OrderRow = {
   id: string;
+  branch_name: string | null;
   reference: string;
   shop: string;
   slug: string;
@@ -335,6 +357,7 @@ const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
          pi.status as pay_status,
          (select r.status from finance.refunds r where r.payment_intent_id = pi.id order by r.created_at desc limit 1) as refund_status,
          d.reference as delivery_reference, d.status as delivery_status, d.tracking_token,
+         (select vb.name from org.vendor_branches vb where vb.id = o.branch_id) as branch_name,
          (select k.dropoff_code from logistics.delivery_codes k where k.delivery_id = d.id) as delivery_code
   from commerce.orders o
   join org.organizations org on org.id = o.organization_id
@@ -379,6 +402,7 @@ async function toView(sql: ReturnType<typeof db>, r: OrderRow): Promise<OrderVie
     refund: r.refund_status === "succeeded" ? "done" : r.refund_status ? "pending" : "none",
     deliveryReference: r.delivery_reference,
     trackingToken: r.tracking_token,
+    branchName: r.branch_name,
     deliveryCode: ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit"].includes(r.delivery_status ?? "") ? r.delivery_code : null,
   };
 }

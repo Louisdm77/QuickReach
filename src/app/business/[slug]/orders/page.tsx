@@ -32,6 +32,8 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
     throw error;
   });
   const orders = await listShopOrders(actor, business.id);
+  // With several branches, each order says which branch makes it (the one nearest the customer).
+  const multiBranch = business.branches.length > 1;
   const fresh = orders.filter((o) => o.stage === "awaiting_shop");
   const preparing = orders.filter((o) => o.stage === "preparing");
   const moving = orders.filter((o) => ["finding_rider", "rider_to_shop", "on_the_way"].includes(o.stage));
@@ -59,7 +61,7 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
 
       <Section title="New orders" count={fresh.length} empty="No new orders.">
         {fresh.map((o) => (
-          <OrderCard key={o.reference} order={o} highlight>
+          <OrderCard key={o.reference} order={o} showBranch={multiBranch} highlight>
             <div className="grid gap-3 sm:grid-cols-2">
               <AcceptOrderForm action={accept} reference={o.reference} prepTimes={PREP_TIMES} />
               <RejectOrderForm action={reject} reference={o.reference} />
@@ -70,7 +72,7 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
 
       <Section title="Getting ready" count={preparing.length} empty="Nothing being prepared.">
         {preparing.map((o) => (
-          <OrderCard key={o.reference} order={o}>
+          <OrderCard key={o.reference} order={o} showBranch={multiBranch}>
             {o.acceptedAt && o.prepMinutes !== null && (
               <p className="text-sm text-fg-muted">You said it would be ready by {time.format(new Date(o.acceptedAt.getTime() + o.prepMinutes * 60_000))}.</p>
             )}
@@ -82,7 +84,7 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
 
       <Section title="With a rider" count={moving.length} empty="No orders with riders.">
         {moving.map((o) => (
-          <OrderCard key={o.reference} order={o}>
+          <OrderCard key={o.reference} order={o} showBranch={multiBranch}>
             {o.deliveryReference && (
               <Link className="text-sm font-semibold text-primary" href={`/business/${business.slug}/deliveries/${o.deliveryReference}`}>
                 See the delivery and the rider →
@@ -131,7 +133,7 @@ function Section({ title, count, empty, children }: { title: string; count: numb
   );
 }
 
-function OrderCard({ order: o, highlight = false, children }: { order: OrderView; highlight?: boolean; children: React.ReactNode }) {
+function OrderCard({ order: o, highlight = false, showBranch = false, children }: { order: OrderView; highlight?: boolean; showBranch?: boolean; children: React.ReactNode }) {
   return (
     <Card className={`flex flex-col gap-3 ${highlight ? "border-2 border-accent" : ""}`}>
       <div className="flex items-start justify-between gap-3">
@@ -143,6 +145,7 @@ function OrderCard({ order: o, highlight = false, children }: { order: OrderView
             For {o.recipientName}
             {o.recipientPhone ? ` · ${formatPhoneNational(o.recipientPhone)}` : ""} · {o.dropoff}
           </p>
+          {showBranch && o.branchName && <p className="text-sm font-bold text-primary">Branch: {o.branchName}</p>}
         </div>
         <OrderStageBadge stage={o.stage} who="business" />
       </div>
