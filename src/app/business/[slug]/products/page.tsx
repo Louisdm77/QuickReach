@@ -77,6 +77,11 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
                   <p className="shrink-0 font-bold tabular-nums">{format(fromDto(p.price))}</p>
                 </div>
                 {p.description && <p className="text-sm text-fg-muted">{p.description}</p>}
+                {p.options.length > 0 && (
+                  <p className="text-sm">
+                    Also: {p.options.map((o) => `${o.name} ${format(fromDto(o.price))}`).join(" · ")}
+                  </p>
+                )}
                 <p className={`text-xs font-semibold ${!p.active ? "text-fg-muted" : p.soldOut ? "text-danger" : "text-success"}`}>
                   {!p.active ? "Hidden from customers" : p.soldOut ? "Sold out: customers see it but can't order it" : "Available"}
                 </p>
@@ -97,7 +102,7 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
               <div className="mt-3 flex flex-col gap-3">
                 <ProductForm
                   action={saveProductAction.bind(null, business.id, business.slug, p.id)}
-                  initial={{ name: p.name, description: p.description, price: toMajorString(fromDto(p.price)).replace(/\.00$/, ""), sizeClass: p.sizeClass, active: p.active }}
+                  initial={{ name: p.name, description: p.description, price: toMajorString(fromDto(p.price)).replace(/\.00$/, ""), sizeClass: p.sizeClass, active: p.active, options: p.options.map((o) => `${o.name}, ${toMajorString(fromDto(o.price)).replace(/\.00$/, "")}`).join("\n") }}
                   submitLabel="Save changes"
                 />
                 <ActionButton

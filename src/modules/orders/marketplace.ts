@@ -67,7 +67,8 @@ type PricedLine = { variantId: string; productName: string; unit: bigint; quanti
 async function priceItems(tx: Tx, organizationId: string, items: CheckoutInput["items"]): Promise<{ lines: PricedLine[]; subtotal: bigint; sizeClass: (typeof SIZE_RANK)[number] }> {
   const ids = [...new Set(items.map((i) => i.variantId))];
   const rows = await tx<{ id: string; name: string; price: bigint; size_class: string; sold_out: boolean }[]>`
-    select v.id, p.name, v.price_minor as price, v.size_class, p.sold_out
+    select v.id, case when v.name = 'Default' then p.name else p.name || ' (' || v.name || ')' end as name,
+           v.price_minor as price, v.size_class, p.sold_out
     from catalog.product_variants v join catalog.products p on p.id = v.product_id
     where v.id = any(${tx.array(ids)}::uuid[]) and v.organization_id = ${organizationId} and v.is_active and p.status = 'active'`;
   if (rows.length !== ids.length) throw ConflictError("order.items_unavailable", "Some items in your cart are no longer available. Please check your cart.");

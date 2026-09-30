@@ -65,6 +65,7 @@ Last updated: 28 September 2026, Google and Apple sign-in, new brand mark.
 | Delivery code only for the receiver | For business deliveries and shop orders, only the receiving customer sees the delivery code (their order page, tracking link and text). The business sees its pickup code and the tracking link to send, not the code | integration tests |
 | Personal sends: sender passes the code on | The sender sees the receiver's delivery code (the receiver may not have QuickReach) with buttons to send it and the tracking link by WhatsApp or text message. The page only says the receiver was texted when text messages are set up | integration tests |
 | Sold out | Businesses tap "Mark as sold out" / "Back in stock" on a product. Customers still see it (greyed, "Sold out", listed last) but can't add it, and checkout refuses it on the server | integration + screen render tests |
+| Product options | A product can have extra choices with their own price, typed one per line on the product form ("Large, 3500"). Customers see "Regular" plus each choice, each with its own Add button; orders name the choice ("Jollof rice (Large)"); the server prices every choice | unit + integration tests, checked in a phone-sized browser |
 
 ## Not built yet
 

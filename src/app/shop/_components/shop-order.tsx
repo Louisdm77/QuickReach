@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import type { Product } from "@/modules/catalog";
 import type { HomeAddress } from "@/modules/orders";
 import type { Circle } from "@/platform/maps";
-import { type CurrencyCode, format, fromDto, money } from "@/platform/money";
+import { type CurrencyCode, format, fromDto, money, type MoneyDto } from "@/platform/money";
 import { Alert, Button, Field, LocationPicker, SubmitButton } from "@/ui";
 import { searchPlacesAction } from "../../_lib/place-actions";
 import {
@@ -52,19 +52,24 @@ export function ShopOrder({
   const v = latest.values;
   const e = latest.fieldErrors;
 
-  const lines = products
-    .filter((p) => (cart[p.variantId] ?? 0) > 0)
-    .map((p) => ({ product: p, quantity: cart[p.variantId] ?? 0 }));
+  // Every choice that can go in the cart: each product's main price, and its options.
+  const choices = products.flatMap((p) => [
+    { variantId: p.variantId, price: p.price },
+    ...p.options.map((o) => ({ variantId: o.variantId, price: o.price })),
+  ]);
+  const lines = choices
+    .filter((c) => (cart[c.variantId] ?? 0) > 0)
+    .map((c) => ({ choice: c, quantity: cart[c.variantId] ?? 0 }));
   const items = JSON.stringify(
     lines.map((l) => ({
-      variantId: l.product.variantId,
+      variantId: l.choice.variantId,
       quantity: l.quantity,
     })),
   );
   const count = lines.reduce((n, l) => n + l.quantity, 0);
   const currency = (products[0]?.price.currency ?? "NGN") as CurrencyCode;
   const subtotal = lines.reduce(
-    (sum, l) => sum + fromDto(l.product.price).amountMinor * BigInt(l.quantity),
+    (sum, l) => sum + fromDto(l.choice.price).amountMinor * BigInt(l.quantity),
     0n,
   );
   // A price is only good for exactly the cart it was worked out for.
@@ -89,82 +94,40 @@ export function ShopOrder({
           aria-label={`${shopName} products`}
         >
           {products.map((p) => {
-            const qty = cart[p.variantId] ?? 0;
+            // A product with options shows one row per choice; its main price is "Regular".
+            const rows =
+              p.options.length > 0
+                ? [{ variantId: p.variantId, label: "Regular", price: p.price }, ...p.options.map((o) => ({ variantId: o.variantId, label: o.name, price: o.price }))]
+                : [{ variantId: p.variantId, label: null, price: p.price }];
+            const inCart = rows.some((r) => (cart[r.variantId] ?? 0) > 0);
             return (
               <li
                 key={p.id}
-                className={`flex gap-3 rounded-[var(--radius-lg)] border bg-bg p-3 ${qty > 0 ? "border-primary" : "border-border"} ${p.soldOut ? "opacity-60" : ""}`}
+                className={`flex gap-3 rounded-[var(--radius-lg)] border bg-bg p-3 ${inCart ? "border-primary" : "border-border"} ${p.soldOut ? "opacity-60" : ""}`}
               >
                 <div className="h-24 w-24 shrink-0 overflow-hidden rounded-[var(--radius-md)] bg-surface">
                   {p.imageUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element -- photos come from our storage
-                    <img
-                      src={p.imageUrl}
-                      alt=""
-                      className="h-full w-full object-cover"
-                    />
+                    <img src={p.imageUrl} alt="" className="h-full w-full object-cover" />
                   ) : (
-                    <div className="flex h-full w-full items-center justify-center text-xs text-fg-muted">
-                      No photo
-                    </div>
+                    <div className="flex h-full w-full items-center justify-center text-xs text-fg-muted">No photo</div>
                   )}
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <p className="font-semibold">{p.name}</p>
-                  {p.description && (
-                    <p className="line-clamp-2 text-sm text-fg-muted">
-                      {p.description}
-                    </p>
-                  )}
-                  <div className="mt-auto flex items-center justify-between gap-2">
-                    <span className="font-bold tabular-nums">
-                      {format(fromDto(p.price), "en-NG", {
-                        hideZeroMinor: true,
-                      })}
-                    </span>
-                    {p.soldOut ? (
-                      <span className="flex items-center gap-2">
-                        {qty > 0 && (
-                          <Button type="button" variant="secondary" onClick={() => change(p.variantId, -qty)} aria-label={`Remove ${p.name}`}>
-                            Remove
-                          </Button>
-                        )}
-                        <span className="rounded-full bg-surface px-3 py-1 text-sm font-bold text-fg-muted">Sold out</span>
-                      </span>
-                    ) : qty === 0 ? (
-                      <Button
-                        type="button"
-                        onClick={() => change(p.variantId, 1)}
-                        aria-label={`Add ${p.name}`}
-                      >
-                        Add
-                      </Button>
-                    ) : (
-                      <span className="flex items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={() => change(p.variantId, -1)}
-                          aria-label={`One less ${p.name}`}
-                        >
-                          −
-                        </Button>
-                        <span
-                          className="min-w-6 text-center font-bold tabular-nums"
-                          aria-live="polite"
-                        >
-                          {qty}
-                        </span>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={() => change(p.variantId, 1)}
-                          aria-label={`One more ${p.name}`}
-                        >
-                          +
-                        </Button>
-                      </span>
-                    )}
+                  {p.description && <p className="line-clamp-2 text-sm text-fg-muted">{p.description}</p>}
+                  <div className="mt-auto flex flex-col gap-2">
+                    {rows.map((r) => (
+                      <ChoiceRow
+                        key={r.variantId}
+                        name={r.label ? `${p.name}, ${r.label}` : p.name}
+                        label={r.label}
+                        price={r.price}
+                        qty={cart[r.variantId] ?? 0}
+                        soldOut={p.soldOut}
+                        onChange={(by) => change(r.variantId, by)}
+                      />
+                    ))}
                   </div>
                 </div>
               </li>
@@ -330,5 +293,57 @@ export function ShopOrder({
         </form>
       )}
     </>
+  );
+}
+
+/** One price line of a product: its price (and choice name), and Add or the − and + buttons. */
+function ChoiceRow({
+  name,
+  label,
+  price,
+  qty,
+  soldOut,
+  onChange,
+}: {
+  name: string;
+  label: string | null;
+  price: MoneyDto;
+  qty: number;
+  soldOut: boolean;
+  onChange: (by: number) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="flex flex-col leading-tight">
+        {label && <span className="text-sm">{label}</span>}
+        <span className="font-bold tabular-nums">{format(fromDto(price), "en-NG", { hideZeroMinor: true })}</span>
+      </span>
+      {soldOut ? (
+        <span className="flex items-center gap-2">
+          {qty > 0 && (
+            <Button type="button" variant="secondary" onClick={() => onChange(-qty)} aria-label={`Remove ${name}`}>
+              Remove
+            </Button>
+          )}
+          {!label || label === "Regular" ? <span className="rounded-full bg-surface px-3 py-1 text-sm font-bold text-fg-muted">Sold out</span> : null}
+        </span>
+      ) : qty === 0 ? (
+        <Button type="button" onClick={() => onChange(1)} aria-label={`Add ${name}`}>
+          Add
+        </Button>
+      ) : (
+        <span className="flex items-center gap-2">
+          <Button type="button" variant="secondary" onClick={() => onChange(-1)} aria-label={`One less ${name}`}>
+            −
+          </Button>
+          <span className="min-w-6 text-center font-bold tabular-nums" aria-live="polite">
+            {qty}
+          </span>
+          <Button type="button" variant="secondary" onClick={() => onChange(1)} aria-label={`One more ${name}`}>
+            +
+          </Button>
+        </span>
+      )}
+    </div>
   );
 }

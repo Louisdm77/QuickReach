@@ -8,7 +8,7 @@ import { isAppError } from "@/platform/errors";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formChecked, formText, formValues, zodFieldErrors } from "../_lib/form-state";
 
-const FIELDS = ["name", "description", "price", "sizeClass"] as const;
+const FIELDS = ["name", "description", "price", "sizeClass", "options"] as const;
 
 /** Add or edit a product. The business and product ids are bound on the server. */
 export async function saveProductAction(organizationId: string, slug: string, productId: string | null, _prev: FormState, form: FormData): Promise<FormState> {

@@ -67,7 +67,13 @@ Done this way so far:
 9a. Sold out: catalog.products.sold_out (column from migration 2100). Business
    "Mark as sold out" / "Back in stock" on each product; customers see it
    greyed with "Sold out" (listed last); priceItems refuses sold-out items.
-   9b (product options) and 9c (opening hours) are separate, still to do.
+   9c (opening hours) is separate, still to do.
+9b. Product options: extra catalog.product_variants per product (the main price
+   stays the variant named 'Default', shown as "Regular"). Product form has an
+   "Other sizes or choices" box, one "Name, price" per line (parseOptionLines);
+   saving updates/adds matching variants and switches off removed ones (kept
+   for old orders). Products are listed by their Default variant, options
+   loaded in one query per page. Order lines read "Product (Option)".
 
 ## The owner and how to work with them
 

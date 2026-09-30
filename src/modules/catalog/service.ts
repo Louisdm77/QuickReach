@@ -10,9 +10,10 @@ import { createSignedUpload, storedObject } from "@/platform/storage";
 import type { ProductInput } from "./validation";
 
 /**
- * Products businesses sell to customers. Each product has one price (one
- * "variant" in the catalogue tables; sizes and options come later) and an
- * optional photo in the public product-images bucket.
+ * Products businesses sell to customers. Each product has a main price (its
+ * "Default" variant in the catalogue tables) and can have extra choices with
+ * their own price, such as "Large, 3500" (more variants). Plus an optional
+ * photo in the public product-images bucket.
  */
 export const PRODUCT_IMAGES_BUCKET = "product-images";
 const IMAGE_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
@@ -21,8 +22,12 @@ const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 export const productImageUrl = (path: string | null): string | null =>
   path ? `${coreEnv().SUPABASE_URL}/storage/v1/object/public/${PRODUCT_IMAGES_BUCKET}/${path}` : null;
 
+/** An extra choice for a product, with its own price. */
+export type ProductOption = { variantId: string; name: string; price: MoneyDto };
+
 export type Product = {
   id: string;
+  /** The main price's variant (shown as "Regular" when there are options). */
   variantId: string;
   name: string;
   description: string | null;
@@ -32,11 +37,12 @@ export type Product = {
   /** Shown to customers but can't be ordered until the business marks it back in stock. */
   soldOut: boolean;
   imageUrl: string | null;
+  options: ProductOption[];
 };
 
 type ProductRow = { id: string; variant_id: string; name: string; description: string | null; price: bigint; currency: string; size_class: string; status: string; sold_out: boolean; image: string | null };
 
-const toProduct = (r: ProductRow): Product => ({
+const toProduct = (r: ProductRow, options: ProductOption[] = []): Product => ({
   id: r.id,
   variantId: r.variant_id,
   name: r.name,
@@ -46,7 +52,24 @@ const toProduct = (r: ProductRow): Product => ({
   active: r.status === "active",
   soldOut: r.sold_out,
   imageUrl: productImageUrl(r.image),
+  options,
 });
+
+/** The extra choices of these products, in one query, cheapest first. */
+async function optionsFor(productIds: string[]): Promise<Map<string, ProductOption[]>> {
+  const map = new Map<string, ProductOption[]>();
+  if (productIds.length === 0) return map;
+  const rows = await db()<{ product_id: string; id: string; name: string; price: bigint; currency: string }[]>`
+    select product_id, id, name, price_minor as price, currency from catalog.product_variants
+    where product_id = any(${productIds}::uuid[]) and is_active and name <> 'Default'
+    order by price_minor, name`;
+  for (const r of rows) {
+    const list = map.get(r.product_id) ?? [];
+    list.push({ variantId: r.id, name: r.name, price: toDto({ amountMinor: r.price, currency: r.currency as CurrencyCode }) });
+    map.set(r.product_id, list);
+  }
+  return map;
+}
 
 async function orgCurrency(organizationId: string): Promise<CurrencyCode> {
   const [row] = await db()<{ currency: string }[]>`
@@ -60,19 +83,42 @@ export async function listProducts(actor: Actor, organizationId: string): Promis
   const rows = await db()<ProductRow[]>`
     select p.id, v.id as variant_id, p.name, p.description, v.price_minor as price, v.currency, v.size_class, p.status, p.sold_out,
            (select i.storage_path from catalog.product_images i where i.product_id = p.id order by i.position limit 1) as image
-    from catalog.products p join catalog.product_variants v on v.product_id = p.id and v.is_active
+    from catalog.products p join catalog.product_variants v on v.product_id = p.id and v.is_active and v.name = 'Default'
     where p.organization_id = ${organizationId} and p.status <> 'archived'
     order by p.status = 'active' desc, p.name`;
-  return rows.map(toProduct);
+  const options = await optionsFor(rows.map((r) => r.id));
+  return rows.map((r) => toProduct(r, options.get(r.id)));
 }
 
 /** Creates or updates a product and its price. */
-export async function saveProduct(actor: Actor, organizationId: string, productId: string | null, input: ProductInput, requestId: string): Promise<{ id: string }> {
+export async function saveProduct(actor: Actor, organizationId: string, productId: string | null, input: Omit<ProductInput, "options"> & { options?: ProductInput["options"] }, requestId: string): Promise<{ id: string }> {
   authorize(actor, "catalog.manage", { organizationId });
   const currency = await orgCurrency(organizationId);
   const price = parseMajor(input.price, currency);
   if (price.amountMinor <= 0n) throw ValidationError("product.price_invalid", "The price must be more than zero.", [{ field: "price", issue: "Too low." }]);
+  const options = (input.options ?? []).map((o) => ({ name: o.name, price: parseMajor(o.price, currency) }));
+  if (options.some((o) => o.price.amountMinor <= 0n)) throw ValidationError("product.option_price", "Each option needs a price more than zero.", [{ field: "options", issue: "Too low." }]);
   return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    /** Makes the product's extra choices match the list: update, add, and switch off the rest (kept for past orders). */
+    const syncOptions = async (id: string) => {
+      const existing = await tx<{ id: string; name: string }[]>`
+        select id, name from catalog.product_variants where product_id = ${id} and organization_id = ${organizationId} and name <> 'Default'`;
+      for (const o of options) {
+        const same = existing.find((e) => e.name.toLowerCase() === o.name.toLowerCase());
+        if (same) {
+          await tx`
+            update catalog.product_variants set name = ${o.name}, price_minor = ${o.price.amountMinor}, size_class = ${input.sizeClass}, is_active = true
+            where id = ${same.id}`;
+        } else {
+          await tx`
+            insert into catalog.product_variants (product_id, organization_id, sku, name, price_minor, currency, size_class)
+            values (${id}, ${organizationId}, ${`P-${id.slice(-12)}-${randomUUID().slice(0, 8)}`}, ${o.name}, ${o.price.amountMinor}, ${currency}, ${input.sizeClass})`;
+        }
+      }
+      const keep = options.map((o) => o.name.toLowerCase());
+      const off = existing.filter((e) => !keep.includes(e.name.toLowerCase())).map((e) => e.id);
+      if (off.length > 0) await tx`update catalog.product_variants set is_active = false where id = any(${off}::uuid[])`;
+    };
     const status = input.active ? "active" : "draft";
     if (productId) {
       const [p] = await tx<{ id: string }[]>`
@@ -81,8 +127,9 @@ export async function saveProduct(actor: Actor, organizationId: string, productI
       if (!p) throw NotFoundError("product");
       await tx`
         update catalog.product_variants set price_minor = ${price.amountMinor}, size_class = ${input.sizeClass}
-        where product_id = ${productId} and organization_id = ${organizationId} and is_active`;
-      await recordAudit(tx, { actorId: actor.userId, organizationId, action: "product.updated", resourceType: "product", resourceId: productId, after: { name: input.name, priceMinor: price.amountMinor.toString(), status } });
+        where product_id = ${productId} and organization_id = ${organizationId} and is_active and name = 'Default'`;
+      await syncOptions(productId);
+      await recordAudit(tx, { actorId: actor.userId, organizationId, action: "product.updated", resourceType: "product", resourceId: productId, after: { name: input.name, priceMinor: price.amountMinor.toString(), status, options: options.map((o) => `${o.name} ${o.price.amountMinor}`) } });
       return { id: productId };
     }
     const [count] = await tx<{ n: number }[]>`select count(*)::int as n from catalog.products where organization_id = ${organizationId} and status <> 'archived'`;
@@ -95,6 +142,7 @@ export async function saveProduct(actor: Actor, organizationId: string, productI
     await tx`
       insert into catalog.product_variants (product_id, organization_id, sku, name, price_minor, currency, size_class)
       values (${p!.id}, ${organizationId}, ${`P-${p!.id.slice(-12)}`}, 'Default', ${price.amountMinor}, ${currency}, ${input.sizeClass})`;
+    await syncOptions(p!.id);
     await recordAudit(tx, { actorId: actor.userId, organizationId, action: "product.created", resourceType: "product", resourceId: p!.id, after: { name: input.name, priceMinor: price.amountMinor.toString() } });
     return { id: p!.id };
   });
@@ -216,9 +264,10 @@ export async function getShop(slug: string): Promise<Shop | null> {
   const products = await sql<ProductRow[]>`
     select p.id, v.id as variant_id, p.name, p.description, v.price_minor as price, v.currency, v.size_class, p.status, p.sold_out,
            (select i.storage_path from catalog.product_images i where i.product_id = p.id order by i.position limit 1) as image
-    from catalog.products p join catalog.product_variants v on v.product_id = p.id and v.is_active
+    from catalog.products p join catalog.product_variants v on v.product_id = p.id and v.is_active and v.name = 'Default'
     where p.organization_id = ${o.id} and p.status = 'active'
     order by p.sold_out, p.name`;
+  const options = await optionsFor(products.map((r) => r.id));
   return {
     id: o.id,
     slug: o.slug,
@@ -230,6 +279,6 @@ export async function getShop(slug: string): Promise<Shop | null> {
     cityId: o.city_id,
     pickup: { latitude: o.lat, longitude: o.lng },
     open: o.open,
-    products: products.map(toProduct),
+    products: products.map((r) => toProduct(r, options.get(r.id))),
   };
 }

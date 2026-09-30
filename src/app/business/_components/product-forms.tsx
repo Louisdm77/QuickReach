@@ -16,7 +16,7 @@ export function ProductForm({
   submitLabel,
 }: {
   action: Action;
-  initial?: { name: string; description: string | null; price: string; sizeClass: string; active: boolean };
+  initial?: { name: string; description: string | null; price: string; sizeClass: string; active: boolean; options: string };
   submitLabel: string;
 }) {
   const [state, formAction] = useActionState(action, {} as FormState);
@@ -28,6 +28,22 @@ export function ProductForm({
       {state.ok && state.message && <Alert tone="success">{state.message}</Alert>}
       <Field label="Name" name="name" required defaultValue={v?.name ?? initial?.name} error={e?.name} placeholder="For example: Jollof rice and chicken" />
       <Field label="Price (₦)" name="price" inputMode="decimal" required defaultValue={v?.price ?? initial?.price} error={e?.price} placeholder="2500" />
+      <label className="flex flex-col gap-1.5">
+        <span className="text-sm font-bold">Other sizes or choices (optional)</span>
+        <span className="text-sm text-fg-muted">
+          One per line: the name, a comma, then its price. For example &quot;Large, 3500&quot;. Customers then choose between the price above (shown as
+          &quot;Regular&quot;) and these.
+        </span>
+        <textarea
+          name="options"
+          rows={3}
+          defaultValue={v?.options ?? initial?.options ?? ""}
+          placeholder={"Large, 3500\nFamily pack, 7000"}
+          aria-invalid={e?.options ? true : undefined}
+          className={`rounded-[var(--radius-md)] border bg-bg px-4 py-2 text-base outline-none focus:border-primary ${e?.options ? "border-danger" : "border-border"}`}
+        />
+        {e?.options && <span className="text-sm text-danger">{e.options}</span>}
+      </label>
       <SelectField label="Package size" name="sizeClass" options={PRODUCT_SIZES} defaultValue={v?.sizeClass ?? initial?.sizeClass ?? "small"} error={e?.sizeClass} />
       <Field label="Description (optional)" name="description" defaultValue={v?.description ?? initial?.description ?? ""} error={e?.description} />
       <Checkbox name="active" label="Customers can order this now" defaultChecked={initial ? initial.active : true} />

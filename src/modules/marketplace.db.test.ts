@@ -181,6 +181,28 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect((await orders.quoteOrder(customer, checkout(1), "req")).subtotal.amount_minor).toBe("250000");
   });
 
+  it("sells options with their own price, named on the order", async () => {
+    const base = { name: "Test Jollof", description: null, price: "2000", sizeClass: "small" as const, active: true };
+    const { id } = await catalog.saveProduct(owner, orgId, null, { ...base, options: [{ name: "Large", price: "3500" }, { name: "Family pack", price: "7000" }] }, "req");
+    const product = (await catalog.getShop(slug))!.products.find((p) => p.id === id)!;
+    expect(product.price.amount_minor).toBe("200000");
+    expect(product.options.map((o) => [o.name, o.price.amount_minor])).toEqual([["Large", "350000"], ["Family pack", "700000"]]);
+    expect((await catalog.listProducts(owner, orgId)).filter((p) => p.id === id)).toHaveLength(1); // one card, not one per option
+    const large = product.options[0]!.variantId;
+    const order = { ...checkout(1), items: [{ variantId: large, quantity: 2 }, { variantId: product.variantId, quantity: 1 }] };
+    const quote = await orders.quoteOrder(customer, order, "req");
+    expect(quote.subtotal.amount_minor).toBe("900000");
+    expect(quote.lines.map((l) => l.name)).toEqual(expect.arrayContaining(["Test Jollof (Large)", "Test Jollof"]));
+
+    // Editing: change a price, drop an option. The dropped one can't be ordered any more.
+    await catalog.saveProduct(owner, orgId, id, { ...base, options: [{ name: "large", price: "4000" }] }, "req");
+    const edited = (await catalog.getShop(slug))!.products.find((p) => p.id === id)!;
+    expect(edited.options.map((o) => [o.name, o.price.amount_minor, o.variantId])).toEqual([["large", "400000", large]]);
+    const family = product.options[1]!.variantId;
+    await expect(orders.quoteOrder(customer, { ...checkout(1), items: [{ variantId: family, quantity: 1 }] }, "req")).rejects.toThrow(/no longer available/);
+    await catalog.archiveProduct(owner, orgId, id, "req");
+  });
+
   it("runs an order from payment to the customer's door, and the business is owed the item money", async () => {
     const quote = await orders.quoteOrder(customer, checkout(2), "req");
     const placed = await orders.placeOrder(customer, quote.quoteId, checkout(2), "req");
