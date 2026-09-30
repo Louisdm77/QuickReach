@@ -67,7 +67,6 @@ Last updated: 28 September 2026, Google and Apple sign-in, new brand mark.
 | Sold out | Businesses tap "Mark as sold out" / "Back in stock" on a product. Customers still see it (greyed, "Sold out", listed last) but can't add it, and checkout refuses it on the server | integration + screen render tests |
 | Product options | A product can have extra choices with their own price, typed one per line on the product form ("Large, 3500"). Customers see "Regular" plus each choice, each with its own Add button; orders name the choice ("Jollof rice (Large)"); the server prices every choice | unit + integration tests, checked in a phone-sized browser |
 | Opening hours | Businesses set their hours on the Products tab (quick choices, tap the days, one opening and closing time); there is no open/close switch any more. Shop cards show "Open now" or "Closed · opens tomorrow at 8:00am", open shops first; the shop page shows the hours; customers can look but not order while closed, and checkout refuses it on the server. Shops already selling started with Mon to Sat, 8am to 8pm | unit + integration tests (also with one database connection), checked in a phone-sized browser |
-| Ratings for shop orders | After a shop order is delivered, the customer rates the shop and the rider (1 to 5 stars, optional comment) on the order page, once each, within 14 days. Shop cards and shop pages show the average and the latest comments (first name only); businesses see theirs on the Products tab. Admin "Reviews" tab can hide abusive reviews (they stop counting) | integration + screen render tests, also with one database connection |
 
 ## Not built yet
 
@@ -79,7 +78,7 @@ Nothing below exists in working form. It is planned in the later phases.
 - Automatic scheduled payouts (riders and businesses withdraw when they choose; there is no daily automatic transfer yet).
 - Tracking while the rider's phone screen is off (needs the mobile app); failed-delivery and return flow (riders call QuickReach for now); photo proof; 
 - WhatsApp messages from the app (texts and phone notifications only). Support staff are not yet notified on their phone about new conversations (the Support tab count shows them).
-- Shop extras still missing: stock counts, different times per day, overnight hours, several branches per shop (orders come from the first branch) and pay on delivery. Senders and businesses can't rate riders yet, and riders can't see their rating yet.
+- Shop extras still missing: stock counts, different times per day, overnight hours, several branches per shop (orders come from the first branch), pay on delivery and reviews.
 - Unpaid customer orders are not cancelled automatically when the payment page expires (they stay "Waiting for payment" and never reach the shop).
 - Unpaid deliveries are not yet cancelled automatically after the payment page expires (they wait until the business pays or cancels).
 - Operations center live deliveries list, live map, orders and exceptions.

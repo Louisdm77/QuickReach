@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { confirmOrderPayment, getMyOrder } from "@/modules/orders/server";
-import { orderRatingState } from "@/modules/reviews/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
@@ -12,10 +11,7 @@ import { ActionButton, AutoRefresh } from "../../_components/action-button";
 import { PageTitle } from "../../_components/app-shell";
 import { customerOrGate } from "../../_components/customer-gate";
 import { OrderProgress, OrderStageBadge } from "../../_components/order-stage";
-import { RatingForm } from "../../_components/rating-form";
-import { Stars } from "../../_components/stars";
 import { CodeBox } from "../../_components/tracking-parts";
-import { rateOrderAction } from "../../_lib/rating-actions";
 import { sendTextsSoon } from "../../_lib/send-texts";
 import { payOrderAgainAction } from "../../shop/actions";
 
@@ -46,14 +42,6 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
     }
   }
   const live = !["delivered", "cancelled"].includes(order.stage);
-  // Ratings are an extra: if they can't load, the order page still shows.
-  const rating = order.stage === "delivered" ? await orderRatingState(actor, reference).catch(() => null) : null;
-  const toRate = rating?.canRate
-    ? [
-        ...(rating.shop === null ? [{ name: "shop", label: `How was ${order.shopName}?` }] : []),
-        ...(rating.rider === null && rating.riderName ? [{ name: "rider", label: `How was your rider, ${rating.riderName}?` }] : []),
-      ]
-    : [];
   const readyBy = order.acceptedAt && order.prepMinutes !== null ? new Date(order.acceptedAt.getTime() + order.prepMinutes * 60_000) : null;
 
   return (
@@ -96,23 +84,6 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
           </Alert>
         )}
       </Card>
-
-      {toRate.length > 0 && <RatingForm action={rateOrderAction.bind(null, order.reference)} pickers={toRate} title="Rate your order" />}
-      {rating && (rating.shop !== null || rating.rider !== null) && (
-        <Card className="flex flex-col gap-1 text-sm">
-          <p className="font-bold">Your rating</p>
-          {rating.shop !== null && (
-            <p className="flex items-center gap-2">
-              {order.shopName} <Stars rating={rating.shop} />
-            </p>
-          )}
-          {rating.rider !== null && (
-            <p className="flex items-center gap-2">
-              Rider {rating.riderName} <Stars rating={rating.rider} />
-            </p>
-          )}
-        </Card>
-      )}
 
       <Card className="flex flex-col gap-2">
         <h2 className="font-semibold">What you ordered</h2>

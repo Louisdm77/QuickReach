@@ -74,18 +74,6 @@ Done this way so far:
    connection explicitly: checkout passes its transaction (never db() inside a
    transaction). Saving hours also lists the shop (sells_on_marketplace = true).
    Tested with the pool at one connection.
-
-Lists shown to the owner are now renumbered from 1 each time (the chat
-renumbers lists anyway, so gaps caused wrong picks).
-
-6a (list of 30 Sept, evening). Ratings, part 1, written fresh in
-   modules/reviews: after a shop order is delivered (within 14 days) the
-   customer rates the shop and the rider once each (engagement.reviews, on
-   conflict do nothing). Shop cards, shop page and the Products tab show the
-   average and latest comments (first name only); every ratings read is one
-   query and wrapped in .catch so it can't stop a page. Admin Reviews tab can
-   hide/show reviews (audited). 6b still to do: senders and businesses rate
-   riders, riders see their rating.
 9b. Product options: extra catalog.product_variants per product (the main price
    stays the variant named 'Default', shown as "Regular"). Product form has an
    "Other sizes or choices" box, one "Name, price" per line (parseOptionLines);

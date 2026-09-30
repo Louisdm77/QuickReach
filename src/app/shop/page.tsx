@@ -5,11 +5,9 @@ import { listCities } from "@/modules/geo/server";
 import { getProfile } from "@/modules/identity/server";
 import { pushPublicKey } from "@/modules/notifications/server";
 import { getMyAddress } from "@/modules/orders/server";
-import { shopRatings } from "@/modules/reviews/server";
 import { customerOrGate } from "../_components/customer-gate";
 import { EmptyBox, RiderWithParcel, ShoppingBag } from "../_components/illustrations";
 import { PushToggle } from "../_components/push-toggle";
-import { RatingBadge } from "../_components/stars";
 
 export const metadata: Metadata = { title: "Home" };
 
@@ -31,8 +29,6 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
   const firstName = profile?.displayName.split(" ")[0] ?? "";
 
   const kinds = [...new Set(shops.map((s) => s.kind))].slice(0, 8);
-  // One query for every shop's stars; if it fails, the shops still show (without stars).
-  const ratings = await shopRatings(shops.map((s) => s.id)).catch(() => new Map<string, { average: number | null; count: number }>());
   const cityParam = city ? `city=${city.id}&` : "";
 
   return (
@@ -173,10 +169,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
                 </span>
               </div>
               <div className="flex flex-col gap-0.5 px-4 py-3">
-                <span className="flex items-center justify-between gap-2">
-                  <span className="text-base font-bold">{s.name}</span>
-                  <RatingBadge average={ratings.get(s.id)?.average ?? null} count={ratings.get(s.id)?.count ?? 0} />
-                </span>
+                <span className="text-base font-bold">{s.name}</span>
                 {s.openNow ? (
                   <span className="flex items-center gap-1.5 text-xs font-bold text-success">
                     <span className="h-2 w-2 rounded-full bg-success" aria-hidden />

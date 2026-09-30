@@ -4,12 +4,10 @@ import { hoursSummary, isOpenAt, nextOpening } from "@/modules/catalog";
 import { getShopHours, listProducts } from "@/modules/catalog/server";
 import { getActor } from "@/modules/identity/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
-import { shopRatings, shopReviews } from "@/modules/reviews/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto, toMajorString } from "@/platform/money";
 import { Alert, Card } from "@/ui";
 import { ActionButton } from "../../../_components/action-button";
-import { RatingBadge, Stars } from "../../../_components/stars";
 import { ProductForm, ProductPhoto } from "../../_components/product-forms";
 import { archiveProductAction, saveHoursAction, saveProductAction, setSoldOutAction } from "../../product-actions";
 import { HoursForm } from "../../_components/hours-form";
@@ -25,13 +23,7 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
     if (isAppError(error) && error.kind === "not_found") notFound();
     throw error;
   });
-  const [products, hours, ratings, reviews] = await Promise.all([
-    listProducts(actor, business.id),
-    getShopHours(actor, business.id),
-    shopRatings([business.id]).catch(() => new Map<string, { average: number | null; count: number }>()),
-    shopReviews(business.id, 5).catch(() => []),
-  ]);
-  const rating = ratings.get(business.id) ?? { average: null, count: 0 };
+  const [products, hours] = await Promise.all([listProducts(actor, business.id), getShopHours(actor, business.id)]);
   const listed = business.sellsOnMarketplace && hours.length > 0;
   const now = new Date();
   const open = listed && isOpenAt(hours, now);
@@ -63,30 +55,6 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
           </div>
         </details>
       </Card>
-
-      <section className="flex flex-col gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4" aria-labelledby="ratings-h">
-        <div className="flex items-center justify-between gap-3">
-          <h2 id="ratings-h" className="font-semibold">
-            Customer ratings
-          </h2>
-          <RatingBadge average={rating.average} count={rating.count} />
-        </div>
-        {reviews.length === 0 ? (
-          <p className="text-sm text-fg-muted">No ratings yet. Customers rate your shop after their order is delivered.</p>
-        ) : (
-          <ul className="flex flex-col gap-2 text-sm">
-            {reviews.map((r, i) => (
-              <li key={i} className="flex flex-col gap-0.5 border-t border-border pt-2">
-                <span className="flex items-center justify-between gap-2">
-                  <Stars rating={r.rating} />
-                  <span className="text-xs text-fg-muted">{r.author}</span>
-                </span>
-                {r.comment && <span>{r.comment}</span>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
 
       <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-4" open={products.length === 0}>
         <summary className="cursor-pointer font-semibold text-primary">+ Add a product</summary>
