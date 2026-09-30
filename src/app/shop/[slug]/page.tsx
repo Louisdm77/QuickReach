@@ -57,6 +57,7 @@ export default async function ShopPage({ params }: PageProps<"/shop/[slug]">) {
         defaultPhone={profile?.phone ? formatPhoneNational(profile.phone) : ""}
         home={home}
         closed={!shop.openNow}
+        branches={shop.branches}
       />
     </>
   );

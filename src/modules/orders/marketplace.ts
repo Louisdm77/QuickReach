@@ -71,18 +71,17 @@ async function loadShop(tx: Tx, slug: string): Promise<ShopRow> {
 }
 
 /**
- * The branch that makes and hands over this order: the business's open branch
- * nearest to where it's going (read with the checkout's own transaction).
+ * The branch the customer chose to order from (read with the checkout's own
+ * transaction). A shop with one open branch needs no choice; with several, the
+ * customer must pick one.
  */
-async function nearestBranch(tx: Tx, organizationId: string, latitude: number, longitude: number): Promise<{ id: string; name: string } | null> {
-  const [b] = await tx<{ id: string; name: string }[]>`
-    select b.id, b.name from org.vendor_branches b
-    where b.organization_id = ${organizationId} and b.is_active
-    order by extensions.st_distance(b.point::extensions.geography,
-               extensions.st_setsrid(extensions.st_makepoint(${longitude}, ${latitude}), 4326)::extensions.geography),
-             b.created_at
-    limit 1`;
-  return b ?? null;
+async function chosenBranch(tx: Tx, organizationId: string, branchId: string | null): Promise<{ id: string; name: string }> {
+  const branches = await tx<{ id: string; name: string }[]>`
+    select id, name from org.vendor_branches where organization_id = ${organizationId} and is_active order by created_at`;
+  if (branches.length === 1) return branches[0]!;
+  const picked = branches.find((b) => b.id === branchId);
+  if (!picked) throw ValidationError("order.branch_required", "Choose which branch to order from.", [{ field: "branchId", issue: "Choose a branch." }]);
+  return picked;
 }
 
 type PricedLine = { variantId: string; productName: string; unit: bigint; quantity: number; line: bigint; sizeClass: string };
@@ -110,6 +109,7 @@ function fingerprint(customerId: string, input: CheckoutInput): string {
   const facts = {
     customerId,
     shop: input.shopSlug,
+    branch: input.branchId ?? null,
     items: [...input.items].sort((a, b) => a.variantId.localeCompare(b.variantId)).map((i) => `${i.variantId}x${i.quantity}`),
     lat: input.latitude.toFixed(6),
     lng: input.longitude.toFixed(6),
@@ -125,7 +125,7 @@ export type OrderQuote = {
   total: MoneyDto;
   expiresAt: Date;
   canPay: boolean;
-  /** The branch it's collected from (the nearest one). */
+  /** The branch the customer chose (it makes the order and the rider collects there). */
   branchName: string;
 };
 
@@ -135,7 +135,7 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
   return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const shop = await loadShop(tx, input.shopSlug);
     const { lines, subtotal, sizeClass } = await priceItems(tx, shop.id, input.items);
-    const branch = (await nearestBranch(tx, shop.id, input.latitude, input.longitude)) ?? { id: shop.branch_id, name: shop.name };
+    const branch = await chosenBranch(tx, shop.id, input.branchId ?? null);
     const delivery = await priceOrderDelivery(tx, { organizationId: shop.id, branchId: branch.id, latitude: input.latitude, longitude: input.longitude, sizeClass });
     const c = shop.currency as CurrencyCode;
     const deliveryTotal = delivery.quote.total.amountMinor; // delivery fee + service fee

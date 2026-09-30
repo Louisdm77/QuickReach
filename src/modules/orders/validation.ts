@@ -27,6 +27,8 @@ export const checkoutSchema = z.object({
   longitude: z.coerce.number({ message: "Set the delivery location on the map." }).min(-180).max(180),
   accuracyM: z.coerce.number().int().min(0).max(100_000).nullable().catch(null),
   note: optionalText(300),
+  /** The branch the customer chose (needed when the shop has more than one). */
+  branchId: z.uuid().nullish().catch(undefined),
 });
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
 

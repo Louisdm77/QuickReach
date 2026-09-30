@@ -339,17 +339,28 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect((await orders.listMyOrders(customer)).map((o) => o.reference)).toContain(reference);
   });
 
-  it("sends each order from the business's branch nearest to the customer", async () => {
+  it("lets the customer choose the branch when a shop has several", async () => {
     const orgs = await import("@/modules/organizations/server");
-    // A second branch in Dugbe, right beside the customer (the first branch is in Bodija).
-    await orgs.addBranch(owner, orgId, { branchName: "Dugbe", cityId: ibadanId, line1: "1 Dugbe Road", area: "Dugbe", landmark: "By the market", phone: "+2348031236666", latitude: 7.389, longitude: 3.8915, accuracyM: 10 }, "req");
-    const near = await orders.quoteOrder(customer, checkout(1), "req");
-    expect(near.branchName).toBe("Dugbe");
-    const far = await orders.quoteOrder(customer, checkout(1, { ...BODIJA, line1: "9 Bodija Estate", area: "Bodija" }), "req");
-    expect(far.branchName).toBe("Bodija");
-    expect(BigInt(near.delivery.amount_minor)).toBeLessThanOrEqual(BigInt(far.delivery.amount_minor));
+    // One branch: no choice needed.
+    expect((await catalog.getShop(slug))!.branches).toHaveLength(1);
+    expect((await orders.quoteOrder(customer, checkout(1), "req")).branchName).toBe("Bodija");
 
-    const { reference } = await placePaid(customer, 1);
+    // A second branch in Dugbe: now the customer must choose.
+    await orgs.addBranch(owner, orgId, { branchName: "Dugbe", cityId: ibadanId, line1: "1 Dugbe Road", area: "Dugbe", landmark: "By the market", phone: "+2348031236666", latitude: 7.389, longitude: 3.8915, accuracyM: 10 }, "req");
+    const branches = (await catalog.getShop(slug))!.branches;
+    expect(branches.map((b) => b.name)).toEqual(["Bodija", "Dugbe"]);
+    const dugbe = branches.find((b) => b.name === "Dugbe")!.id;
+    const bodija = branches.find((b) => b.name === "Bodija")!.id;
+    await expect(orders.quoteOrder(customer, checkout(1), "req")).rejects.toThrow(/Choose which branch/);
+    await expect(orders.quoteOrder(customer, checkout(1, { branchId: crypto.randomUUID() }), "req")).rejects.toThrow(/Choose which branch/);
+    expect((await orders.quoteOrder(customer, checkout(1, { branchId: bodija }), "req")).branchName).toBe("Bodija");
+
+    const input = checkout(1, { branchId: dugbe });
+    const quote = await orders.quoteOrder(customer, input, "req");
+    expect(quote.branchName).toBe("Dugbe");
+    await expect(orders.placeOrder(customer, quote.quoteId, { ...input, branchId: bodija }, "req")).rejects.toThrow(/changed/); // the price was for Dugbe
+    const { reference } = await orders.placeOrder(customer, quote.quoteId, input, "req");
+    await pay(reference);
     expect((await orders.listShopOrders(owner, orgId)).find((o) => o.reference === reference)?.branchName).toBe("Dugbe");
     await orders.acceptOrder(owner, orgId, reference, 10, "req");
     const { deliveryReference } = await orders.markOrderReady(owner, orgId, reference, "req");

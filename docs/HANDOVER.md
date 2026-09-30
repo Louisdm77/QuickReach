@@ -89,11 +89,12 @@ from pg_stat_activity where pid in (select pid from pg_locks where relation =
 understood. The code is in commit 4f6aae6.
 Fix (1 Oct): admin Deliveries list said "Settled outside the app" for shop
 order deliveries; it now uses the order's payment.
-11 (1 Oct list). Several branches per shop: quoteOrder picks the nearest
-   active branch to the drop-off (nearestBranch, same transaction), stores it
-   on the quote (pickup_branch_id), so the order, fulfilment and delivery use
-   it. OrderView.branchName; quote.branchName shown at checkout. Shop card and
-   shop page still show the first branch's area and map pin.
+11 (1 Oct list). Several branches per shop: the owner wants the CUSTOMER to
+   choose (not the app). Checkout input has branchId; with more than one open
+   branch it's required (chosenBranch, same transaction) and part of the quote
+   fingerprint. It's stored on the quote (pickup_branch_id), so the order,
+   fulfilment and delivery use it. getShop returns branches; OrderView and the
+   quote carry branchName. Shop card/page still show the first branch's area.
 9b. Product options: extra catalog.product_variants per product (the main price
    stays the variant named 'Default', shown as "Regular"). Product form has an
    "Other sizes or choices" box, one "Name, price" per line (parseOptionLines);

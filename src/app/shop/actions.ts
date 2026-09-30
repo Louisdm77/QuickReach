@@ -11,7 +11,7 @@ import { errorToFormState, type FormState, formText, formValues, zodFieldErrors 
 /** `at` orders the two steps' results so the form shows whichever answered last. */
 export type CheckoutState = FormState & { quote?: OrderQuote; at?: number };
 
-const FIELDS = ["recipientName", "recipientPhone", "line1", "area", "landmark", "instructions", "latitude", "longitude", "accuracyM", "note"] as const;
+const FIELDS = ["recipientName", "recipientPhone", "line1", "area", "landmark", "instructions", "latitude", "longitude", "accuracyM", "note", "branchId"] as const;
 
 function parse(slug: string, form: FormData) {
   // The cart is echoed back so the page knows which cart a total belongs to.
@@ -31,6 +31,7 @@ function parse(slug: string, form: FormData) {
       latitude: values.latitude || undefined,
       longitude: values.longitude || undefined,
       accuracyM: values.accuracyM || null,
+      branchId: values.branchId || null,
     }),
   };
 }
