@@ -68,11 +68,6 @@ export default async function TrackingPage({ params }: PageProps<"/t/[token]">) 
               {t.status === "delivered" && t.deliveredAt && (
                 <div className="rounded-[var(--radius-lg)] bg-primary-soft p-5 text-center font-display text-xl font-extrabold">Delivered at {time.format(t.deliveredAt)}. Enjoy!</div>
               )}
-              {t.rider && (
-                <a href="/scan" className="text-center text-sm font-bold text-primary">
-                  Check your rider: scan the QR code on their phone
-                </a>
-              )}
               {t.status === "failed" && (
                 <div className="rounded-[var(--radius-lg)] border-2 border-warning bg-bg p-4 text-sm">
                   <p className="font-bold">Please call your rider now</p>

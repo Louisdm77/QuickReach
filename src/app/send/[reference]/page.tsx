@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { confirmSendPayment, getMySend } from "@/modules/logistics/server";
+import { confirmSendPayment, getMySend, REQUEST_RIDER_MINUTES, ridersToChoose } from "@/modules/logistics/server";
 import { mySendRating } from "@/modules/reviews/server";
 import { coreEnv } from "@/platform/config/env";
 import { isAppError } from "@/platform/errors";
@@ -12,10 +12,11 @@ import { ActionButton, AutoRefresh } from "../../_components/action-button";
 import { customerOrGate } from "../../_components/customer-gate";
 import { CodeBox, RiderCard, TrackingHeadline, TrackingMap, TrackingPanel, TrackingSteps } from "../../_components/tracking-parts";
 import { RatingForm } from "../../_components/rating-form";
+import { RiderPicker } from "../../_components/rider-picker";
 import { Stars } from "../../_components/stars";
 import { rateSendAction } from "../../_lib/rating-actions";
 import { sendTextsSoon } from "../../_lib/send-texts";
-import { cancelSendAction, paySendAgainAction } from "../actions";
+import { cancelSendAction, paySendAgainAction, requestSendRiderAction } from "../actions";
 import { ScrollToTop } from "../../_components/scroll-to-top";
 
 export const metadata: Metadata = { title: "Your package" };
@@ -36,6 +37,7 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
   });
   const done = ["delivered", "cancelled", "returned", "dispute_resolved"].includes(d.status);
   const rating = d.status === "delivered" ? await mySendRating(actor, reference).catch(() => null) : null;
+  const choice = d.status === "searching_for_driver" ? await ridersToChoose(actor, reference).catch(() => null) : null;
   const trackingUrl = `${coreEnv().APP_URL}/t/${d.trackingToken}`;
   const dropoff = d.stops.find((s) => s.kind === "dropoff");
 
@@ -89,6 +91,9 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
             <p className="text-sm text-fg-muted">Finding a rider near you. This page updates by itself.</p>
           ))
         )}
+        {choice && (
+          <RiderPicker riders={choice.riders} requested={choice.requested} reference={d.reference} action={requestSendRiderAction} minutes={REQUEST_RIDER_MINUTES} />
+        )}
 
         {d.missed && d.status === "failed" && (
           <Alert tone="warning" title="The rider is at the drop-off">
@@ -110,10 +115,8 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
             tone="plain"
           />
         )}
-        {!done && d.status !== "pending" && (
-          <p className="text-sm text-fg-muted">
-            {d.recipientName} gets a delivery code by text and on the tracking link. Only they can see it, and they give it to the rider when the package arrives.
-          </p>
+        {d.receiverCode && (
+          <CodeBox label={`${d.recipientName}'s delivery code`} hint="Send it to them (button below). They give it to the rider when the package arrives." code={d.receiverCode} />
         )}
         {!done && d.status !== "pending" && dropoff && (
           <a
@@ -121,10 +124,10 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
             target="_blank"
             rel="noopener noreferrer"
             href={`https://wa.me/${dropoff.contactPhone.replace("+", "")}?text=${encodeURIComponent(
-              `Hello ${d.recipientName}, I've sent you a package with QuickReach. Follow it here, and you'll see your delivery code to give the rider: ${trackingUrl}`,
+              `Hello ${d.recipientName}, I've sent you a package with QuickReach. Follow it here: ${trackingUrl}${d.receiverCode ? `\n\nWhen the rider arrives with it, give them this delivery code: ${d.receiverCode}` : ""}`,
             )}`}
           >
-            Share tracking link on WhatsApp
+            Send the code and tracking link on WhatsApp
           </a>
         )}
 

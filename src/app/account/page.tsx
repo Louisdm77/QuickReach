@@ -1,14 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getMyRiderProfile, myRiderPublicCode } from "@/modules/fleet/server";
+import { getMyRiderProfile } from "@/modules/fleet/server";
 import { getAccountRole, getActor, getProfile, requireSession } from "@/modules/identity/server";
 import { pushPublicKey } from "@/modules/notifications/server";
 import { getMyAddress } from "@/modules/orders/server";
 import { getBusinessOverview, listMyBusinesses } from "@/modules/organizations/server";
 import { formatPhoneNational } from "@/platform/phone";
-import { coreEnv } from "@/platform/config/env";
 import { db } from "@/platform/db";
-import { qrDataUrl } from "@/platform/qr";
 import { supabaseServer } from "@/platform/supabase";
 import { Alert, buttonClasses, Card, SubmitButton } from "@/ui";
 import { signOutAction } from "../(auth)/actions";
@@ -16,7 +14,6 @@ import { AppShell, type Area, PageTitle } from "../_components/app-shell";
 import { customerTabs, riderTabs } from "../_components/area-tab-counts";
 import { helpCount } from "../_components/help-count";
 import { PushToggle } from "../_components/push-toggle";
-import { ShareProfile } from "../_components/share-profile";
 import { updateBusinessAction, updateProfileAction } from "./actions";
 import { DetailsForm } from "./profile-forms";
 
@@ -55,17 +52,13 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
   const hasMfa = (factors?.totp ?? []).some((f) => f.status === "verified");
   const info = role ? AREA[role] : null;
   const actor = await getActor();
-  const [rider, business, home, pushKey, unreadHelp, riderCode] = await Promise.all([
+  const [rider, business, home, pushKey, unreadHelp] = await Promise.all([
     role === "rider" ? getMyRiderProfile(session.userId) : Promise.resolve(null),
     role === "business" && actor ? firstBusiness(actor, session.userId) : Promise.resolve(null),
     role === "customer" && actor ? getMyAddress(actor) : Promise.resolve(null),
     pushPublicKey().catch(() => null),
     helpCount(session.userId),
-    role === "rider" ? myRiderPublicCode(session.userId) : Promise.resolve(null),
   ]);
-  // Riders and businesses have a public profile link (and QR code) to share.
-  const profileUrl = riderCode ? `${coreEnv().APP_URL}/r/${riderCode}` : business ? `${coreEnv().APP_URL}/b/${business.slug}` : null;
-  const profileQr = profileUrl ? await qrDataUrl(profileUrl) : null;
 
   return (
     <AppShell
@@ -160,19 +153,6 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
         </Card>
       )}
 
-      {profileUrl && profileQr && (
-        <div id="profile" className="scroll-mt-24">
-        <Card className="flex flex-col gap-3">
-          <h2 className="font-semibold">{riderCode ? "Your rider profile" : "Your business profile"}</h2>
-          <p className="text-sm text-fg-muted">
-            {riderCode
-              ? "Customers and businesses can scan this code (or open the link) to check you're an approved QuickReach rider."
-              : "Put this QR code on your counter or share the link: customers see your business and can order from your shop."}
-          </p>
-          <ShareProfile url={profileUrl} qr={profileQr} name={riderCode ? (profile?.displayName ?? "rider") : (business?.name ?? "business")} what={riderCode ? "My rider profile" : (business?.name ?? "My business")} />
-        </Card>
-        </div>
-      )}
 
       {pushKey && (
         <Card className="flex flex-col gap-3">
@@ -181,13 +161,6 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
         </Card>
       )}
 
-      <Link href="/scan" className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4">
-        <span className="flex flex-col">
-          <span className="font-bold">Scan a QR code</span>
-          <span className="text-sm text-fg-muted">Check a rider is real, or open a shop from its code.</span>
-        </span>
-        <span className="shrink-0 whitespace-nowrap font-bold text-primary">Scan →</span>
-      </Link>
 
       {role !== "staff" && (
         <Link href="/help" className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4">

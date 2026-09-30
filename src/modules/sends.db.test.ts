@@ -128,6 +128,8 @@ describe.skipIf(!url)("sending a package (database)", () => {
     expect(detail.status).toBe("searching_for_driver");
     expect(detail.payment.status).toBe("paid");
     expect(detail.pickupCode).toMatch(/^\d{4}$/);
+    // The sender gets both codes (the receiver may not use QuickReach).
+    expect(detail.receiverCode).toBe(await dropoffCodeOf(reference));
     const [text] = await sql<{ n: number }[]>`
       select count(*)::int as n from engagement.notifications
       where template_code = 'delivery.customer_on_the_way' and recipient_phone_e164 = '+2348059993333'
@@ -149,7 +151,9 @@ describe.skipIf(!url)("sending a package (database)", () => {
     await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
     await logistics.confirmDropoff(rider, reference, await dropoffCodeOf(reference), "req");
     await logistics.setRiderOnline(rider, false, "req");
-    expect((await logistics.getMySend(sender, reference)).status).toBe("delivered");
+    const finished = await logistics.getMySend(sender, reference);
+    expect(finished.status).toBe("delivered");
+    expect(finished.receiverCode).toBeNull();
     const tracking = await logistics.getTrackingView(detail.trackingToken);
     expect(tracking?.businessName).toBe("Ade Sender");
   });

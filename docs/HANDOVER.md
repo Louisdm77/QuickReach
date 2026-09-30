@@ -43,6 +43,9 @@ Last updated: 29 September 2026.
 - Tabs show "(n)" counts for things waiting.
 - Phone notifications are web push (no app store app yet). iPhone users must
   "Add to Home Screen" first.
+- Opening hours decide when a shop is open (no switch). Riders have no QR code
+  and there is no in-app scanner (owner's choice); shops have a QR poster.
+- Senders and businesses can choose a rider (kept for them 5 minutes).
 - Customer service: in-app Help page (call, WhatsApp, email buttons plus chat
   style support conversations) and an admin Support inbox.
 - Admin PDF money reports by day or date range, with the company name at the
@@ -95,8 +98,8 @@ Other workflow: **"Grant platform admin"** makes an account a QuickReach admin.
 
 ## Migrations so far
 
-Up to `20260930002100_reviews_and_shop_extras.sql` (reviews by businesses,
-shop hours, sold out, rider public profile codes). The owner has confirmed running the deploy workflow for
+Up to `20260930002200_hours_open_shops.sql` (reviews by businesses, shop hours,
+sold out; default hours for existing shops; rider profile codes removed). The owner has confirmed running the deploy workflow for
 migrations up to 1700. Assume 1800 onward may still need the owner to run the
 workflow; ask them to run it if unsure (running it again is safe, it only
 applies what is missing).

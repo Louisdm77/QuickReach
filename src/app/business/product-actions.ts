@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { productSchema } from "@/modules/catalog";
-import { archiveProduct, finishProductImageUpload, saveProduct, saveShopHours, setShopOpen, startProductImageUpload } from "@/modules/catalog/server";
+import { archiveProduct, finishProductImageUpload, saveProduct, saveShopHours, startProductImageUpload } from "@/modules/catalog/server";
 import { getActor } from "@/modules/identity/server";
 import { isAppError } from "@/platform/errors";
 import { currentRequestId } from "@/platform/request";
@@ -43,17 +43,6 @@ export async function archiveProductAction(organizationId: string, slug: string,
   return { ok: true, message: "Removed." };
 }
 
-export async function setShopOpenAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
-  const actor = await getActor();
-  if (!actor) return { error: "Please sign in again." };
-  try {
-    await setShopOpen(actor, organizationId, formText(form, "open") === "1", await currentRequestId());
-  } catch (error) {
-    return errorToFormState(error, { operation: "set_shop_open" });
-  }
-  revalidatePath(`/business/${slug}`, "layout");
-  return { ok: true };
-}
 
 type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -83,18 +72,14 @@ export async function finishProductPhotoAction(organizationId: string, slug: str
 export async function saveShopHoursAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
   const actor = await getActor();
   if (!actor) return { error: "Please sign in again." };
-  const setHours = formText(form, "setHours") === "1";
-  const hours = setHours
-    ? [0, 1, 2, 3, 4, 5, 6]
-        .filter((d) => formChecked(form, `open${d}`))
-        .map((d) => ({ weekday: d, opens: formText(form, `opens${d}`), closes: formText(form, `closes${d}`) }))
-    : [];
-  if (setHours && hours.length === 0) return { error: "Tick at least one day you're open, or choose \"Open whenever my shop is on\"." };
+  const hours = [0, 1, 2, 3, 4, 5, 6]
+    .filter((d) => formText(form, `open${d}`) === "1")
+    .map((d) => ({ weekday: d, opens: formText(form, `opens${d}`), closes: formText(form, `closes${d}`) }));
   try {
     await saveShopHours(actor, organizationId, hours, await currentRequestId());
   } catch (error) {
     return errorToFormState(error, { operation: "save_shop_hours" });
   }
-  revalidatePath(`/business/${slug}/products`);
-  return { ok: true, message: "Opening hours saved." };
+  revalidatePath(`/business/${slug}`, "layout");
+  return { ok: true, message: "Opening hours saved. Your shop opens and closes by itself at these times." };
 }

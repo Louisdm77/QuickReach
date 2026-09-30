@@ -63,7 +63,7 @@ export async function notifyPickedUp(tx: Tx, deliveryId: string, sourceEventId: 
   if (d) await queueSms(tx, { template: "delivery.customer_picked_up", phone: d.phone, organizationId: d.organization_id, sourceEventId, variables: { deliveryId } });
 }
 
-export type DeliveryStage = "assigned" | "picked_up" | "delivered" | "cancelled" | "expired" | "missed" | "returning" | "returned";
+export type DeliveryStage = "assigned" | "picked_up" | "delivered" | "cancelled" | "expired" | "missed" | "returning" | "returned" | "request_expired";
 
 const STAGE_TEXT: Record<DeliveryStage, { title: string; body: (who: string) => string }> = {
   assigned: { title: "A rider is coming", body: (who) => `${who} is heading to collect the package.` },
@@ -74,6 +74,7 @@ const STAGE_TEXT: Record<DeliveryStage, { title: string; body: (who: string) => 
   missed: { title: "Couldn't reach the receiver", body: (who) => `${who} is at the drop-off but couldn't reach the receiver. Please call them. If nobody comes, the package comes back to you.` },
   returning: { title: "Coming back to you", body: (who) => `${who} couldn't deliver it and is bringing the package back. Give them your pickup code when they arrive.` },
   returned: { title: "Package returned", body: () => "The rider brought the package back to you." },
+  request_expired: { title: "The rider you chose didn't answer", body: () => "The job is now open to every rider nearby. You can also choose another rider." },
 };
 
 /**

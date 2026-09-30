@@ -5,9 +5,10 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getActor } from "@/modules/identity/server";
 import { type PersonalQuote, sendPackageSchema } from "@/modules/logistics";
-import { cancelMySend, createPersonalDelivery, payForSend, quotePersonalDelivery } from "@/modules/logistics/server";
+import { cancelMySend, createPersonalDelivery, payForSend, quotePersonalDelivery, requestRider } from "@/modules/logistics/server";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText, formValues, zodFieldErrors } from "../_lib/form-state";
+import { sendTextsSoon } from "../_lib/send-texts";
 
 /** `at` orders the two steps' results so the form shows whichever answered last. */
 export type SendState = FormState & { quote?: PersonalQuote; at?: number };
@@ -99,6 +100,21 @@ export async function cancelSendAction(_prev: FormState, form: FormData): Promis
   } catch (error) {
     return errorToFormState(error, { operation: "cancel_send" });
   }
+  revalidatePath(`/send/${reference}`);
+  return { ok: true };
+}
+
+/** Ask one of the free riders to take the package. */
+export async function requestSendRiderAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await getActor();
+  if (!actor) return { error: "Please sign in again." };
+  const reference = formText(form, "reference");
+  try {
+    await requestRider(actor, reference, formText(form, "driverId"), await currentRequestId());
+  } catch (error) {
+    return errorToFormState(error, { operation: "request_rider_send" });
+  }
+  sendTextsSoon(); // tells the rider
   revalidatePath(`/send/${reference}`);
   return { ok: true };
 }

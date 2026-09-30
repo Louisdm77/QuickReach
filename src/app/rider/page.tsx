@@ -92,30 +92,27 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
           Thanks for bringing it back. You&apos;re paid for this job as usual.
         </Alert>
       )}
-      {ratings && ratings.count > 0 && (
-        <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-4">
-          <summary className="flex cursor-pointer items-center justify-between gap-3">
-            <span className="font-bold">Your rating</span>
+      {ratings && (
+        <section className="flex flex-col gap-2 rounded-[var(--radius-lg)] border border-border bg-bg p-4" aria-labelledby="rating-h">
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="rating-h" className="font-bold">
+              Your rating
+            </h2>
             <RatingBadge average={ratings.average} count={ratings.count} />
-          </summary>
-          <ul className="mt-3 flex flex-col gap-2 text-sm">
-            {ratings.recent.map((r, i) => (
-              <li key={i} className="flex flex-col gap-0.5 border-t border-border pt-2">
-                <Stars rating={r.rating} />
-                {r.comment && <span>{r.comment}</span>}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {profile.status === "active" && (
-        <Link href="/account#profile" className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4">
-          <span className="flex flex-col">
-            <span className="font-bold">My QR code</span>
-            <span className="text-sm text-fg-muted">Customers scan it to check you&apos;re a QuickReach rider.</span>
-          </span>
-          <span className="shrink-0 font-bold text-primary">Show →</span>
-        </Link>
+          </div>
+          {ratings.count === 0 ? (
+            <p className="text-sm text-fg-muted">No ratings yet. Customers and businesses rate you after each delivery.</p>
+          ) : (
+            <ul className="flex flex-col gap-2 text-sm">
+              {ratings.recent.slice(0, 5).map((r, i) => (
+                <li key={i} className="flex flex-col gap-0.5 border-t border-border pt-2">
+                  <Stars rating={r.rating} />
+                  {r.comment && <span>{r.comment}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
       {earnings && (
         <Link href="/rider/earnings" className="flex items-center justify-between rounded-[var(--radius-lg)] border border-border bg-bg p-4">

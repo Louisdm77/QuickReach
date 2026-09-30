@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { appScrollTop, scrollAppToTop } from "./scroll";
 
 /**
  * Opens the page at the top. Some phones kept the scroll position of the page
@@ -9,10 +10,10 @@ import { useEffect } from "react";
  */
 export function ScrollToTop() {
   useEffect(() => {
-    if (window.scrollY > 0) window.scrollTo(0, 0);
+    if (appScrollTop() > 0) scrollAppToTop();
     // Once more after the maps have laid themselves out.
     const id = window.setTimeout(() => {
-      if (window.scrollY > 0 && !document.activeElement?.closest("input, textarea, select")) window.scrollTo(0, 0);
+      if (appScrollTop() > 0 && !document.activeElement?.closest("input, textarea, select")) scrollAppToTop();
     }, 400);
     return () => window.clearTimeout(id);
   }, []);

@@ -12,3 +12,4 @@ export type { LivePosition, TrackingView } from "./tracking";
 export type { DeliveryPaymentInfo } from "./delivery-payment";
 export type { PersonalQuote, SendSummary } from "./personal";
 export { MISSED_REASONS, type MissedReason, RETURN_WAIT_MIN } from "./missed";
+export type { AvailableRider, RiderRequest } from "./rider-choice";

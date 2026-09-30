@@ -1,5 +1,5 @@
 import "server-only";
-import { expireUnpaidDeliveries } from "@/modules/logistics/server";
+import { expireRiderRequests, expireUnpaidDeliveries } from "@/modules/logistics/server";
 import { expireUnpaidOrders } from "@/modules/orders/server";
 import { logger } from "@/platform/logging";
 import { claimInterval } from "@/platform/settings";
@@ -13,6 +13,10 @@ const EVERY_SECONDS = 5 * 60;
 const log = logger.child({ module: "housekeeping" });
 
 export async function runHousekeeping(requestId: string, force = false): Promise<{ ran: boolean; deliveries: number; orders: number }> {
+  // Riders chosen by a sender who didn't answer: every minute, so the job isn't held up.
+  if (force || (await claimInterval("housekeeping.rider_requests", 60))) {
+    await expireRiderRequests(requestId).catch((error: unknown) => log.error({ err: error }, "expiring rider requests failed"));
+  }
   if (!force && !(await claimInterval("housekeeping.last_run", EVERY_SECONDS))) return { ran: false, deliveries: 0, orders: 0 };
   const [deliveries, orders] = await Promise.all([
     expireUnpaidDeliveries(requestId).catch((error: unknown) => {

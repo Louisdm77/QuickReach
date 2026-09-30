@@ -61,6 +61,7 @@ export {
   startDeliveryCheckout,
 } from "./delivery-payment";
 export { expireUnpaidDeliveries, paidOrStillPaying, UNPAID_EXPIRY_MINUTES } from "./expiry";
+export { type AvailableRider, expireRiderRequests, REQUEST_RIDER_MINUTES, requestRider, type RiderRequest, ridersToChoose } from "./rider-choice";
 export { createOrderDelivery, type OrderDeliveryInput } from "./order-deliveries";
 export { type OrderDeliveryPrice, priceOrderDelivery } from "./requests";
 export {

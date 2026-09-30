@@ -200,6 +200,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
   });
 
   it("gives a job to exactly one rider, runs it with codes, and records proof", async () => {
+    await sql`update fleet.driver_availability set state = 'offline'`; // riders left online by earlier tests
     const a = await makeRider();
     const b = await makeRider();
     await logistics.setRiderOnline(a, true, "req");
@@ -578,5 +579,52 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await logistics.reportMissedDropoff(rider, reference, { reason: "refused", calls: 0, note: null }, "req");
     await logistics.confirmDropoff(rider, reference, await dropoffCodeOf(reference), "req");
     expect((await logistics.getOrganizationDelivery(owner, orgId, reference)).status).toBe("delivered");
+  });
+
+  it("lets the sender choose a rider, keeps the job for them, and opens it again if they don't take it", async () => {
+    await sql`update fleet.driver_availability set state = 'offline'`; // riders left online by earlier tests
+    const a = await makeRider();
+    const b = await makeRider();
+    await logistics.setRiderOnline(a, true, "req");
+    await logistics.setRiderOnline(b, true, "req");
+    const reference = await newDelivery();
+    const choice = await logistics.ridersToChoose(owner, reference, { organizationId: orgId });
+    expect(choice.riders.map((r) => r.driverId)).toEqual(expect.arrayContaining([a.driverId, b.driverId]));
+    expect(choice.requested).toBeNull();
+    const stranger: Actor = { ...owner, userId: crypto.randomUUID(), memberships: [] };
+    await expect(logistics.requestRider(stranger, reference, a.driverId!, "req", { organizationId: orgId })).rejects.toThrow();
+
+    await logistics.requestRider(owner, reference, a.driverId!, "req", { organizationId: orgId });
+    expect((await logistics.ridersToChoose(owner, reference, { organizationId: orgId })).requested?.until).toBeInstanceOf(Date);
+    const seenByA = (await logistics.getRiderDashboard(a)).openJobs.find((j) => j.reference === reference);
+    expect(seenByA?.requestedUntil).toBeInstanceOf(Date);
+    expect((await logistics.getRiderDashboard(b)).openJobs.map((j) => j.reference)).not.toContain(reference); // kept for A
+    await expect(logistics.acceptJob(b, reference, "req")).rejects.toThrow(/chose another rider/);
+
+    // A says no: open to everyone again, and A can't be asked again for it.
+    await logistics.declineJob(a, reference, "req");
+    expect((await logistics.getRiderDashboard(b)).openJobs.map((j) => j.reference)).toContain(reference);
+    expect((await logistics.ridersToChoose(owner, reference, { organizationId: orgId })).riders.map((r) => r.driverId)).not.toContain(a.driverId);
+
+    // B is asked but doesn't answer in time: the background tidy-up opens it again.
+    await logistics.requestRider(owner, reference, b.driverId!, "req", { organizationId: orgId });
+    await sql`update logistics.delivery_assignments a set offer_expires_at = now() - interval '1 second', offered_at = now() - interval '6 minutes'
+              from logistics.deliveries d where d.id = a.delivery_id and d.reference = ${reference} and a.status = 'offered'`;
+    expect(await logistics.expireRiderRequests("req")).toBeGreaterThanOrEqual(1);
+    expect((await logistics.ridersToChoose(owner, reference, { organizationId: orgId })).requested).toBeNull();
+
+    // A new rider chosen and accepting gets the job.
+    const c = await makeRider();
+    await logistics.setRiderOnline(c, true, "req");
+    await logistics.requestRider(owner, reference, c.driverId!, "req", { organizationId: orgId });
+    await logistics.acceptJob(c, reference, "req");
+    const taken = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    expect(taken.status).toBe("assigned");
+    const [row] = await sql<{ status: string }[]>`
+      select a.status from logistics.delivery_assignments a join logistics.deliveries d on d.id = a.delivery_id
+      where d.reference = ${reference} and a.driver_id = ${c.driverId}`;
+    expect(row?.status).toBe("accepted");
+    expect((await logistics.ridersToChoose(owner, reference, { organizationId: orgId })).riders).toEqual([]);
+    for (const r of [a, b]) await logistics.setRiderOnline(r, false, "req");
   });
 });

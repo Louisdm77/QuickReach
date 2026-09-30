@@ -84,12 +84,6 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
           <span className="text-sm leading-snug opacity-90">Food, groceries and more, brought to you.</span>
         </a>
       </div>
-      <Link href="/scan" className="flex w-fit items-center gap-2 rounded-full border border-border bg-bg px-4 py-2 text-sm font-bold">
-        <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M7 12h10" />
-        </svg>
-        Scan a QR code
-      </Link>
 
       <form className="flex gap-2" role="search" id="shops">
         {cities.length > 1 ? (
@@ -184,7 +178,17 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
                   <span className="text-base font-bold">{s.name}</span>
                   <RatingBadge average={ratings.get(s.id)?.average ?? null} count={ratings.get(s.id)?.count ?? 0} />
                 </span>
-                {!s.openNow && <span className="text-xs font-bold text-danger">Closed now{s.opensNext ? ` · opens ${s.opensNext}` : ""}</span>}
+                {s.openNow ? (
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-success">
+                    <span className="h-2 w-2 rounded-full bg-success" aria-hidden />
+                    Open now
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-danger">
+                    <span className="h-2 w-2 rounded-full bg-danger" aria-hidden />
+                    Closed{s.opensNext ? ` · opens ${s.opensNext}` : ""}
+                  </span>
+                )}
                 <span className="text-sm text-fg-muted">
                   {s.kind}
                   {s.area ? ` · ${s.area}` : ""} · {s.productCount} {s.productCount === 1 ? "item" : "items"}

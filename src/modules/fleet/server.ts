@@ -12,4 +12,3 @@ export {
   type RiderDocumentForReview,
   startDocumentUpload,
 } from "./documents";
-export { getPublicRider, myRiderPublicCode, type PublicRider } from "./service";

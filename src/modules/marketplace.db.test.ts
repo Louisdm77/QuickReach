@@ -138,7 +138,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     owner = { userId: ownerId, platformRoles: [], memberships: [{ organizationId: orgId, role: "owner", branchIds: null }], driverId: null, customerId: null, mfaVerifiedAt: null };
     await orgs.reviewBusiness(admin, orgId, { decision: "approve", note: null }, "req");
     await catalog.saveProduct(owner, orgId, null, { name: "Jollof rice and chicken", description: "With plantain", price: "2500", sizeClass: "small", active: true }, "req");
-    await catalog.setShopOpen(owner, orgId, true, "req");
+    await catalog.saveShopHours(owner, orgId, [0, 1, 2, 3, 4, 5, 6].map((d) => ({ weekday: d, opens: "00:00", closes: "24:00" })), "req");
     variantId = (await catalog.getShop(slug))!.products[0]!.variantId;
     customer = await makeCustomer();
   });
@@ -428,10 +428,10 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect(closed?.openNow).toBe(false);
     expect(closed?.opensNext).toBe("tomorrow at 08:00");
     await expect(orders.quoteOrder(customer, checkout(1), "req")).rejects.toThrow(/closed right now/);
-    const all = [0, 1, 2, 3, 4, 5, 6].map((d) => ({ weekday: d, opens: "00:00", closes: "23:59" }));
+    await expect(catalog.saveShopHours(owner, orgId, [], "req")).rejects.toThrow(/at least one day/);
+    const all = [0, 1, 2, 3, 4, 5, 6].map((d) => ({ weekday: d, opens: "00:00", closes: "24:00" }));
     await catalog.saveShopHours(owner, orgId, all, "req");
     expect((await catalog.getShop(slug))?.openNow).toBe(true);
-    await catalog.saveShopHours(owner, orgId, [], "req");
-    expect(await catalog.getShopHours(orgId)).toEqual([]);
+    expect(await catalog.getShopHours(orgId)).toHaveLength(7);
   });
 });

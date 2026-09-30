@@ -5,7 +5,7 @@ import { getActor } from "@/modules/identity/server";
 import { coreEnv } from "@/platform/config/env";
 import { currentRequestId } from "@/platform/request";
 import { SIZE_OPTIONS } from "@/modules/logistics";
-import { confirmDeliveryPayment, getOrganizationDelivery } from "@/modules/logistics/server";
+import { confirmDeliveryPayment, getOrganizationDelivery, REQUEST_RIDER_MINUTES, ridersToChoose } from "@/modules/logistics/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
 import { businessRiderRating } from "@/modules/reviews/server";
 import { isAppError } from "@/platform/errors";
@@ -13,8 +13,9 @@ import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, Card, DeliveryProgress, DeliveryStatusBadge, deliveryStatusLabel, MapView } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../../../_components/action-button";
-import { cancelDeliveryAction, payForDeliveryAction } from "../../../delivery-actions";
+import { cancelDeliveryAction, payForDeliveryAction, requestBusinessRiderAction } from "../../../delivery-actions";
 import { RatingForm } from "../../../../_components/rating-form";
+import { RiderPicker } from "../../../../_components/rider-picker";
 import { Stars } from "../../../../_components/stars";
 import { rateBusinessRiderAction } from "../../../../_lib/rating-actions";
 import { sendTextsSoon } from "../../../../_lib/send-texts";
@@ -41,6 +42,7 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
   }
   const d = await getOrganizationDelivery(actor, business.id, reference).catch(orNotFound);
   const rating = d.status === "delivered" ? await businessRiderRating(actor, business.id, reference).catch(() => null) : null;
+  const choice = d.status === "searching_for_driver" ? await ridersToChoose(actor, reference, { organizationId: business.id }).catch(() => null) : null;
   const dropoff = d.stops.find((s) => s.kind === "dropoff");
   const trackingUrl = `${coreEnv().APP_URL}/t/${d.trackingToken}`;
 
@@ -146,6 +148,16 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
         <p className="flex items-center gap-2 text-sm">
           You rated {rating.riderName ?? "the rider"} <Stars rating={rating.rating} />
         </p>
+      )}
+
+      {choice && (
+        <RiderPicker
+          riders={choice.riders}
+          requested={choice.requested}
+          reference={d.reference}
+          action={requestBusinessRiderAction.bind(null, business.id, business.slug)}
+          minutes={REQUEST_RIDER_MINUTES}
+        />
       )}
 
       {d.rider ? (

@@ -286,14 +286,22 @@ export async function listMySends(actor: Actor): Promise<SendSummary[]> {
   }));
 }
 
-export async function getMySend(actor: Actor, reference: string): Promise<DeliveryDetail> {
+/**
+ * One of the person's sends. Unlike a shop's deliveries, the sender also gets
+ * the receiver's delivery code (the receiver may not use QuickReach), to pass
+ * on together with the tracking link.
+ */
+export async function getMySend(actor: Actor, reference: string): Promise<DeliveryDetail & { receiverCode: string | null }> {
   authorize(actor, "customer.deliveries.track");
   const customerId = requireCustomer(actor);
-  const [found] = await db()<{ id: string }[]>`
-    select d.id from logistics.deliveries d join logistics.delivery_requests r on r.id = d.delivery_request_id
+  const [found] = await db()<{ id: string; status: string; code: string | null }[]>`
+    select d.id, d.status, k.dropoff_code as code from logistics.deliveries d
+    join logistics.delivery_requests r on r.id = d.delivery_request_id
+    left join logistics.delivery_codes k on k.delivery_id = d.id
     where d.reference = ${reference} and r.sender_customer_id = ${customerId}`;
   if (!found) throw NotFoundError("delivery");
-  return deliveryDetail(found.id);
+  const live = ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit", "failed"].includes(found.status);
+  return { ...(await deliveryDetail(found.id)), receiverCode: live ? found.code : null };
 }
 
 /** The customer's packages still on their way (shown beside their Send tab). */

@@ -15,7 +15,6 @@ export {
   productImageUrl,
   saveProduct,
   saveShopHours,
-  setShopOpen,
   type Shop,
   type ShopHours,
   shopOpenNow,

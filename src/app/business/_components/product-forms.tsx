@@ -117,44 +117,116 @@ export function ProductPhoto({ organizationId, slug, productId, hasPhoto }: { or
   );
 }
 
-const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+// Monday first, the way people think of the week (0 = Sunday in the data).
+const WEEK = [1, 2, 3, 4, 5, 6, 0];
+const SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+type Day = { open: boolean; opens: string; closes: string };
 
-/** Opening hours: "open whenever my shop is on", or times for each day. */
+const PRESETS: { label: string; days: number[]; opens: string; closes: string }[] = [
+  { label: "Mon to Sat, 8am to 8pm", days: [1, 2, 3, 4, 5, 6], opens: "08:00", closes: "20:00" },
+  { label: "Every day, 8am to 8pm", days: [0, 1, 2, 3, 4, 5, 6], opens: "08:00", closes: "20:00" },
+  { label: "Every day, 24 hours", days: [0, 1, 2, 3, 4, 5, 6], opens: "00:00", closes: "24:00" },
+];
+
+/**
+ * Opening hours, made quick: tap a ready-made choice, or tap the days you open
+ * and set one opening and closing time. "Different times on some days" opens
+ * a line per day.
+ */
 export function HoursForm({ action, initial }: { action: Action; initial: { weekday: number; opens: string; closes: string }[] }) {
   const [state, formAction] = useActionState(action, {} as FormState);
-  const [setHours, setSetHours] = useState(initial.length > 0);
+  const start = (d: number): Day => {
+    const h = initial.find((x) => x.weekday === d);
+    return h ? { open: true, opens: h.opens, closes: h.closes } : { open: initial.length === 0 && d !== 0, opens: "08:00", closes: "20:00" };
+  };
+  const [days, setDays] = useState<Day[]>(() => [0, 1, 2, 3, 4, 5, 6].map(start));
+  const openDays = days.map((d, i) => (d.open ? i : -1)).filter((i) => i >= 0);
+  const first = days[openDays[0] ?? 1]!;
+  const sameTimes = openDays.every((i) => days[i]!.opens === first.opens && days[i]!.closes === first.closes);
+  const [perDay, setPerDay] = useState(!sameTimes);
+
+  const set = (i: number, patch: Partial<Day>) => setDays((all) => all.map((d, k) => (k === i ? { ...d, ...patch } : d)));
+  const setAllTimes = (patch: Partial<Day>) => setDays((all) => all.map((d) => ({ ...d, ...patch })));
+  const preset = (p: (typeof PRESETS)[number]) => {
+    setDays([0, 1, 2, 3, 4, 5, 6].map((d) => ({ open: p.days.includes(d), opens: p.opens, closes: p.closes })));
+    setPerDay(false);
+  };
+  const timeInput = "min-h-12 rounded-[var(--radius-md)] border border-border bg-bg px-3 text-base";
+
   return (
-    <form action={formAction} className="flex flex-col gap-3">
+    <form action={formAction} className="flex flex-col gap-4">
       {state.error && <Alert tone="danger">{state.error}</Alert>}
       {state.ok && state.message && <Alert tone="success">{state.message}</Alert>}
-      <input type="hidden" name="setHours" value={setHours ? "1" : "0"} />
-      <div className="flex flex-col gap-2 text-sm">
-        <label className="flex items-center gap-2">
-          <input type="radio" name="mode" checked={!setHours} onChange={() => setSetHours(false)} className="h-5 w-5" />
-          Open whenever my shop is on
-        </label>
-        <label className="flex items-center gap-2">
-          <input type="radio" name="mode" checked={setHours} onChange={() => setSetHours(true)} className="h-5 w-5" />
-          Only at set times
-        </label>
+      {[0, 1, 2, 3, 4, 5, 6].map((d) => (
+        <span key={d} hidden>
+          <input type="hidden" name={`open${d}`} value={days[d]!.open ? "1" : "0"} />
+          <input type="hidden" name={`opens${d}`} value={days[d]!.opens} />
+          <input type="hidden" name={`closes${d}`} value={days[d]!.closes === "23:59" ? "24:00" : days[d]!.closes} />
+        </span>
+      ))}
+
+      <div className="flex flex-col gap-2">
+        <p className="text-sm font-bold">Quick choice</p>
+        <div className="flex flex-wrap gap-2">
+          {PRESETS.map((p) => (
+            <button key={p.label} type="button" onClick={() => preset(p)} className="min-h-11 rounded-full border-2 border-border bg-bg px-4 text-sm font-bold active:scale-95">
+              {p.label}
+            </button>
+          ))}
+        </div>
       </div>
-      {setHours && (
+
+      <div className="flex flex-col gap-2">
+        <p className="text-sm font-bold">Days you&apos;re open</p>
+        <div className="grid grid-cols-7 gap-1">
+          {WEEK.map((d) => (
+            <button
+              key={d}
+              type="button"
+              aria-pressed={days[d]!.open}
+              aria-label={DAY_NAMES[d]}
+              onClick={() => set(d, { open: !days[d]!.open })}
+              className={`min-h-12 rounded-[var(--radius-md)] text-sm font-bold ${days[d]!.open ? "bg-primary text-primary-fg" : "border-2 border-border bg-bg text-fg-muted"}`}
+            >
+              {SHORT[d]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {!perDay ? (
+        <div className="grid grid-cols-2 gap-3">
+          <label className="flex flex-col gap-1.5 text-sm font-bold">
+            Opens at
+            <input type="time" value={first.opens} onChange={(e) => setAllTimes({ opens: e.target.value })} className={timeInput} />
+          </label>
+          <label className="flex flex-col gap-1.5 text-sm font-bold">
+            Closes at
+            <input type="time" value={first.closes === "24:00" ? "23:59" : first.closes} onChange={(e) => setAllTimes({ closes: e.target.value })} className={timeInput} />
+          </label>
+        </div>
+      ) : (
         <ul className="flex flex-col gap-2">
-          {DAYS.map((day, d) => {
-            const h = initial.find((x) => x.weekday === d);
-            return (
-              <li key={day} className="grid grid-cols-[1fr_auto_auto] items-center gap-2 text-sm">
-                <label className="flex items-center gap-2 font-bold">
-                  <input type="checkbox" name={`open${d}`} defaultChecked={initial.length === 0 ? d !== 0 : Boolean(h)} className="h-5 w-5" />
-                  {day}
-                </label>
-                <input type="time" name={`opens${d}`} defaultValue={h?.opens ?? "08:00"} aria-label={`${day} opens`} className="min-h-11 rounded-[var(--radius-md)] border border-border bg-bg px-2" />
-                <input type="time" name={`closes${d}`} defaultValue={h?.closes ?? "20:00"} aria-label={`${day} closes`} className="min-h-11 rounded-[var(--radius-md)] border border-border bg-bg px-2" />
-              </li>
-            );
-          })}
+          {WEEK.filter((d) => days[d]!.open).map((d) => (
+            <li key={d} className="grid grid-cols-[3.5rem_1fr_1fr] items-center gap-2 text-sm">
+              <span className="font-bold">{SHORT[d]}</span>
+              <input type="time" aria-label={`${DAY_NAMES[d]} opens`} value={days[d]!.opens} onChange={(e) => set(d, { opens: e.target.value })} className={timeInput} />
+              <input
+                type="time"
+                aria-label={`${DAY_NAMES[d]} closes`}
+                value={days[d]!.closes === "24:00" ? "23:59" : days[d]!.closes}
+                onChange={(e) => set(d, { closes: e.target.value })}
+                className={timeInput}
+              />
+            </li>
+          ))}
         </ul>
       )}
+      <button type="button" onClick={() => setPerDay(!perDay)} className="w-fit text-sm font-bold text-primary underline">
+        {perDay ? "Use the same times every day" : "Different times on some days?"}
+      </button>
+
       <SubmitButton pendingLabel="Saving...">Save opening hours</SubmitButton>
     </form>
   );

@@ -174,14 +174,6 @@ export async function archiveProduct(actor: Actor, organizationId: string, produ
   });
 }
 
-/** Show or hide the shop to customers. */
-export async function setShopOpen(actor: Actor, organizationId: string, open: boolean, requestId: string): Promise<void> {
-  authorize(actor, "catalog.manage", { organizationId });
-  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
-    await tx`update org.vendors set sells_on_marketplace = ${open} where organization_id = ${organizationId}`;
-    await recordAudit(tx, { actorId: actor.userId, organizationId, action: open ? "shop.opened" : "shop.closed", resourceType: "organization", resourceId: organizationId });
-  });
-}
 
 /** Step 1 of a photo upload: a one-time link into the business's folder. */
 export async function startProductImageUpload(actor: Actor, organizationId: string, productId: string, mimeType: string, size: number): Promise<{ uploadUrl: string; path: string }> {
@@ -328,9 +320,9 @@ function lagosNow(now: Date): { weekday: number; minutes: number } {
 }
 const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 
-/** Open at this moment, going by the hours (a shop with no set hours is always open). */
+/** Open at this moment, going by the opening hours (a shop with no hours set is closed). */
 export function isOpenAt(hours: ShopHours, now: Date): boolean {
-  if (hours.length === 0) return true;
+  if (hours.length === 0) return false;
   const { weekday, minutes } = lagosNow(now);
   const today = hours.find((h) => h.weekday === weekday);
   return Boolean(today && minutes >= toMinutes(today.opens) && minutes < toMinutes(today.closes));
@@ -355,12 +347,16 @@ export async function shopOpenNow(organizationId: string): Promise<boolean> {
   return isOpenAt(await getShopHours(organizationId), new Date());
 }
 
-/** Replace the shop's opening hours. An empty list removes set hours (open whenever the shop is switched on). */
+/**
+ * Replace the shop's opening hours. The hours decide when the shop is open;
+ * saving them also switches the shop on (a business that sets hours wants to sell).
+ */
 export async function saveShopHours(actor: Actor, organizationId: string, hours: ShopHours, requestId: string): Promise<void> {
   authorize(actor, "catalog.manage", { organizationId });
+  if (hours.length === 0) throw ValidationError("hours.none", "Choose at least one day you're open.", [{ field: "days", issue: "Pick a day." }]);
   for (const h of hours) {
     if (!Number.isInteger(h.weekday) || h.weekday < 0 || h.weekday > 6) throw ValidationError("hours.day", "Something went wrong with the days. Please try again.");
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(h.opens) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(h.closes)) {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(h.opens) || !/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/.test(h.closes)) {
       throw ValidationError("hours.time", `Check the times for ${WEEKDAYS[h.weekday]}.`, [{ field: `day${h.weekday}`, issue: "Time." }]);
     }
     if (toMinutes(h.closes) <= toMinutes(h.opens)) {
@@ -372,6 +368,7 @@ export async function saveShopHours(actor: Actor, organizationId: string, hours:
     for (const h of hours) {
       await tx`insert into org.shop_hours (organization_id, weekday, opens_at, closes_at) values (${organizationId}, ${h.weekday}, ${h.opens}, ${h.closes})`;
     }
+    await tx`update org.vendors set sells_on_marketplace = true where organization_id = ${organizationId}`;
     await recordAudit(tx, { actorId: actor.userId, organizationId, action: "shop.hours_updated", resourceType: "organization", resourceId: organizationId, after: { hours } });
   });
 }
