@@ -37,6 +37,10 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
   let catalog: typeof import("@/modules/catalog/server");
   let payments: typeof import("@/modules/payments/server");
   let sql: import("@/platform/db").Sql;
+  /** The receiver's code, read straight from the database (businesses never see it). */
+  const dropoffCodeOf = async (ref: string) =>
+    (await sql<{ c: string }[]>`select k.dropoff_code as c from logistics.delivery_codes k join logistics.deliveries d on d.id = k.delivery_id where d.reference = ${ref}`)[0]!.c;
+
   let owner: Actor;
   let customer: Actor;
   let orgId = "";
@@ -207,7 +211,11 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     const moving = await orders.getMyOrder(customer, reference);
     expect(moving.stage).toBe("on_the_way");
     expect(moving.trackingToken).toBeTruthy();
-    const paid = await logistics.confirmDropoff(rider, deliveryReference, detail.dropoffCode!, "req");
+    // Only the customer sees their delivery code; the shop never does.
+    expect(moving.deliveryCode).toBe(await dropoffCodeOf(deliveryReference));
+    expect((await orders.listShopOrders(owner, orgId)).find((o) => o.reference === reference)?.deliveryCode).toBeNull();
+    expect(detail.dropoffCode).toBeNull();
+    const paid = await logistics.confirmDropoff(rider, deliveryReference, await dropoffCodeOf(deliveryReference), "req");
     expect(paid).toBeTruthy();
     await logistics.setRiderOnline(rider, false, "req");
 

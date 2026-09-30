@@ -55,6 +55,11 @@ Done this way so far:
 2. Admin lists (Businesses, Riders, Support, Deliveries) open on the tab with
    the most in it unless a tab is picked; every tab shows its count and links
    with ?view= explicitly. Overview alerts link to the matching tab.
+5. Delivery code only for the receiver: getOrganizationDelivery and
+   listShopOrders return no delivery code; the business delivery page shows the
+   pickup code and the tracking link (with the WhatsApp button) only. The
+   customer's order page, the tracking link and the text still show it.
+   Personal sends are unchanged (item 6 on the list).
 
 ## The owner and how to work with them
 

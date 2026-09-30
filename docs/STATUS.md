@@ -62,6 +62,7 @@ Last updated: 28 September 2026, Google and Apple sign-in, new brand mark.
 | Design system (start) | Colour tokens with dark mode, buttons, form fields with accessible errors, alerts, cards | used by all screens |
 | Send a package: steps open at the top | Tapping Next at the bottom of a step used to leave the screen looking at empty space (the hidden steps still took up room). Hidden steps now take no space and each step jumps to the top | checked in a phone-sized browser |
 | Admin tabs open on the fuller list | Businesses, Riders, Support and Deliveries open on the tab with the most in it (you can still switch), and every tab shows how many are in it. The Overview alerts open the matching tab | unit + screen render tests |
+| Delivery code only for the receiver | For business deliveries and shop orders, only the receiving customer sees the delivery code (their order page, tracking link and text). The business sees its pickup code and the tracking link to send, not the code | integration tests |
 
 ## Not built yet
 

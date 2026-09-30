@@ -379,7 +379,9 @@ export async function getOrganizationDelivery(actor: Actor, organizationId: stri
   authorize(actor, "deliveries.view", { organizationId });
   const [found] = await db()<{ id: string }[]>`select id from logistics.deliveries where organization_id = ${organizationId} and reference = ${reference}`;
   if (!found) throw NotFoundError("delivery");
-  return deliveryDetail(found.id);
+  // The delivery code belongs to the receiver (they see it on their tracking
+  // link and in their text). The business that sent it never gets it.
+  return { ...(await deliveryDetail(found.id)), dropoffCode: null };
 }
 
 /** Everything about one delivery, for the person who booked it. Callers check access first. */

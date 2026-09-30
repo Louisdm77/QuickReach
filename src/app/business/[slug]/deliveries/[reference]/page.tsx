@@ -61,7 +61,7 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
 
       {paymentCheck === "paid" && d.status !== "pending" && (
         <Alert tone="success" title="Payment received">
-          We&apos;re finding a rider now. Share the delivery code with your customer.
+          We&apos;re finding a rider now. Send your customer the tracking link below.
         </Alert>
       )}
       {d.status === "pending" && d.payment.status === "unpaid" && (
@@ -81,46 +81,38 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
 
       {query.created && (
         <Alert tone="success" title="Delivery booked">
-          We&apos;re finding a rider. Share the delivery code with your customer now.
+          We&apos;re finding a rider. Send your customer the tracking link below: their delivery code is on it.
         </Alert>
       )}
 
-      {(d.pickupCode || d.dropoffCode) && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {d.pickupCode && (
-            <Card className="flex flex-col gap-1">
-              <p className="text-sm text-fg-muted">Pickup code</p>
-              <p className="font-mono text-3xl font-bold tracking-widest">{d.pickupCode}</p>
-              <p className="text-xs text-fg-muted">Give it to the rider when you hand over the package.</p>
-            </Card>
-          )}
-          {d.dropoffCode && (
-            <Card className="flex flex-col gap-1">
-              <p className="text-sm text-fg-muted">Delivery code</p>
-              <p className="font-mono text-3xl font-bold tracking-widest">{d.dropoffCode}</p>
-              <p className="text-xs text-fg-muted">Your customer sees this code on their tracking link (and gets it by text). They give it to the rider when they receive the package.</p>
-              {dropoff && (
-                <a
-                  className="mt-1 text-sm font-medium text-primary underline"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  href={`https://wa.me/${dropoff.contactPhone.replace("+", "")}?text=${encodeURIComponent(
-                    `Hello ${d.recipientName}, your order from ${business.name} is on its way with QuickReach. Follow it here, and you'll see your delivery code to give the rider: ${trackingUrl}`,
-                  )}`}
-                >
-                  Send the tracking link on WhatsApp
-                </a>
-              )}
-            </Card>
-          )}
-        </div>
+      {d.pickupCode && (
+        <Card className="flex flex-col gap-1">
+          <p className="text-sm text-fg-muted">Pickup code</p>
+          <p className="font-mono text-3xl font-bold tracking-widest">{d.pickupCode}</p>
+          <p className="text-xs text-fg-muted">Give it to the rider when you hand over the package.</p>
+        </Card>
       )}
 
       {!["delivered", "cancelled", "returned", "dispute_resolved"].includes(d.status) && (
         <Card className="flex flex-col gap-2 text-sm">
           <p className="font-semibold">Tracking link for your customer</p>
           <p className="break-all rounded-[var(--radius-md)] bg-surface px-3 py-2 font-mono text-xs">{trackingUrl}</p>
-          <p className="text-fg-muted">They see the rider on a map and their delivery code there. It&apos;s included when you tap &quot;Send the tracking link on WhatsApp&quot; above.</p>
+          <p className="text-fg-muted">
+            Your customer follows the rider there and sees their delivery code, which they give the rider when the package arrives. Only your customer can see
+            the code (we also text it to them).
+          </p>
+          {dropoff && (
+            <a
+              className="font-bold text-primary underline"
+              target="_blank"
+              rel="noopener noreferrer"
+              href={`https://wa.me/${dropoff.contactPhone.replace("+", "")}?text=${encodeURIComponent(
+                `Hello ${d.recipientName}, your order from ${business.name} is on its way with QuickReach. Follow it here, and you'll see your delivery code to give the rider: ${trackingUrl}`,
+              )}`}
+            >
+              Send the tracking link on WhatsApp
+            </a>
+          )}
         </Card>
       )}
 

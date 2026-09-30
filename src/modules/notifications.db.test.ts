@@ -125,7 +125,9 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
     const mine = sent.filter((m) => m.to === customerPhone.slice(1));
     const text = mine.at(-1)?.sms ?? "";
     expect(text).toContain(`/t/${detail.trackingToken}`);
-    expect(text).toContain(detail.dropoffCode!);
+    const [code] = await sql<{ c: string }[]>`select k.dropoff_code as c from logistics.delivery_codes k join logistics.deliveries d on d.id = k.delivery_id where d.reference = ${reference}`;
+    expect(detail.dropoffCode).toBeNull(); // not shown to the business, only texted to the receiver
+    expect(text).toContain(code!.c);
     expect(text).toContain("Text Test Shop");
     expect((await texts(customerPhone)).at(-1)?.status).toBe("sent");
 

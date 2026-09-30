@@ -398,7 +398,8 @@ export async function listShopOrders(actor: Actor, organizationId: string): Prom
       and (o.status <> 'pending' or pi.status = 'successful')
       and (o.status in ('pending', 'confirmed', 'preparing', 'ready') or o.placed_at > now() - interval '14 days')
     order by o.placed_at desc limit 100`;
-  return Promise.all(rows.map((r) => toView(sql, r)));
+  // The delivery code is the customer's alone: the shop never gets it.
+  return Promise.all(rows.map(async (r) => ({ ...(await toView(sql, r)), deliveryCode: null })));
 }
 
 // ---------------------------------------------------------- the business
