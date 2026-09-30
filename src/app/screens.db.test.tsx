@@ -312,10 +312,11 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const owner = await as(ownerId);
     const catalog = await import("@/modules/catalog/server");
     await catalog.saveProduct(owner, orgId, null, { name: "Screen Test Amala", description: "With ewedu", price: "1800", sizeClass: "small", active: true }, "req_screens");
-    await catalog.setShopOpen(owner, orgId, true, "req_screens");
+    await catalog.saveShopHours(owner, orgId, [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, opens: "00:00", closes: "24:00" })), "req_screens");
     const { default: Products } = await import("./business/[slug]/products/page");
     const products = await render(Products({ params: Promise.resolve({ slug }) } as never));
-    expect(products).toContain("Your shop is open");
+    expect(products).toContain("Your shop is open now");
+    expect(products).toContain("Mon to Sun, open all day");
     expect(products).toContain("Screen Test Amala");
 
     await as(buyerId);

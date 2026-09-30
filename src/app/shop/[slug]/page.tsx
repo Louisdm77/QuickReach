@@ -37,6 +37,15 @@ export default async function ShopPage({ params }: PageProps<"/shop/[slug]">) {
       <PageTitle back={{ href: "/shop", label: "All shops" }} sub={`${shop.kind}${shop.area ? ` · ${shop.area}` : ""}, ${shop.city}`}>
         {shop.name}
       </PageTitle>
+      <p className="text-sm">
+        <span className={`font-bold ${shop.openNow ? "text-success" : "text-danger"}`}>{shop.openNow ? "Open now" : "Closed now"}</span>
+        <span className="text-fg-muted"> · {shop.hoursText}</span>
+      </p>
+      {!shop.openNow && (
+        <Alert tone="info" title="Closed right now">
+          {shop.opensNext ? `${shop.name} opens ${shop.opensNext}. ` : ""}You can look around, and order once it&apos;s open.
+        </Alert>
+      )}
       {!paymentsRequired() && <Alert tone="warning">Online payment isn&apos;t switched on yet, so orders can&apos;t be placed. Please try again later.</Alert>}
       <ShopOrder
         slug={shop.slug}
@@ -47,6 +56,7 @@ export default async function ShopPage({ params }: PageProps<"/shop/[slug]">) {
         defaultName={profile?.displayName ?? ""}
         defaultPhone={profile?.phone ? formatPhoneNational(profile.phone) : ""}
         home={home}
+        closed={!shop.openNow}
       />
     </>
   );

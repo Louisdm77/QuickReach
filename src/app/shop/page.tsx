@@ -170,6 +170,17 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
               </div>
               <div className="flex flex-col gap-0.5 px-4 py-3">
                 <span className="text-base font-bold">{s.name}</span>
+                {s.openNow ? (
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-success">
+                    <span className="h-2 w-2 rounded-full bg-success" aria-hidden />
+                    Open now
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-danger">
+                    <span className="h-2 w-2 rounded-full bg-danger" aria-hidden />
+                    Closed{s.opensNext ? ` · opens ${s.opensNext}` : ""}
+                  </span>
+                )}
                 <span className="text-sm text-fg-muted">
                   {s.kind}
                   {s.area ? ` · ${s.area}` : ""} · {s.productCount} {s.productCount === 1 ? "item" : "items"}

@@ -67,7 +67,13 @@ Done this way so far:
 9a. Sold out: catalog.products.sold_out (column from migration 2100). Business
    "Mark as sold out" / "Back in stock" on each product; customers see it
    greyed with "Sold out" (listed last); priceItems refuses sold-out items.
-   9c (opening hours) is separate, still to do.
+9c. Opening hours decide when a shop takes orders (the open/close switch is
+   gone). org.shop_hours (migration 2100; 2200 gave shops already selling Mon
+   to Sat 8am to 8pm). Pure logic in catalog/hours.ts (Lagos time, no hours =
+   closed, closing may be 24:00, no overnight). readHours(sql, ids) takes the
+   connection explicitly: checkout passes its transaction (never db() inside a
+   transaction). Saving hours also lists the shop (sells_on_marketplace = true).
+   Tested with the pool at one connection.
 9b. Product options: extra catalog.product_variants per product (the main price
    stays the variant named 'Default', shown as "Regular"). Product form has an
    "Other sizes or choices" box, one "Name, price" per line (parseOptionLines);

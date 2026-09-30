@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { productSchema } from "@/modules/catalog";
-import { archiveProduct, finishProductImageUpload, saveProduct, setProductSoldOut, setShopOpen, startProductImageUpload } from "@/modules/catalog/server";
+import { archiveProduct, finishProductImageUpload, saveProduct, saveShopHours, setProductSoldOut, startProductImageUpload } from "@/modules/catalog/server";
 import { getActor } from "@/modules/identity/server";
 import { isAppError } from "@/platform/errors";
 import { currentRequestId } from "@/platform/request";
@@ -51,16 +51,20 @@ export async function setSoldOutAction(organizationId: string, slug: string, _pr
   return { ok: true };
 }
 
-export async function setShopOpenAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
+/** Opening hours: the ticked days, each open from "opens" to "closes". */
+export async function saveHoursAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
   const actor = await getActor();
   if (!actor) return { error: "Please sign in again." };
+  const opens = formText(form, "opens");
+  const closes = formText(form, "closes");
+  const hours = [0, 1, 2, 3, 4, 5, 6].filter((d) => form.get(`day${d}`) === "on").map((weekday) => ({ weekday, opens, closes }));
   try {
-    await setShopOpen(actor, organizationId, formText(form, "open") === "1", await currentRequestId());
+    await saveShopHours(actor, organizationId, hours, await currentRequestId());
   } catch (error) {
-    return errorToFormState(error, { operation: "set_shop_open" });
+    return errorToFormState(error, { operation: "save_hours" });
   }
   revalidatePath(`/business/${slug}`, "layout");
-  return { ok: true };
+  return { ok: true, message: "Opening hours saved." };
 }
 
 type Result<T> = ({ ok: true } & T) | { ok: false; error: string };

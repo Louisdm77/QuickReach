@@ -2,11 +2,12 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { type Actor, authorize } from "@/modules/access";
 import { coreEnv } from "@/platform/config/env";
-import { db, withTransaction } from "@/platform/db";
+import { db, type Sql, type Tx, withTransaction } from "@/platform/db";
 import { recordAudit } from "@/platform/events";
 import { ConflictError, NotFoundError, ValidationError } from "@/platform/errors";
 import { type CurrencyCode, type MoneyDto, parseMajor, toDto } from "@/platform/money";
 import { createSignedUpload, storedObject } from "@/platform/storage";
+import { checkHours, hoursSummary, isOpenAt, nextOpening, type ShopHours } from "./hours";
 import type { ProductInput } from "./validation";
 
 /**
@@ -169,12 +170,46 @@ export async function setProductSoldOut(actor: Actor, organizationId: string, pr
   });
 }
 
-/** Show or hide the shop to customers. */
-export async function setShopOpen(actor: Actor, organizationId: string, open: boolean, requestId: string): Promise<void> {
+// ------------------------------------------------------------ opening hours
+
+/**
+ * The opening hours of these shops, in one query. The caller passes the
+ * connection to use: inside a transaction that must be the transaction itself.
+ */
+export async function readHours(sql: Sql | Tx, organizationIds: string[]): Promise<Map<string, ShopHours>> {
+  const map = new Map<string, ShopHours>();
+  if (organizationIds.length === 0) return map;
+  const rows = await sql<{ organization_id: string; weekday: number; opens: string; closes: string }[]>`
+    select organization_id, weekday, to_char(opens_at, 'HH24:MI') as opens, to_char(closes_at, 'HH24:MI') as closes
+    from org.shop_hours where organization_id = any(${organizationIds}::uuid[]) order by weekday`;
+  for (const r of rows) map.set(r.organization_id, [...(map.get(r.organization_id) ?? []), { weekday: r.weekday, opens: r.opens, closes: r.closes }]);
+  return map;
+}
+
+/** The business's own hours, for its Products tab. */
+export async function getShopHours(actor: Actor, organizationId: string): Promise<ShopHours> {
+  authorize(actor, "catalog.view", { organizationId });
+  return (await readHours(db(), [organizationId])).get(organizationId) ?? [];
+}
+
+/**
+ * Replaces the shop's opening hours. The hours decide when customers can
+ * order; saving them also lists the shop for customers (there's no separate
+ * open/close switch).
+ */
+export async function saveShopHours(actor: Actor, organizationId: string, hours: ShopHours, requestId: string): Promise<void> {
   authorize(actor, "catalog.manage", { organizationId });
+  const check = checkHours(hours);
+  if (!check.ok) throw ValidationError("shop.hours_invalid", check.error, [{ field: "hours", issue: check.error }]);
   await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
-    await tx`update org.vendors set sells_on_marketplace = ${open} where organization_id = ${organizationId}`;
-    await recordAudit(tx, { actorId: actor.userId, organizationId, action: open ? "shop.opened" : "shop.closed", resourceType: "organization", resourceId: organizationId });
+    await tx`delete from org.shop_hours where organization_id = ${organizationId}`;
+    for (const h of hours) {
+      await tx`
+        insert into org.shop_hours (organization_id, weekday, opens_at, closes_at)
+        values (${organizationId}, ${h.weekday}, ${h.opens}::time, ${h.closes}::time)`;
+    }
+    await tx`update org.vendors set sells_on_marketplace = true where organization_id = ${organizationId}`;
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "shop.hours_saved", resourceType: "organization", resourceId: organizationId, after: { hours: hoursSummary(hours) } });
   });
 }
 
@@ -205,14 +240,20 @@ export async function finishProductImageUpload(actor: Actor, organizationId: str
 
 // --------------------------------------------------------------- storefront
 
-export type ShopSummary = { slug: string; name: string; kind: string; area: string | null; city: string; cityId: string; productCount: number; imageUrl: string | null };
+export type ShopSummary = {
+  id: string;
+  /** Open right now, going by its opening hours. */
+  openNow: boolean;
+  /** For a closed shop: "tomorrow at 8:00am". */
+  opensNext: string | null;
+  slug: string; name: string; kind: string; area: string | null; city: string; cityId: string; productCount: number; imageUrl: string | null };
 
 /** Verified businesses with an open shop and at least one product, in cities taking deliveries. */
 export async function listShops(cityId: string | null, search: string | null): Promise<ShopSummary[]> {
   const sql = db();
   const q = search?.trim() ? `%${search.trim().slice(0, 60)}%` : null;
-  const rows = await sql<{ slug: string; name: string; kind: string; area: string | null; city: string; city_id: string; n: number; image: string | null }[]>`
-    select o.slug::text as slug, o.display_name as name, t.name as kind, a.area, c.name as city, c.id as city_id,
+  const rows = await sql<{ id: string; slug: string; name: string; kind: string; area: string | null; city: string; city_id: string; n: number; image: string | null }[]>`
+    select o.id, o.slug::text as slug, o.display_name as name, t.name as kind, a.area, c.name as city, c.id as city_id,
            (select count(*)::int from catalog.products p where p.organization_id = o.id and p.status = 'active') as n,
            (select i.storage_path from catalog.product_images i join catalog.products p on p.id = i.product_id
              where p.organization_id = o.id and p.status = 'active' order by p.created_at limit 1) as image
@@ -229,7 +270,17 @@ export async function listShops(cityId: string | null, search: string | null): P
       and exists (select 1 from catalog.products p where p.organization_id = o.id and p.status = 'active')
     order by o.display_name
     limit 100`;
-  return rows.map((r) => ({ slug: r.slug, name: r.name, kind: r.kind, area: r.area, city: r.city, cityId: r.city_id, productCount: r.n, imageUrl: productImageUrl(r.image) }));
+  const hours = await readHours(sql, rows.map((r) => r.id));
+  const now = new Date();
+  const shops = rows.map((r) => {
+    const h = hours.get(r.id) ?? [];
+    return {
+      id: r.id, slug: r.slug, name: r.name, kind: r.kind, area: r.area, city: r.city, cityId: r.city_id, productCount: r.n, imageUrl: productImageUrl(r.image),
+      openNow: isOpenAt(h, now), opensNext: nextOpening(h, now),
+    };
+  });
+  // Open shops first (the sort keeps the name order within each group).
+  return shops.sort((a, b) => Number(b.openNow) - Number(a.openNow));
 }
 
 export type Shop = {
@@ -243,7 +294,13 @@ export type Shop = {
   cityId: string;
   /** Where the rider collects from (shown on the checkout map). */
   pickup: { latitude: number; longitude: number };
+  /** Listed for customers (verified business, selling, city open). */
   open: boolean;
+  /** Taking orders right now, going by its opening hours. */
+  openNow: boolean;
+  opensNext: string | null;
+  /** "Mon to Sat, 8:00am to 8:00pm". */
+  hoursText: string;
   products: Product[];
 };
 
@@ -268,6 +325,8 @@ export async function getShop(slug: string): Promise<Shop | null> {
     where p.organization_id = ${o.id} and p.status = 'active'
     order by p.sold_out, p.name`;
   const options = await optionsFor(products.map((r) => r.id));
+  const hours = (await readHours(sql, [o.id])).get(o.id) ?? [];
+  const now = new Date();
   return {
     id: o.id,
     slug: o.slug,
@@ -279,6 +338,9 @@ export async function getShop(slug: string): Promise<Shop | null> {
     cityId: o.city_id,
     pickup: { latitude: o.lat, longitude: o.lng },
     open: o.open,
+    openNow: o.open && isOpenAt(hours, now),
+    opensNext: nextOpening(hours, now),
+    hoursText: hoursSummary(hours),
     products: products.map((r) => toProduct(r, options.get(r.id))),
   };
 }

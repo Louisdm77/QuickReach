@@ -2,6 +2,8 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import type { JSONValue } from "postgres";
 import { type Actor, authorize } from "@/modules/access";
+import { isOpenAt, nextOpening } from "@/modules/catalog";
+import { readHours } from "@/modules/catalog/server";
 import { assertCanBecome } from "@/modules/identity/server";
 import { confirmChargeByReference, createOrderDelivery, paymentsRequired, priceOrderDelivery, sendRefundAfterCancel } from "@/modules/logistics/server";
 import { queuePush } from "@/modules/notifications/server";
@@ -58,6 +60,13 @@ async function loadShop(tx: Tx, slug: string): Promise<ShopRow> {
     where o.slug = ${slug}`;
   if (!shop) throw NotFoundError("shop");
   if (!shop.open) throw new AppError("forbidden", "order.shop_closed", "This shop isn't taking orders right now.");
+  // Opening hours, read with this same transaction (never a second connection).
+  const hours = (await readHours(tx, [shop.id])).get(shop.id) ?? [];
+  const now = new Date();
+  if (!isOpenAt(hours, now)) {
+    const next = nextOpening(hours, now);
+    throw new AppError("forbidden", "order.shop_closed", `${shop.name} is closed right now.${next ? ` It opens ${next}.` : ""} You can order then.`);
+  }
   return shop;
 }
 

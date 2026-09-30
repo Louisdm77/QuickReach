@@ -28,6 +28,7 @@ export function ShopOrder({
   defaultName,
   defaultPhone = "",
   home = null,
+  closed = false,
 }: {
   slug: string;
   shopName: string;
@@ -38,6 +39,8 @@ export function ShopOrder({
   /** Filled in from the customer's profile and saved address. */
   defaultPhone?: string;
   home?: HomeAddress | null;
+  /** The shop is outside its opening hours: customers can look but not order. */
+  closed?: boolean;
 }) {
   const [cart, setCart] = useState<Cart>({});
   const [quoted, quoteAction, quoting] = useActionState(
@@ -125,6 +128,7 @@ export function ShopOrder({
                         price={r.price}
                         qty={cart[r.variantId] ?? 0}
                         soldOut={p.soldOut}
+                        closed={closed}
                         onChange={(by) => change(r.variantId, by)}
                       />
                     ))}
@@ -135,7 +139,7 @@ export function ShopOrder({
           })}
         </ul>
 
-        {count > 0 && (
+        {count > 0 && !closed && (
           <a
             href="#checkout"
             className="sticky bottom-3 z-10 flex items-center justify-between gap-3 rounded-[var(--radius-lg)] bg-primary px-4 py-3 font-semibold text-bg shadow-lg"
@@ -151,7 +155,7 @@ export function ShopOrder({
         )}
       </div>
 
-      {count > 0 && (
+      {count > 0 && !closed && (
         <form
           id="checkout"
           action={quoteAction}
@@ -303,6 +307,7 @@ function ChoiceRow({
   price,
   qty,
   soldOut,
+  closed,
   onChange,
 }: {
   name: string;
@@ -310,6 +315,7 @@ function ChoiceRow({
   price: MoneyDto;
   qty: number;
   soldOut: boolean;
+  closed: boolean;
   onChange: (by: number) => void;
 }) {
   return (
@@ -318,7 +324,7 @@ function ChoiceRow({
         {label && <span className="text-sm">{label}</span>}
         <span className="font-bold tabular-nums">{format(fromDto(price), "en-NG", { hideZeroMinor: true })}</span>
       </span>
-      {soldOut ? (
+      {closed && !soldOut ? null : soldOut ? (
         <span className="flex items-center gap-2">
           {qty > 0 && (
             <Button type="button" variant="secondary" onClick={() => onChange(-qty)} aria-label={`Remove ${name}`}>

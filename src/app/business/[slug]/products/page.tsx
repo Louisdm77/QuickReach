@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { listProducts } from "@/modules/catalog/server";
+import { hoursSummary, isOpenAt, nextOpening } from "@/modules/catalog";
+import { getShopHours, listProducts } from "@/modules/catalog/server";
 import { getActor } from "@/modules/identity/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
 import { isAppError } from "@/platform/errors";
@@ -8,7 +9,8 @@ import { format, fromDto, toMajorString } from "@/platform/money";
 import { Alert, Card } from "@/ui";
 import { ActionButton } from "../../../_components/action-button";
 import { ProductForm, ProductPhoto } from "../../_components/product-forms";
-import { archiveProductAction, saveProductAction, setShopOpenAction, setSoldOutAction } from "../../product-actions";
+import { archiveProductAction, saveHoursAction, saveProductAction, setSoldOutAction } from "../../product-actions";
+import { HoursForm } from "../../_components/hours-form";
 
 export const metadata: Metadata = { title: "Products" };
 
@@ -21,8 +23,11 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
     if (isAppError(error) && error.kind === "not_found") notFound();
     throw error;
   });
-  const products = await listProducts(actor, business.id);
-  const open = business.sellsOnMarketplace;
+  const [products, hours] = await Promise.all([listProducts(actor, business.id), getShopHours(actor, business.id)]);
+  const listed = business.sellsOnMarketplace && hours.length > 0;
+  const now = new Date();
+  const open = listed && isOpenAt(hours, now);
+  const next = nextOpening(hours, now);
   const live = products.filter((p) => p.active).length;
 
   return (
@@ -30,25 +35,25 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
       <Card className={`flex flex-col gap-3 ${open ? "border-success/50 bg-success/5" : ""}`}>
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-lg font-bold">{open ? "Your shop is open" : "Your shop is closed"}</p>
+            <p className="text-lg font-bold">{!listed ? "Set your opening hours to start selling" : open ? "Your shop is open now" : "Your shop is closed now"}</p>
             <p className="text-sm text-fg-muted">
-              {open
-                ? `Customers can find you and order your ${live} available ${live === 1 ? "product" : "products"}.`
-                : "Open it to let customers find your business and order from you."}
+              {!listed
+                ? "Customers see your shop once you save your opening hours below."
+                : open
+                  ? `Customers can order your ${live} available ${live === 1 ? "product" : "products"} until closing time.`
+                  : `Customers can look, and order when you open${next ? ` ${next}` : ""}.`}
             </p>
+            {hours.length > 0 && <p className="mt-1 text-sm font-semibold">{hoursSummary(hours)}</p>}
           </div>
           <span className={`mt-1.5 h-3 w-3 shrink-0 rounded-full ${open ? "bg-success" : "bg-border"}`} aria-hidden />
         </div>
-        {business.status !== "active" && (
-          <Alert tone="info">Customers see your shop once QuickReach has verified your business.</Alert>
-        )}
-        <ActionButton
-          action={setShopOpenAction.bind(null, business.id, business.slug)}
-          hidden={{ open: open ? "0" : "1" }}
-          label={open ? "Close my shop" : "Open my shop"}
-          pendingLabel="Saving..."
-          variant={open ? "secondary" : "primary"}
-        />
+        {business.status !== "active" && <Alert tone="info">Customers see your shop once QuickReach has verified your business.</Alert>}
+        <details className="rounded-[var(--radius-md)] border border-border bg-bg p-3" open={!listed}>
+          <summary className="cursor-pointer font-semibold text-primary">{listed ? "Change opening hours" : "Set opening hours"}</summary>
+          <div className="mt-3">
+            <HoursForm action={saveHoursAction.bind(null, business.id, business.slug)} initial={hours} />
+          </div>
+        </details>
       </Card>
 
       <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-4" open={products.length === 0}>

@@ -137,7 +137,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     owner = { userId: ownerId, platformRoles: [], memberships: [{ organizationId: orgId, role: "owner", branchIds: null }], driverId: null, customerId: null, mfaVerifiedAt: null };
     await orgs.reviewBusiness(admin, orgId, { decision: "approve", note: null }, "req");
     await catalog.saveProduct(owner, orgId, null, { name: "Jollof rice and chicken", description: "With plantain", price: "2500", sizeClass: "small", active: true }, "req");
-    await catalog.setShopOpen(owner, orgId, true, "req");
+    await catalog.saveShopHours(owner, orgId, [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, opens: "00:00", closes: "24:00" })), "req"); // open all day, so tests pass at any hour
     variantId = (await catalog.getShop(slug))!.products[0]!.variantId;
     customer = await makeCustomer();
   });
@@ -178,6 +178,29 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect((await catalog.listProducts(owner, orgId)).find((p) => p.id === productId)?.soldOut).toBe(true);
     await expect(orders.quoteOrder(customer, checkout(1), "req")).rejects.toThrow(/sold out/);
     await catalog.setProductSoldOut(owner, orgId, productId, false, "req");
+    expect((await orders.quoteOrder(customer, checkout(1), "req")).subtotal.amount_minor).toBe("250000");
+  });
+
+  it("takes orders only in opening hours, and shows when it opens next", async () => {
+    const other = await makeCustomer();
+    await expect(catalog.saveShopHours(other, orgId, [{ weekday: 1, opens: "08:00", closes: "20:00" }], "req")).rejects.toThrow();
+    await expect(catalog.saveShopHours(owner, orgId, [], "req")).rejects.toThrow(/at least one day/);
+    await expect(catalog.saveShopHours(owner, orgId, [{ weekday: 1, opens: "20:00", closes: "08:00" }], "req")).rejects.toThrow(/later than/);
+
+    // Open only on a day that isn't today (in Lagos): closed now.
+    const lagosDay = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", weekday: "short" }).format(new Date()));
+    const otherDay = (lagosDay + 2) % 7;
+    await catalog.saveShopHours(owner, orgId, [{ weekday: otherDay, opens: "09:00", closes: "17:00" }], "req");
+    expect(await catalog.getShopHours(owner, orgId)).toEqual([{ weekday: otherDay, opens: "09:00", closes: "17:00" }]);
+    const shop = (await catalog.getShop(slug))!;
+    expect(shop.openNow).toBe(false);
+    expect(shop.opensNext).toMatch(/at 9:00am$/);
+    const listed = (await catalog.listShops(null, null)).find((x) => x.slug === slug)!;
+    expect(listed.openNow).toBe(false);
+    await expect(orders.quoteOrder(customer, checkout(1), "req")).rejects.toThrow(/closed right now/);
+
+    await catalog.saveShopHours(owner, orgId, [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, opens: "00:00", closes: "24:00" })), "req");
+    expect((await catalog.getShop(slug))!.openNow).toBe(true);
     expect((await orders.quoteOrder(customer, checkout(1), "req")).subtotal.amount_minor).toBe("250000");
   });
 
