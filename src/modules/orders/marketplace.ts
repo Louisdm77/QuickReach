@@ -3,7 +3,15 @@ import { createHash, randomBytes } from "node:crypto";
 import type { JSONValue } from "postgres";
 import { type Actor, authorize } from "@/modules/access";
 import { assertCanBecome } from "@/modules/identity/server";
-import { confirmChargeByReference, createOrderDelivery, paymentsRequired, priceOrderDelivery, sendRefundAfterCancel } from "@/modules/logistics/server";
+import {
+  confirmChargeByReference,
+  createOrderDelivery,
+  paidOrStillPaying,
+  paymentsRequired,
+  priceOrderDelivery,
+  sendRefundAfterCancel,
+  UNPAID_EXPIRY_MINUTES,
+} from "@/modules/logistics/server";
 import { queuePush } from "@/modules/notifications/server";
 import { cancelOpenIntents, createOrderIntent, latestOrderIntent, requestFullRefund, setCheckoutUrl } from "@/modules/payments/server";
 import { coreEnv } from "@/platform/config/env";
@@ -263,7 +271,17 @@ export async function resumeOrderPayment(actor: Actor, reference: string, reques
 
 // ------------------------------------------------------------------ views
 
-export type OrderStage = "awaiting_payment" | "awaiting_shop" | "preparing" | "finding_rider" | "rider_to_shop" | "on_the_way" | "delivered" | "cancelled";
+export type OrderStage =
+  | "awaiting_payment"
+  | "awaiting_shop"
+  | "preparing"
+  | "finding_rider"
+  | "rider_to_shop"
+  | "on_the_way"
+  | "rider_waiting"
+  | "returning"
+  | "delivered"
+  | "cancelled";
 
 export type OrderView = {
   reference: string;
@@ -340,6 +358,8 @@ function stageOf(r: OrderRow): OrderStage {
   if (r.status === "confirmed" || r.status === "preparing") return "preparing";
   if (r.delivery_status === "searching_for_driver" || !r.delivery_status) return "finding_rider";
   if (r.delivery_status === "assigned" || r.delivery_status === "at_pickup") return "rider_to_shop";
+  if (r.delivery_status === "failed") return "rider_waiting";
+  if (r.delivery_status === "returning" || r.delivery_status === "returned") return "returning";
   return "on_the_way";
 }
 
@@ -367,7 +387,7 @@ async function toView(sql: ReturnType<typeof db>, r: OrderRow): Promise<OrderVie
     refund: r.refund_status === "succeeded" ? "done" : r.refund_status ? "pending" : "none",
     deliveryReference: r.delivery_reference,
     trackingToken: r.tracking_token,
-    deliveryCode: ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit"].includes(r.delivery_status ?? "") ? r.delivery_code : null,
+    deliveryCode: ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit", "failed"].includes(r.delivery_status ?? "") ? r.delivery_code : null,
   };
 }
 
@@ -398,7 +418,8 @@ export async function listShopOrders(actor: Actor, organizationId: string): Prom
       and (o.status <> 'pending' or pi.status = 'successful')
       and (o.status in ('pending', 'confirmed', 'preparing', 'ready') or o.placed_at > now() - interval '14 days')
     order by o.placed_at desc limit 100`;
-  return Promise.all(rows.map((r) => toView(sql, r)));
+  // The delivery code is only for the customer receiving the order.
+  return Promise.all(rows.map(async (r) => ({ ...(await toView(sql, r)), deliveryCode: null })));
 }
 
 // ---------------------------------------------------------- the business
@@ -545,4 +566,45 @@ export async function countMyLiveOrders(actor: Actor): Promise<number> {
     where o.customer_id = ${actor.customerId} and o.status in ('pending', 'confirmed', 'preparing', 'ready')
       and o.placed_at > now() - interval '3 days'`;
   return row?.n ?? 0;
+}
+
+/**
+ * Orders never paid for are cancelled once the payment window has passed, so
+ * they don't sit on "Waiting for payment" forever. Paystack is asked first, so
+ * a payment made at the last moment still goes through.
+ */
+export async function expireUnpaidOrders(requestId: string, limit = 50): Promise<number> {
+  const stale = await db()<{ id: string; reference: string; created_at: Date; open_refs: string[] }[]>`
+    select o.id, o.reference, o.created_at,
+           coalesce(array_agg(i.provider_reference) filter (where i.status in ('initiated', 'pending') and i.provider_reference is not null), '{}') as open_refs
+    from commerce.orders o
+    left join finance.payment_intents i on i.order_id = o.id
+    where o.status = 'pending' and o.channel = 'marketplace' and o.created_at < now() - make_interval(mins => ${UNPAID_EXPIRY_MINUTES})
+      and not exists (select 1 from finance.payment_intents p where p.order_id = o.id and p.status in ('successful', 'refunded', 'partially_refunded'))
+    group by o.id, o.reference, o.created_at
+    order by o.created_at limit ${limit}`;
+  let cancelled = 0;
+  for (const o of stale) {
+    if (await paidOrStillPaying(o.open_refs, o.created_at, requestId)) continue;
+    const done = await withTransaction({ actorId: null, actorType: "system", requestId }, async (tx) => {
+      const [row] = await tx<{ status: string; organization_id: string; paid: boolean }[]>`
+        select status, organization_id,
+               exists (select 1 from finance.payment_intents i where i.order_id = o.id and i.status in ('successful', 'refunded', 'partially_refunded')) as paid
+        from commerce.orders o where o.id = ${o.id} for update`;
+      if (!row || row.status !== "pending" || row.paid) return false;
+      const why = "Payment not completed in time";
+      await moveOrder(tx, o.id, "cancel", "cancelled", why);
+      await tx`update commerce.orders set cancel_reason = ${why} where id = ${o.id}`;
+      await cancelOpenIntents(tx, null, o.id);
+      await recordAudit(tx, { actorType: "system", actorId: null, organizationId: row.organization_id, action: "order.expired_unpaid", resourceType: "order", resourceId: o.id, reason: why });
+      const eventId = await emitEvent(tx, { type: "order.cancelled", aggregateType: "order", aggregateId: o.id, organizationId: row.organization_id, payload: { reference: o.reference, by: "system", reason: "unpaid" } });
+      await pushToShopper(tx, o.id, eventId, "order.expired", () => ({
+        title: `Order ${o.reference} cancelled`,
+        body: "It wasn't paid for within an hour, so it was cancelled. You can order again any time.",
+      }));
+      return true;
+    });
+    if (done) cancelled++;
+  }
+  return cancelled;
 }

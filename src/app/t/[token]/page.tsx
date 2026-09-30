@@ -20,9 +20,9 @@ const HEADLINE: Partial<Record<string, string>> = {
   in_transit: "Your package is on its way",
   delivered: "Delivered",
   cancelled: "This delivery was cancelled",
-  failed: "The rider couldn't complete the delivery",
-  returning: "Your package is being returned to the seller",
-  returned: "Your package was returned to the seller",
+  failed: "Your rider is here but can't reach you",
+  returning: "Your package is going back to the sender",
+  returned: "Your package went back to the sender",
 };
 
 /** Public tracking page for the customer. The secret link is the only key. */
@@ -61,11 +61,18 @@ export default async function TrackingPage({ params }: PageProps<"/t/[token]">) 
                 <RiderCard
                   name={t.rider.firstName}
                   vehicle={t.rider.vehicle}
+                  phone={t.rider.phone}
                   note={t.riderPosition ? `Location updated ${time.format(t.riderPosition.updatedAt)}` : "Live location not available right now"}
                 />
               )}
               {t.status === "delivered" && t.deliveredAt && (
                 <div className="rounded-[var(--radius-lg)] bg-primary-soft p-5 text-center font-display text-xl font-extrabold">Delivered at {time.format(t.deliveredAt)}. Enjoy!</div>
+              )}
+              {t.status === "failed" && (
+                <div className="rounded-[var(--radius-lg)] border-2 border-warning bg-bg p-4 text-sm">
+                  <p className="font-bold">Please call your rider now</p>
+                  <p>They&apos;re at your address with your package. If nobody comes in about 10 minutes, it goes back to the sender.</p>
+                </div>
               )}
               {t.deliveryCode && (
                 <CodeBox label="Your delivery code" hint="Give it to the rider only once you have your package" code={t.deliveryCode} />

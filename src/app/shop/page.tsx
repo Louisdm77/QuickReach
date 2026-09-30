@@ -8,11 +8,13 @@ import { getMyAddress } from "@/modules/orders/server";
 import { customerOrGate } from "../_components/customer-gate";
 import { EmptyBox, RiderWithParcel, ShoppingBag } from "../_components/illustrations";
 import { PushToggle } from "../_components/push-toggle";
+import { sendTextsSoon } from "../_lib/send-texts";
 
 export const metadata: Metadata = { title: "Home" };
 
 /** The customer's home: send a package, or order from verified shops in their city. */
 export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
+  sendTextsSoon(); // background jobs: queued messages and tidy-up
   const { actor, gate } = await customerOrGate("/shop");
   if (!actor) return gate;
   const query = await searchParams;

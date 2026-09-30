@@ -4,7 +4,7 @@ import { listBusinessApplications } from "@/modules/organizations/server";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, BusinessBadge, Card } from "@/ui";
 import { reviewBusinessAction } from "../actions";
-import { QueueTabs } from "../_components/queue-tabs";
+import { fullestTab, QueueTabs } from "../_components/queue-tabs";
 import { ReviewForm } from "../_components/review-form";
 
 export const metadata: Metadata = { title: "Businesses" };
@@ -14,21 +14,25 @@ const dateTime = new Intl.DateTimeFormat("en-NG", { dateStyle: "medium", timeSty
 export default async function OpsBusinessesPage({ searchParams }: PageProps<"/ops/businesses">) {
   const actor = await getActor();
   if (!actor) return null;
-  const view = (await searchParams).view === "reviewed" ? "reviewed" : "pending";
+  const chosen = (await searchParams).view;
 
-  let applications;
+  let lists;
   try {
-    applications = await listBusinessApplications(actor, view === "pending" ? "pending_verification" : "reviewed");
+    const [pending, reviewed] = await Promise.all([listBusinessApplications(actor, "pending_verification"), listBusinessApplications(actor, "reviewed")]);
+    lists = { pending, reviewed };
   } catch {
     return <Alert tone="info">Your role doesn&apos;t include checking businesses.</Alert>;
   }
+
+  const view = fullestTab(chosen, { pending: lists.pending.length, reviewed: lists.reviewed.length }, ["pending", "reviewed"] as const);
+  const applications = lists[view];
 
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-3">
         <h1 className="text-2xl font-bold">Businesses</h1>
         <p className="text-sm text-fg-muted">New businesses can already request up to 5 deliveries a day. Call them and check the map pin, then verify them to remove the limit, or block them.</p>
-        <QueueTabs base="/ops/businesses" view={view} pendingCount={view === "pending" ? applications.length : null} pendingLabel="Not verified yet" reviewedLabel="Recently checked" />
+        <QueueTabs base="/ops/businesses" view={view} pendingCount={lists.pending.length} reviewedCount={lists.reviewed.length} pendingLabel="Not verified yet" reviewedLabel="Recently checked" />
       </div>
 
       {applications.length === 0 && (

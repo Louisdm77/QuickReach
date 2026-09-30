@@ -85,6 +85,11 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
           </p>
         </Card>
       )}
+      {typeof query.returned === "string" && (
+        <Alert tone="success" title="Package returned">
+          Thanks for bringing it back. You&apos;re paid for this job as usual.
+        </Alert>
+      )}
       {earnings && (
         <Link href="/rider/earnings" className="flex items-center justify-between rounded-[var(--radius-lg)] border border-border bg-bg p-4">
           <span className="flex flex-col">

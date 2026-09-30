@@ -7,9 +7,12 @@ import { recordRiderEarning } from "@/modules/payments/server";
 import { type CurrencyCode, money, type MoneyDto } from "@/platform/money";
 import type { DeliveryStatus } from "./delivery-machine";
 import { sendRefundAfterCancel, settleOnCancel } from "./delivery-payment";
-import { alertFreeRiders, notifyPickedUp, pushDeliveryStage } from "./notify";
-import { onOrderDelivered, onOrderPickedUp } from "./order-deliveries";
+import { alertFreeRiders, notifyPickedUp, notifyReceiverMissed, pushDeliveryStage } from "./notify";
+import { onOrderDelivered, onOrderPickedUp, onOrderReturned } from "./order-deliveries";
+import { MISSED_REASONS, type MissedReason, returnAllowedFrom } from "./missed";
 import { type Locked, lockDelivery, transition } from "./transitions";
+
+export { MISSED_REASONS, type MissedReason, RETURN_WAIT_MIN } from "./missed";
 
 /**
  * The rider side of a delivery, for the pilot: approved riders go online, see
@@ -26,7 +29,7 @@ export const MAX_CODE_ATTEMPTS = 5;
 /** One job at a time during the pilot. */
 const MAX_ACTIVE_JOBS = 1;
 
-const ACTIVE: readonly DeliveryStatus[] = ["assigned", "at_pickup", "picked_up", "in_transit"];
+const ACTIVE: readonly DeliveryStatus[] = ["assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning"];
 
 type RiderRow = { id: string; status: string; city_id: string; city_status: string; vehicle_id: string | null; vehicle_type: string | null; availability: string | null };
 
@@ -132,6 +135,8 @@ export type RiderJob = {
   codeAttemptsLeft: number;
   pickup: Stop;
   dropoff: Stop;
+  /** When the rider couldn't hand it over: why, and when they may take it back. */
+  missed: { reason: string; at: Date; returnFrom: Date; minutesLeft: number } | null;
 };
 
 type Stop = { name: string; phone: string; line1: string; area: string | null; landmark: string | null; instructions: string | null; latitude: number; longitude: number };
@@ -192,12 +197,14 @@ async function listOpenJobs(rider: RiderRow): Promise<OpenJob[]> {
 
 async function findActiveJob(driverId: string): Promise<RiderJob | null> {
   const sql = db();
-  const [d] = await sql<{ id: string; reference: string; status: DeliveryStatus; business: string; size_class: string; priority: string; package_description: string | null; fee: bigint; currency: string; distance_m: number | null; pickup_attempts: number; dropoff_attempts: number }[]>`
+  const [d] = await sql<{ id: string; reference: string; status: DeliveryStatus; business: string; size_class: string; priority: string; package_description: string | null; fee: bigint; currency: string; distance_m: number | null; pickup_attempts: number; dropoff_attempts: number; missed_reason: string | null; missed_at: Date | null }[]>`
     select d.id, d.reference, d.status,
            case when o.slug = 'personal-sends' then (select ps.contact_name from logistics.delivery_stops ps where ps.delivery_id = d.id and ps.kind = 'pickup') || ' (personal send)'
                 else o.display_name end as business, d.size_class, d.priority, r.package_description,
            coalesce(d.rider_pay_minor, 0) as fee, d.currency, q.distance_m, coalesce(c.pickup_attempts, 0)::int as pickup_attempts,
-           coalesce(c.dropoff_attempts, 0)::int as dropoff_attempts
+           coalesce(c.dropoff_attempts, 0)::int as dropoff_attempts,
+           (select f.reason from logistics.delivery_failures f where f.delivery_id = d.id order by f.attempt desc limit 1) as missed_reason,
+           (select f.occurred_at from logistics.delivery_failures f where f.delivery_id = d.id order by f.attempt desc limit 1) as missed_at
     from logistics.deliveries d
     join org.organizations o on o.id = d.organization_id
     left join logistics.delivery_requests r on r.id = d.delivery_request_id
@@ -214,7 +221,7 @@ async function findActiveJob(driverId: string): Promise<RiderJob | null> {
   const dropoff = stops.find((s) => s.kind === "dropoff");
   if (!pickup || !dropoff) throw new AppError("internal", "delivery.stops_missing", "This job is missing an address. Contact QuickReach.");
   const strip = ({ kind: _kind, ...s }: Stop & { kind: string }): Stop => s;
-  const collected = d.status === "picked_up" || d.status === "in_transit";
+  const collected = d.status === "picked_up" || d.status === "in_transit" || d.status === "failed";
   return {
     reference: d.reference,
     status: d.status,
@@ -227,6 +234,10 @@ async function findActiveJob(driverId: string): Promise<RiderJob | null> {
     codeAttemptsLeft: Math.max(0, MAX_CODE_ATTEMPTS - (collected ? d.dropoff_attempts : d.pickup_attempts)),
     pickup: strip(pickup),
     dropoff: strip(dropoff),
+    missed:
+      (d.status === "failed" || d.status === "returning") && d.missed_reason && d.missed_at
+        ? missedInfo(d.missed_reason, d.missed_at)
+        : null,
   };
 }
 
@@ -332,7 +343,7 @@ export async function confirmDropoff(actor: Actor, reference: string, code: stri
   const result = await withTransaction<CodeResult>({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
     const d = await lockOwnJob(tx, actor, reference);
     if (d.status === "delivered") return { ok: true };
-    if (d.status !== "picked_up" && d.status !== "in_transit") throw ConflictError("job.wrong_step", "Collect the package with the pickup code first.");
+    if (d.status !== "picked_up" && d.status !== "in_transit" && d.status !== "failed") throw ConflictError("job.wrong_step", "Collect the package with the pickup code first.");
     const [c] = await tx<{ dropoff_code: string; dropoff_attempts: number }[]>`
       select dropoff_code, dropoff_attempts from logistics.delivery_codes where delivery_id = ${d.id} for update`;
     if (!c) throw new AppError("internal", "job.code_missing", "This job has no delivery code. Call QuickReach.");
@@ -350,6 +361,8 @@ export async function confirmDropoff(actor: Actor, reference: string, code: stri
     await tx`
       update logistics.delivery_assignments set status = 'completed', ended_at = now()
       where delivery_id = ${d.id} and driver_id = ${driverId} and status = 'accepted'`;
+    // The receiver turned up after the rider reported them missing.
+    if (d.status === "failed") await transition(tx, d.id, "retry", { status: "in_transit" }, "receiver_arrived");
     await transition(tx, d.id, "deliver", { status: "delivered" });
     await onOrderDelivered(tx, d.id);
     const [pay] = await tx<{ pay: bigint | null; currency: string }[]>`select rider_pay_minor as pay, currency from logistics.deliveries where id = ${d.id}`;
@@ -363,6 +376,112 @@ export async function confirmDropoff(actor: Actor, reference: string, code: stri
   const [row] = await db()<{ pay: bigint | null; currency: string }[]>`
     select rider_pay_minor as pay, currency from logistics.deliveries where reference = ${reference} and assigned_driver_id = ${driverId}`;
   return { pay: row?.pay != null ? { amount_minor: row.pay.toString(), currency: row.currency as CurrencyCode } : null };
+}
+
+// ------------------------------------------------- couldn't deliver: return
+
+function missedInfo(reason: string, at: Date) {
+  const returnFrom = returnAllowedFrom(reason, at);
+  return {
+    reason: MISSED_REASONS[reason as MissedReason] ?? reason,
+    at,
+    returnFrom,
+    minutesLeft: Math.max(0, Math.ceil((returnFrom.getTime() - Date.now()) / 60_000)),
+  };
+}
+
+/**
+ * The rider is at the drop-off but can't hand the package over. The sender
+ * (or shop and customer) and the receiver are told at once; the rider waits a
+ * few minutes in case the receiver turns up (they can still enter the
+ * delivery code), then brings the package back.
+ */
+export async function reportMissedDropoff(
+  actor: Actor,
+  reference: string,
+  input: { reason: string; calls: number; note: string | null },
+  requestId: string,
+): Promise<void> {
+  const driverId = requireRiderId(actor);
+  if (!(input.reason in MISSED_REASONS)) throw ValidationError("job.missed_reason", "Choose what happened.", [{ field: "reason", issue: "Required." }]);
+  const calls = Number.isInteger(input.calls) ? Math.max(0, Math.min(input.calls, 20)) : 0;
+  const note = input.note?.trim().slice(0, 300) || null;
+  if (input.reason === "recipient_unreachable" && calls < 2) {
+    throw ValidationError("job.call_first", "Call the receiver at least twice first. Their number is on the job.", [{ field: "calls", issue: "Call at least twice." }]);
+  }
+  if (input.reason === "other" && !note) throw ValidationError("job.missed_note", "Say briefly what happened.", [{ field: "note", issue: "Required." }]);
+  await withTransaction({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
+    const d = await lockOwnJob(tx, actor, reference);
+    if (d.status === "failed") return; // pressed twice
+    if (d.status !== "picked_up" && d.status !== "in_transit") throw ConflictError("job.wrong_step", "You can only do this once you have the package.");
+    const [{ attempts } = { attempts: 0 }] = await tx<{ attempts: number }[]>`select attempt_count::int as attempts from logistics.deliveries where id = ${d.id}`;
+    if (attempts >= 3) throw ConflictError("job.too_many_attempts", "This package has had several tries. Call QuickReach.");
+    // Where the rider was (their latest position in the last 10 minutes), for QuickReach to check if needed.
+    await tx`
+      insert into logistics.delivery_failures (delivery_id, organization_id, attempt, reason, details, call_attempts, point, driver_id)
+      values (${d.id}, ${d.organization_id}, ${attempts + 1}, ${input.reason}, ${note}, ${calls},
+              (select p.point from fleet.driver_positions p where p.driver_id = ${driverId} and p.recorded_at > now() - interval '10 minutes'
+               order by p.recorded_at desc limit 1),
+              ${driverId})`;
+    await transition(tx, d.id, "fail_attempt", { status: "failed" }, input.reason);
+    await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.missed", resourceType: "delivery", resourceId: d.id, after: { reason: input.reason, calls } });
+    const eventId = await emitEvent(tx, { type: "delivery.failed_attempt", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, reason: input.reason } });
+    await notifyReceiverMissed(tx, d.id, eventId);
+    await pushDeliveryStage(tx, d.id, "missed", eventId);
+  });
+}
+
+/** After waiting, the rider takes the package back to where they collected it. */
+export async function startReturn(actor: Actor, reference: string, requestId: string): Promise<void> {
+  await withTransaction({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
+    const d = await lockOwnJob(tx, actor, reference);
+    if (d.status === "returning") return;
+    if (d.status !== "failed") throw ConflictError("job.wrong_step", "This job isn't waiting to go back.");
+    const [f] = await tx<{ reason: string; at: Date }[]>`
+      select reason, occurred_at as at from logistics.delivery_failures where delivery_id = ${d.id} order by attempt desc limit 1`;
+    const from = f ? returnAllowedFrom(f.reason, f.at) : new Date(0);
+    if (from.getTime() > Date.now()) {
+      const mins = Math.ceil((from.getTime() - Date.now()) / 60_000);
+      throw ConflictError("job.wait_first", `Please wait ${mins} more ${mins === 1 ? "minute" : "minutes"} for the receiver. They have been told you're there.`);
+    }
+    await transition(tx, d.id, "start_return", { status: "returning" });
+    const eventId = await emitEvent(tx, { type: "delivery.returning", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
+    await pushDeliveryStage(tx, d.id, "returning", eventId);
+  });
+}
+
+/** Back at the pickup: the sender (or shop) gives the rider their pickup code again. */
+export async function confirmReturn(actor: Actor, reference: string, code: string, requestId: string): Promise<void> {
+  const driverId = requireRiderId(actor);
+  let refund: Awaited<ReturnType<typeof onOrderReturned>> = null;
+  const result = await withTransaction<CodeResult>({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
+    const d = await lockOwnJob(tx, actor, reference);
+    if (d.status === "returned") return { ok: true };
+    if (d.status !== "returning") throw ConflictError("job.wrong_step", "Start the return first.");
+    const [c] = await tx<{ pickup_code: string; pickup_attempts: number }[]>`
+      select pickup_code, pickup_attempts from logistics.delivery_codes where delivery_id = ${d.id} for update`;
+    if (!c) throw new AppError("internal", "job.code_missing", "This job has no pickup code. Call QuickReach.");
+    if (c.pickup_attempts >= MAX_CODE_ATTEMPTS) return { ok: false, attemptsLeft: 0 };
+    if (c.pickup_code !== code) {
+      await tx`update logistics.delivery_codes set pickup_attempts = pickup_attempts + 1 where delivery_id = ${d.id}`;
+      return { ok: false, attemptsLeft: MAX_CODE_ATTEMPTS - c.pickup_attempts - 1 };
+    }
+    await tx`
+      update logistics.delivery_assignments set status = 'completed', ended_at = now()
+      where delivery_id = ${d.id} and driver_id = ${driverId} and status = 'accepted'`;
+    await transition(tx, d.id, "complete_return", { status: "returned" });
+    const [f] = await tx<{ reason: string }[]>`select reason from logistics.delivery_failures where delivery_id = ${d.id} order by attempt desc limit 1`;
+    refund = await onOrderReturned(tx, d.id, actor.userId, MISSED_REASONS[(f?.reason ?? "other") as MissedReason] ?? "Couldn't be delivered");
+    // The rider did the trip there and back: they're paid for the job as usual.
+    const [pay] = await tx<{ pay: bigint | null; currency: string }[]>`select rider_pay_minor as pay, currency from logistics.deliveries where id = ${d.id}`;
+    if (pay?.pay) await recordRiderEarning(tx, { deliveryId: d.id, driverId, pay: money(pay.pay, pay.currency as CurrencyCode) });
+    await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.returned", resourceType: "delivery", resourceId: d.id });
+    const eventId = await emitEvent(tx, { type: "delivery.returned", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
+    await pushDeliveryStage(tx, d.id, "returned", eventId);
+    return { ok: true };
+  });
+  if (!result.ok) codeError(result, "the sender");
+  await sendRefundAfterCancel(refund, requestId);
 }
 
 /** "Not for me": hide an open job from this rider. It stays open for everyone else. */
@@ -447,7 +566,7 @@ export type RiderHistoryItem = {
   businessName: string;
   pickupArea: string;
   dropoffArea: string;
-  outcome: "delivered" | "in_progress" | "handed_back" | "cancelled";
+  outcome: "delivered" | "returned" | "in_progress" | "handed_back" | "cancelled";
   releaseReason: string | null;
   pay: MoneyDto | null;
 };
@@ -482,7 +601,7 @@ export async function getRiderHistory(actor: Actor, limit = 100): Promise<RiderH
     limit ${limit}`;
   return rows.map((r) => {
     const outcome: RiderHistoryItem["outcome"] =
-      r.assignment_status === "completed" ? "delivered" : r.assignment_status === "released" ? "handed_back" : r.assignment_status === "cancelled" ? "cancelled" : "in_progress";
+      r.assignment_status === "completed" ? (r.delivery_status === "returned" ? "returned" : "delivered") : r.assignment_status === "released" ? "handed_back" : r.assignment_status === "cancelled" ? "cancelled" : "in_progress";
     return {
       reference: r.reference,
       takenAt: r.taken_at,
@@ -492,7 +611,7 @@ export async function getRiderHistory(actor: Actor, limit = 100): Promise<RiderH
       dropoffArea: r.dropoff_area,
       outcome,
       releaseReason: r.release_reason && r.release_reason in RELEASE_REASONS ? RELEASE_REASONS[r.release_reason as ReleaseReason] : r.release_reason,
-      pay: outcome === "delivered" && r.pay !== null ? { amount_minor: r.pay.toString(), currency: r.currency as CurrencyCode } : null,
+      pay: (outcome === "delivered" || outcome === "returned") && r.pay !== null ? { amount_minor: r.pay.toString(), currency: r.currency as CurrencyCode } : null,
     };
   });
 }

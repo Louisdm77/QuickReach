@@ -18,6 +18,9 @@ describe.skipIf(!url)("delivery requests (database)", () => {
   let logistics: typeof import("@/modules/logistics/server");
   let orgs: typeof import("@/modules/organizations/server");
   let sql: import("@/platform/db").Sql;
+  const dropoffCodeOf = async (ref: string) =>
+    (await sql<{ c: string }[]>`select k.dropoff_code as c from logistics.delivery_codes k join logistics.deliveries d on d.id = k.delivery_id where d.reference = ${ref}`)[0]!.c;
+
   let ibadanId = "";
   let orgId = "";
   let branchId = "";
@@ -141,8 +144,9 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const detail = await logistics.getOrganizationDelivery(owner, orgId, a.reference);
     expect(detail.status).toBe("searching_for_driver");
     expect(detail.pickupCode).toMatch(/^\d{4}$/);
-    expect(detail.dropoffCode).toMatch(/^\d{4}$/);
-    expect(detail.pickupCode).not.toBe(detail.dropoffCode);
+    expect(JSON.stringify(detail)).not.toContain("dropoff"+"Code"); // the business never sees the receiver's code
+    expect(await dropoffCodeOf(a.reference)).toMatch(/^\d{4}$/);
+    expect(detail.pickupCode).not.toBe(await dropoffCodeOf(a.reference));
     expect(detail.stops.map((s) => s.kind)).toEqual(["pickup", "dropoff"]);
     expect(detail.history.map((h) => h.status)).toEqual(["pending", "searching_for_driver"]);
     const list = await logistics.listOrganizationDeliveries(owner, orgId);
@@ -219,21 +223,20 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const active = (await logistics.getRiderDashboard(winner)).activeJob!;
     expect(active.dropoff.line1).toBe("5 Dugbe Market Road");
 
-    await expect(logistics.confirmDropoff(winner, reference, detail.dropoffCode!, "req")).rejects.toThrow(/pickup code first/);
+    await expect(logistics.confirmDropoff(winner, reference, await dropoffCodeOf(reference), "req")).rejects.toThrow(/pickup code first/);
     await expect(logistics.confirmPickup(loser, reference, detail.pickupCode!, "req")).rejects.toThrow();
     const wrong = detail.pickupCode === "0000" ? "1111" : "0000";
     await expect(logistics.confirmPickup(winner, reference, wrong, "req")).rejects.toThrow(/4 tries left/);
     await logistics.arriveAtPickup(winner, reference, "req");
     await logistics.confirmPickup(winner, reference, detail.pickupCode!, "req");
     await expect(logistics.cancelDelivery(owner, orgId, reference, "req")).rejects.toThrow(/already collected/);
-    await logistics.confirmDropoff(winner, reference, detail.dropoffCode!, "req");
-    await logistics.confirmDropoff(winner, reference, detail.dropoffCode!, "req"); // replay is harmless
+    await logistics.confirmDropoff(winner, reference, await dropoffCodeOf(reference), "req");
+    await logistics.confirmDropoff(winner, reference, await dropoffCodeOf(reference), "req"); // replay is harmless
 
     const done = await logistics.getOrganizationDelivery(owner, orgId, reference);
     expect(done.status).toBe("delivered");
     expect(done.history.map((h) => h.status)).toEqual(["pending", "searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit", "delivered"]);
     expect(done.pickupCode).toBeNull();
-    expect(done.dropoffCode).toBeNull();
     const [proof] = await sql`select method, otp_verified from logistics.proof_of_delivery p join logistics.deliveries d on d.id = p.delivery_id where d.reference = ${reference}`;
     expect(proof).toMatchObject({ method: "otp", otp_verified: true });
     expect((await logistics.getRiderDashboard(winner)).completedToday).toBeGreaterThanOrEqual(1);
@@ -400,9 +403,9 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await logistics.acceptJob(rider, reference, "req");
     const codes = await logistics.getOrganizationDelivery(owner, orgId, reference);
     await logistics.confirmPickup(rider, reference, codes.pickupCode!, "req");
-    const { pay } = await logistics.confirmDropoff(rider, reference, codes.dropoffCode!, "req");
+    const { pay } = await logistics.confirmDropoff(rider, reference, await dropoffCodeOf(reference), "req");
     expect(pay?.amount_minor).toBe(row!.pay.toString());
-    await logistics.confirmDropoff(rider, reference, codes.dropoffCode!, "req"); // replay: paid once only
+    await logistics.confirmDropoff(rider, reference, await dropoffCodeOf(reference), "req"); // replay: paid once only
 
     const earnings = await payments.getRiderEarnings(rider);
     expect(earnings.owed.amount_minor).toBe(row!.pay.toString());
@@ -467,11 +470,11 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const json = JSON.stringify(onJob);
     expect(json).not.toContain("8059998888");
     expect(json).not.toContain(`"${detail.pickupCode}"`);
-    expect(onJob?.deliveryCode).toBe(detail.dropoffCode);
+    expect(onJob?.deliveryCode).toBe(await dropoffCodeOf(reference));
     expect(json).not.toContain("5 Dugbe Market Road");
 
     await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
-    await logistics.confirmDropoff(rider, reference, detail.dropoffCode!, "req");
+    await logistics.confirmDropoff(rider, reference, await dropoffCodeOf(reference), "req");
     const done = await logistics.getTrackingView(detail.trackingToken);
     expect(done?.status).toBe("delivered");
     expect(done?.deliveryCode).toBeNull();
@@ -486,7 +489,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await logistics.acceptJob(rider, kept, "req");
     const c = await logistics.getOrganizationDelivery(owner, orgId, kept);
     await logistics.confirmPickup(rider, kept, c.pickupCode!, "req");
-    await logistics.confirmDropoff(rider, kept, c.dropoffCode!, "req");
+    await logistics.confirmDropoff(rider, kept, await dropoffCodeOf(kept), "req");
     const handedBack = await newDelivery();
     await logistics.acceptJob(rider, handedBack, "req");
     await logistics.releaseJob(rider, handedBack, "vehicle_problem", "req");
@@ -510,5 +513,70 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     expect(report.days).toHaveLength(31);
     await expect(payments.getMoneyReport(owner)).rejects.toThrow();
     await expect(logistics.getRiderHistory(owner)).rejects.toThrow();
+  });
+
+  it("brings a package back when the receiver can't be reached, and pays the rider", async () => {
+    const rider = await makeRider();
+    await logistics.setRiderOnline(rider, true, "req");
+    const reference = await newDelivery();
+    await logistics.acceptJob(rider, reference, "req");
+    const detail = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    await expect(logistics.reportMissedDropoff(rider, reference, { reason: "recipient_unreachable", calls: 2, note: null }, "req")).rejects.toThrow(/once you have the package/);
+    await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
+
+    // Must call first; "other" needs a note.
+    await expect(logistics.reportMissedDropoff(rider, reference, { reason: "recipient_unreachable", calls: 1, note: null }, "req")).rejects.toThrow(/at least twice/);
+    await expect(logistics.reportMissedDropoff(rider, reference, { reason: "other", calls: 3, note: null }, "req")).rejects.toThrow(/Say briefly/);
+    await logistics.reportMissedDropoff(rider, reference, { reason: "recipient_unreachable", calls: 3, note: "Gate locked" }, "req");
+    await logistics.reportMissedDropoff(rider, reference, { reason: "recipient_unreachable", calls: 3, note: null }, "req"); // pressed twice
+
+    const job = (await logistics.getRiderDashboard(rider)).activeJob;
+    expect(job?.status).toBe("failed");
+    expect(job?.missed?.reason).toBe("The receiver isn't answering calls");
+    expect(job?.missed?.minutesLeft).toBeGreaterThan(0);
+    const waiting = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    expect(waiting.missed?.reason).toBe("The receiver isn't answering calls");
+    expect(waiting.pickupCode).toBe(detail.pickupCode); // needed to take it back
+    const [text] = await sql<{ n: number }[]>`
+      select count(*)::int as n from engagement.notifications n join logistics.deliveries d on d.id::text = n.variables->>'deliveryId'
+      where d.reference = ${reference} and n.template_code = 'delivery.receiver_missed'`;
+    expect(text?.n).toBe(1);
+    // The receiver still sees their code (they may turn up), and can call the rider.
+    const tracking = await logistics.getTrackingView(detail.trackingToken);
+    expect(tracking?.deliveryCode).toBe(await dropoffCodeOf(reference));
+    expect(tracking?.rider?.phone).toMatch(/^\+234/);
+    await expect(logistics.setRiderOnline(rider, false, "req")).rejects.toThrow(/Finish or hand back/);
+
+    // Too early to take it back.
+    await expect(logistics.startReturn(rider, reference, "req")).rejects.toThrow(/wait/);
+    await sql`update logistics.delivery_failures f set occurred_at = now() - interval '11 minutes' from logistics.deliveries d where d.id = f.delivery_id and d.reference = ${reference}`;
+    await logistics.startReturn(rider, reference, "req");
+    expect((await logistics.getRiderDashboard(rider)).activeJob?.status).toBe("returning");
+    await expect(logistics.confirmReturn(rider, reference, "0000" === detail.pickupCode ? "1111" : "0000", "req")).rejects.toThrow(/not right/);
+    await logistics.confirmReturn(rider, reference, detail.pickupCode!, "req");
+    await logistics.confirmReturn(rider, reference, detail.pickupCode!, "req"); // replay is harmless
+
+    const back = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    expect(back.status).toBe("returned");
+    expect(back.pickupCode).toBeNull();
+    const history = await logistics.getRiderHistory(rider);
+    expect(history[0]).toMatchObject({ reference, outcome: "returned" });
+    expect(history[0]?.pay).not.toBeNull();
+    const [earned] = await sql<{ n: number }[]>`
+      select count(*)::int as n from finance.ledger_journals where kind = 'rider_earning' and reference_id = ${back.id}`;
+    expect(earned?.n).toBe(1);
+    expect((await logistics.getRiderDashboard(rider)).activeJob).toBeNull();
+  });
+
+  it("delivers after all if the receiver turns up while the rider waits", async () => {
+    const rider = await makeRider();
+    await logistics.setRiderOnline(rider, true, "req");
+    const reference = await newDelivery();
+    await logistics.acceptJob(rider, reference, "req");
+    const detail = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
+    await logistics.reportMissedDropoff(rider, reference, { reason: "refused", calls: 0, note: null }, "req");
+    await logistics.confirmDropoff(rider, reference, await dropoffCodeOf(reference), "req");
+    expect((await logistics.getOrganizationDelivery(owner, orgId, reference)).status).toBe("delivered");
   });
 });

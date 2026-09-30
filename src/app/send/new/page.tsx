@@ -8,6 +8,7 @@ import { Alert } from "@/ui";
 import { PageTitle } from "../../_components/app-shell";
 import { customerOrGate } from "../../_components/customer-gate";
 import { SendForm } from "../_components/send-form";
+import { ScrollToTop } from "../../_components/scroll-to-top";
 
 export const metadata: Metadata = { title: "Send a package" };
 
@@ -18,6 +19,7 @@ export default async function NewSendPage() {
   const open = cities.filter((c) => (c.status === "pilot" || c.status === "live") && c.deliveryArea);
   return (
     <>
+      <ScrollToTop />
       <PageTitle back={{ href: "/send", label: "Your packages" }} sub="Tell us where the rider collects it and where it's going.">
         Send a package
       </PageTitle>

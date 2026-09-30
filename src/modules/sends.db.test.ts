@@ -8,7 +8,7 @@ import type { Actor } from "@/modules/access";
  */
 const url = process.env.TEST_DATABASE_URL;
 const SECRET = "sk_test_quickreach_sends_test";
-const paystack = { refunds: 0 };
+const paystack = { refunds: 0, verify: {} as Record<string, unknown>, down: false };
 const txId = () => Date.now() * 1000 + Math.floor(Math.random() * 1000);
 const fakeFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
   const u = String(input);
@@ -17,6 +17,9 @@ const fakeFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit
     const body = JSON.parse(String(init?.body)) as { reference: string };
     return json({ authorization_url: `https://checkout.paystack.com/${body.reference}` });
   }
+  const verified = u.match(/\/transaction\/verify\/(.+)$/);
+  if (verified && paystack.down) throw new TypeError("fetch failed");
+  if (verified && paystack.verify[decodeURIComponent(verified[1]!)]) return json(paystack.verify[decodeURIComponent(verified[1]!)]);
   if (u.endsWith("/refund")) {
     paystack.refunds++;
     return json({ id: txId(), status: "pending" });
@@ -28,6 +31,9 @@ const sign = (body: string) => createHmac("sha512", SECRET).update(body).digest(
 describe.skipIf(!url)("sending a package (database)", () => {
   let logistics: typeof import("@/modules/logistics/server");
   let sql: import("@/platform/db").Sql;
+  const dropoffCodeOf = async (ref: string) =>
+    (await sql<{ c: string }[]>`select k.dropoff_code as c from logistics.delivery_codes k join logistics.deliveries d on d.id = k.delivery_id where d.reference = ${ref}`)[0]!.c;
+
   let sender: Actor;
   let ibadanId = "";
   const admin: Actor = { userId: "00000000-0000-4000-8000-0000000000e1", platformRoles: [{ role: "super_admin", cityIds: null }], memberships: [], driverId: null, customerId: null, mfaVerifiedAt: new Date() };
@@ -141,7 +147,7 @@ describe.skipIf(!url)("sending a package (database)", () => {
     expect(job?.businessName).toBe("Ade Sender (personal send)");
     await logistics.acceptJob(rider, reference, "req");
     await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
-    await logistics.confirmDropoff(rider, reference, detail.dropoffCode!, "req");
+    await logistics.confirmDropoff(rider, reference, await dropoffCodeOf(reference), "req");
     await logistics.setRiderOnline(rider, false, "req");
     expect((await logistics.getMySend(sender, reference)).status).toBe("delivered");
     const tracking = await logistics.getTrackingView(detail.trackingToken);
@@ -176,5 +182,40 @@ describe.skipIf(!url)("sending a package (database)", () => {
     } finally {
       vi.stubEnv("PAYSTACK_SECRET_KEY", SECRET);
     }
+  });
+
+  it("cancels sends never paid for after an hour, unless Paystack says they were paid", async () => {
+    const create = async () => {
+      const quote = await logistics.quotePersonalDelivery(sender, send(), "req");
+      return (await logistics.createPersonalDelivery(sender, quote.quoteId, send(), "req")).reference;
+    };
+    const abandoned = await create();
+    const paidLate = await create();
+    const fresh = await create();
+    await sql`update logistics.deliveries set created_at = now() - interval '2 hours' where reference in ${sql([abandoned, paidLate])}`;
+    const [late] = await sql<{ ref: string; amount: bigint }[]>`
+      select i.provider_reference as ref, i.amount_minor as amount from finance.payment_intents i join logistics.deliveries d on d.id = i.delivery_id where d.reference = ${paidLate}`;
+
+    // Paystack can't be reached: nothing is cancelled, it tries again later.
+    paystack.down = true;
+    await logistics.expireUnpaidDeliveries("req");
+    paystack.down = false;
+    const statusNow = async (ref: string) => (await sql<{ status: string }[]>`select status from logistics.deliveries where reference = ${ref}`)[0]?.status;
+    expect(await statusNow(abandoned)).toBe("pending");
+    expect(await statusNow(paidLate)).toBe("pending");
+
+    paystack.verify[late!.ref] = { id: txId(), status: "success", reference: late!.ref, amount: Number(late!.amount), currency: "NGN", fees: 1500, paid_at: new Date().toISOString() };
+    expect(await logistics.expireUnpaidDeliveries("req")).toBeGreaterThanOrEqual(1);
+    const statusOf = async (ref: string) => (await sql<{ status: string }[]>`select status from logistics.deliveries where reference = ${ref}`)[0]?.status;
+    expect(await statusOf(abandoned)).toBe("cancelled");
+    expect(await statusOf(paidLate)).toBe("searching_for_driver"); // paid at the last moment: sent to riders
+    expect(await statusOf(fresh)).toBe("pending");
+    const [intent] = await sql<{ status: string }[]>`
+      select i.status from finance.payment_intents i join logistics.deliveries d on d.id = i.delivery_id where d.reference = ${abandoned}`;
+    expect(intent?.status).toBe("cancelled");
+    const [audit] = await sql<{ n: number }[]>`
+      select count(*)::int as n from platform.audit_log a join logistics.deliveries d on d.id = a.resource_id
+      where d.reference = ${abandoned} and a.action = 'delivery.expired_unpaid'`;
+    expect(audit?.n).toBe(1);
   });
 });

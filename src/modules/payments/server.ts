@@ -24,6 +24,7 @@ export {
   recordRefundProcessed,
   recordSuccessfulCharge,
   requestFullRefund,
+  requestItemsRefund,
   setCheckoutUrl,
   storeWebhookEvent,
 } from "./intents";

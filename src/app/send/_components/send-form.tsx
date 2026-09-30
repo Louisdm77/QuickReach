@@ -76,7 +76,8 @@ export function SendForm({ area, defaultName, defaultPhone = "", home = null }: 
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  const hidden = (s: Step) => (step === s ? "" : "pointer-events-none absolute -left-[200vw] top-0 w-full");
+  // Hidden steps stay laid out (so their maps keep their size) but take up no height, so the page never has an empty stretch to scroll into.
+  const hidden = (s: Step) => (step === s ? "" : "pointer-events-none invisible absolute -left-[200vw] top-0 max-h-0 w-full overflow-hidden");
 
   return (
     <form ref={form} action={quoteAction} className="relative flex flex-col gap-5" noValidate onChange={readSummary}>

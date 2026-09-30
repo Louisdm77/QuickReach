@@ -13,7 +13,7 @@ import { sendSms, smsConfigured } from "@/platform/sms";
  * Message text is built at send time from the database, so private details
  * such as delivery codes are never copied into the message queue.
  */
-export const SMS_TEMPLATES = ["delivery.customer_on_the_way", "delivery.customer_picked_up", "rider.new_job", "order.vendor_new"] as const;
+export const SMS_TEMPLATES = ["delivery.customer_on_the_way", "delivery.customer_picked_up", "delivery.receiver_missed", "rider.new_job", "order.vendor_new"] as const;
 export type SmsTemplate = (typeof SMS_TEMPLATES)[number];
 
 const log = logger.child({ module: "notifications" });
@@ -53,6 +53,10 @@ async function render(template: string, v: Record<string, string>): Promise<stri
     return `QuickReach: ${d.sender} sent you a package. Track it: ${link} When you receive it, give the rider this code: ${d.code}`;
   }
   if (template === "delivery.customer_picked_up" && d.sender) return `QuickReach: the rider has the package from ${d.sender} and is on the way. Track it: ${link}`;
+  if (template === "delivery.receiver_missed") {
+    if (d.status !== "failed") return null; // they met up, or it's already going back
+    return `QuickReach: your rider is at your address with a package but couldn't reach you. Call them now from ${link} or it will be returned.`;
+  }
   if (template === "delivery.customer_on_the_way") {
     return `${d.business}: your order is being delivered by QuickReach. Track it: ${link} When you receive it, give the rider this code: ${d.code}`;
   }

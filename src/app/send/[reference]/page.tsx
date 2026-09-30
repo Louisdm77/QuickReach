@@ -12,6 +12,7 @@ import { customerOrGate } from "../../_components/customer-gate";
 import { CodeBox, RiderCard, TrackingHeadline, TrackingMap, TrackingPanel, TrackingSteps } from "../../_components/tracking-parts";
 import { sendTextsSoon } from "../../_lib/send-texts";
 import { cancelSendAction, paySendAgainAction } from "../actions";
+import { ScrollToTop } from "../../_components/scroll-to-top";
 
 export const metadata: Metadata = { title: "Your package" };
 
@@ -41,6 +42,7 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
 
   return (
     <>
+      <ScrollToTop />
       {!done && <AutoRefresh seconds={8} />}
       <TrackingMap markers={markers} back={{ href: "/send", label: "Your packages" }} label="Map of the pickup, the drop-off and the rider" />
       <TrackingPanel>
@@ -64,6 +66,7 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
               </Alert>
             )}
             <ActionButton action={paySendAgainAction} hidden={{ reference: d.reference }} label="Pay now" pendingLabel="Opening payment page..." />
+            <p className="text-sm text-fg-muted">If it isn&apos;t paid within an hour of asking, it&apos;s cancelled automatically.</p>
           </div>
         )}
         {d.payment.status === "refund_pending" && <Alert tone="info">Your refund is on its way. It can take a few days to reach your account.</Alert>}
@@ -82,15 +85,38 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
           ))
         )}
 
-        {d.status !== "pending" && d.pickupCode && <CodeBox label="Pickup code" hint="Give it to the rider when you hand over the package" code={d.pickupCode} tone="plain" />}
-        {d.status !== "pending" && d.dropoffCode && <CodeBox label="Delivery code" hint={`We texted it to ${d.recipientName}`} code={d.dropoffCode} />}
+        {d.missed && d.status === "failed" && (
+          <Alert tone="warning" title="The rider is at the drop-off">
+            {d.missed.reason}. Please call {d.recipientName} and ask them to come out. If nobody comes in about 10 minutes, the rider brings the package back to you.
+          </Alert>
+        )}
+        {d.missed && d.status === "returning" && (
+          <Alert tone="warning" title="Coming back to you">
+            It couldn&apos;t be delivered ({d.missed.reason.toLowerCase()}). When the rider arrives, take the package and give them your pickup code below. The delivery fee
+            isn&apos;t refunded, because the rider made the trip.
+          </Alert>
+        )}
+        {d.missed && d.status === "returned" && <Alert tone="info" title="Returned to you">It couldn&apos;t be delivered: {d.missed.reason.toLowerCase()}. You can send it again any time.</Alert>}
+        {d.status !== "pending" && d.pickupCode && (
+          <CodeBox
+            label="Pickup code"
+            hint={d.status === "returning" || d.status === "failed" ? "Give it to the rider when they bring the package back" : "Give it to the rider when you hand over the package"}
+            code={d.pickupCode}
+            tone="plain"
+          />
+        )}
+        {!done && d.status !== "pending" && (
+          <p className="text-sm text-fg-muted">
+            {d.recipientName} gets a delivery code by text and on the tracking link. Only they can see it, and they give it to the rider when the package arrives.
+          </p>
+        )}
         {!done && d.status !== "pending" && dropoff && (
           <a
             className={buttonClasses("secondary", true)}
             target="_blank"
             rel="noopener noreferrer"
             href={`https://wa.me/${dropoff.contactPhone.replace("+", "")}?text=${encodeURIComponent(
-              `Hello ${d.recipientName}, I've sent you a package with QuickReach. Follow it here: ${trackingUrl}${d.dropoffCode ? `\n\nWhen the rider arrives, give them this code: ${d.dropoffCode}` : ""}`,
+              `Hello ${d.recipientName}, I've sent you a package with QuickReach. Follow it here, and you'll see your delivery code to give the rider: ${trackingUrl}`,
             )}`}
           >
             Share tracking link on WhatsApp
@@ -128,6 +154,9 @@ const HEADLINE: Partial<Record<string, string>> = {
   at_pickup: "The rider is at the pickup",
   picked_up: "Your rider has the package",
   in_transit: "Your rider has the package",
+  failed: "The rider can't reach the receiver",
+  returning: "Coming back to you",
+  returned: "Returned to you",
   delivered: "Delivered",
   cancelled: "Cancelled",
 };

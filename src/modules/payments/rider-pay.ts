@@ -74,20 +74,22 @@ export async function getRiderEarnings(actor: Actor): Promise<RiderEarnings> {
         select date_trunc('day', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos' as day_start,
                date_trunc('week', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos' as week_start
       )
-      select coalesce(sum(d.rider_pay_minor) filter (where d.delivered_at >= b.day_start), 0)::bigint as today,
-             coalesce(sum(d.rider_pay_minor) filter (where d.delivered_at >= b.week_start), 0)::bigint as week,
-             count(*) filter (where d.delivered_at >= b.day_start)::int as n_today,
-             count(*) filter (where d.delivered_at >= b.week_start)::int as n_week
+      -- Returned packages (couldn't be delivered, brought back) are paid like deliveries.
+      select coalesce(sum(d.rider_pay_minor) filter (where coalesce(d.delivered_at, d.status_changed_at) >= b.day_start), 0)::bigint as today,
+             coalesce(sum(d.rider_pay_minor) filter (where coalesce(d.delivered_at, d.status_changed_at) >= b.week_start), 0)::bigint as week,
+             count(*) filter (where coalesce(d.delivered_at, d.status_changed_at) >= b.day_start)::int as n_today,
+             count(*) filter (where coalesce(d.delivered_at, d.status_changed_at) >= b.week_start)::int as n_week
       from logistics.deliveries d, bounds b
-      where d.assigned_driver_id = ${driverId} and d.status = 'delivered' and d.delivered_at >= b.week_start`,
+      where d.assigned_driver_id = ${driverId} and d.status in ('delivered', 'returned') and coalesce(d.delivered_at, d.status_changed_at) >= b.week_start`,
     sql<{ reference: string; delivered_at: Date; business: string; area: string; pay: bigint; currency: string }[]>`
-      select d.reference, d.delivered_at, o.display_name as business, coalesce(x.area, x.line1) as area,
+      select d.reference, coalesce(d.delivered_at, d.status_changed_at) as delivered_at,
+             o.display_name || case when d.status = 'returned' then ' (returned)' else '' end as business, coalesce(x.area, x.line1) as area,
              coalesce(d.rider_pay_minor, 0) as pay, d.currency
       from logistics.deliveries d
       join org.organizations o on o.id = d.organization_id
       join logistics.delivery_stops x on x.delivery_id = d.id and x.kind = 'dropoff'
-      where d.assigned_driver_id = ${driverId} and d.status = 'delivered'
-      order by d.delivered_at desc limit 50`,
+      where d.assigned_driver_id = ${driverId} and d.status in ('delivered', 'returned')
+      order by coalesce(d.delivered_at, d.status_changed_at) desc limit 50`,
     sql<{ completed_at: Date; amount: bigint; currency: string; note: string | null }[]>`
       select coalesce(completed_at, created_at) as completed_at, amount_minor as amount, currency, note
       from finance.payouts where driver_id = ${driverId} and status = 'paid'

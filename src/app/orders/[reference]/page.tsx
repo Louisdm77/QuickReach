@@ -65,7 +65,10 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         <OrderProgress stage={order.stage} />
 
         {order.stage === "awaiting_payment" && (
-          <ActionButton action={payOrderAgainAction} hidden={{ reference: order.reference }} label={`Pay ${format(fromDto(order.total))}`} pendingLabel="Opening payment..." />
+          <>
+            <ActionButton action={payOrderAgainAction} hidden={{ reference: order.reference }} label={`Pay ${format(fromDto(order.total))}`} pendingLabel="Opening payment..." />
+            <p className="text-sm text-fg-muted">Orders not paid within an hour are cancelled automatically.</p>
+          </>
         )}
         {order.stage === "awaiting_shop" && <p className="text-sm text-fg-muted">We&apos;ve told {order.shopName}. You&apos;ll see here when they accept.</p>}
         {order.deliveryCode && <CodeBox label="Your delivery code" hint="Give it to the rider only once you have your order" code={order.deliveryCode} />}

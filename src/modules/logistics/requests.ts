@@ -15,6 +15,7 @@ import { type DeliveryPaymentInfo, deliveryPaymentInfo, paymentsRequired } from 
 import { notifyDeliveryReleased } from "./notify";
 import { type LivePosition, riderPositionFor } from "./tracking";
 import { type DeliveryRequestInput, UNVERIFIED_DAILY_LIMIT } from "./validation";
+import { MISSED_REASONS, type MissedReason } from "./missed";
 
 /**
  * Deliveries requested directly by a business (orders from WhatsApp,
@@ -369,7 +370,8 @@ export type DeliveryDetail = DeliverySummary & {
   riderPosition: LivePosition | null;
   payment: DeliveryPaymentInfo;
   pickupCode: string | null;
-  dropoffCode: string | null;
+  /** The rider couldn't hand it over: why, and (while returning) that it is coming back. */
+  missed: { reason: string; at: Date } | null;
   stops: { kind: string; line1: string; area: string | null; landmark: string | null; instructions: string | null; contactName: string; contactPhone: string; latitude: number; longitude: number }[];
   history: { status: string; event: string; at: Date }[];
   breakdown: { label: string; amount: MoneyDto }[];
@@ -385,12 +387,14 @@ export async function getOrganizationDelivery(actor: Actor, organizationId: stri
 /** Everything about one delivery, for the person who booked it. Callers check access first. */
 export async function deliveryDetail(deliveryId: string): Promise<DeliveryDetail> {
   const sql = db();
-  const [d] = await sql<{ id: string; reference: string; status: string; priority: string; size_class: string; currency: string; fee: bigint; created_at: Date; branch: string | null; pickup_code: string | null; dropoff_code: string | null; package_description: string | null; tracking_token: string; rider_name: string | null; rider_phone: string | null; rider_vehicle: string | null; handed_back: boolean; breakdown: { lines?: { label: string; amount_minor: string }[] } | null }[]>`
+  const [d] = await sql<{ id: string; reference: string; status: string; priority: string; size_class: string; currency: string; fee: bigint; created_at: Date; branch: string | null; pickup_code: string | null; package_description: string | null; tracking_token: string; rider_name: string | null; rider_phone: string | null; rider_vehicle: string | null; handed_back: boolean; missed_reason: string | null; missed_at: Date | null; breakdown: { lines?: { label: string; amount_minor: string }[] } | null }[]>`
     select d.id, d.reference, d.status, d.priority, d.size_class, d.currency, d.fee_minor as fee, d.created_at, b.name as branch,
-           c.pickup_code, c.dropoff_code, q.breakdown, r.package_description, d.tracking_token,
+           c.pickup_code, q.breakdown, r.package_description, d.tracking_token,
            ru.display_name as rider_name, dr.contact_phone_e164 as rider_phone,
            nullif(concat_ws(' ', v.color, v.make, v.model, v.plate_number::text), '') as rider_vehicle,
-           exists (select 1 from logistics.delivery_assignments a where a.delivery_id = d.id and a.status = 'released') as handed_back
+           exists (select 1 from logistics.delivery_assignments a where a.delivery_id = d.id and a.status = 'released') as handed_back,
+           (select f.reason from logistics.delivery_failures f where f.delivery_id = d.id order by f.attempt desc limit 1) as missed_reason,
+           (select f.occurred_at from logistics.delivery_failures f where f.delivery_id = d.id order by f.attempt desc limit 1) as missed_at
     from logistics.deliveries d
     left join fleet.drivers dr on dr.id = d.assigned_driver_id
     left join identity.users ru on ru.id = dr.user_id
@@ -420,7 +424,7 @@ export async function deliveryDetail(deliveryId: string): Promise<DeliveryDetail
     sizeClass: d.size_class,
     packageDescription: d.package_description,
     rider:
-      d.rider_name && ["assigned", "at_pickup", "picked_up", "in_transit"].includes(d.status)
+      d.rider_name && ["assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning"].includes(d.status)
         ? { name: d.rider_name, phone: d.rider_phone, vehicle: d.rider_vehicle }
         : null,
     canCancel: ["pending", "searching_for_driver", "assigned", "at_pickup"].includes(d.status),
@@ -433,9 +437,14 @@ export async function deliveryDetail(deliveryId: string): Promise<DeliveryDetail
     fee: { amount_minor: d.fee.toString(), currency },
     createdAt: d.created_at,
     branchName: d.branch,
-    // Codes are for the business to hand over; hide them once the job is finished.
-    pickupCode: ["searching_for_driver", "assigned", "at_pickup"].includes(d.status) ? d.pickup_code : null,
-    dropoffCode: ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit", "failed"].includes(d.status) ? d.dropoff_code : null,
+    // The pickup code is for the business (or sender) to hand over. The delivery
+    // code is never shown here: only the receiver sees it (tracking link and text).
+    // The pickup code also takes a package back when it couldn't be delivered.
+    pickupCode: ["searching_for_driver", "assigned", "at_pickup", "failed", "returning"].includes(d.status) ? d.pickup_code : null,
+    missed:
+      ["failed", "returning", "returned"].includes(d.status) && d.missed_reason && d.missed_at
+        ? { reason: MISSED_REASONS[d.missed_reason as MissedReason] ?? d.missed_reason, at: d.missed_at }
+        : null,
     stops: [...stops],
     history: [...history],
     breakdown: (d.breakdown?.lines ?? []).map((l) => ({ label: l.label, amount: { amount_minor: l.amount_minor, currency } })),

@@ -14,6 +14,7 @@ const STEP_OF: Record<string, number> = {
   at_pickup: 1,
   picked_up: 2,
   in_transit: 2,
+  failed: 2,
   delivered: 3,
 };
 
@@ -62,7 +63,7 @@ export function TrackingHeadline({ kicker, children }: { kicker?: string; childr
 export function TrackingSteps({ status }: { status: string }) {
   const at = STEP_OF[status] ?? -1;
   const labels = ["Paid", "Rider coming", "Picked up", "Delivered"];
-  if (status === "cancelled") return null;
+  if (status === "cancelled" || status === "returning" || status === "returned") return null;
   return (
     <ol className="grid grid-cols-4 gap-1.5" aria-label="Progress">
       {labels.map((l, i) => (

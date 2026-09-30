@@ -7,6 +7,7 @@ import { formatPhoneNational } from "@/platform/phone";
 import { DeliveryStatusBadge } from "@/ui";
 import { AutoRefresh } from "../../_components/action-button";
 import { DeliveryHelp } from "../_components/delivery-help";
+import { fullestTab } from "../_components/queue-tabs";
 import { sendTextsSoon } from "../../_lib/send-texts";
 
 export const metadata: Metadata = { title: "Deliveries" };
@@ -18,8 +19,9 @@ export default async function OpsDeliveriesPage({ searchParams }: PageProps<"/op
   const actor = await getActor();
   if (!actor) return null;
   const { view: raw } = await searchParams;
-  const view = raw === "today" ? "today" : "open";
-  const deliveries = await listDeliveriesForOps(actor, view);
+  const [open, today] = await Promise.all([listDeliveriesForOps(actor, "open"), listDeliveriesForOps(actor, "today")]);
+  const view = fullestTab(raw, { open: open.length, today: today.length }, ["open", "today"] as const);
+  const deliveries = view === "open" ? open : today;
   const attention = deliveries.filter((d) => d.needsAttention);
   const rest = deliveries.filter((d) => !d.needsAttention);
 
@@ -29,11 +31,11 @@ export default async function OpsDeliveriesPage({ searchParams }: PageProps<"/op
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Deliveries</h1>
         <div className="flex gap-1 rounded-[var(--radius-md)] border border-border bg-bg p-1 text-sm font-semibold">
-          <Link href="/ops/deliveries" className={`rounded-[var(--radius-sm)] px-3 py-1.5 ${view === "open" ? "bg-primary text-primary-fg" : "text-fg-muted"}`}>
-            Happening now
+          <Link href="/ops/deliveries?view=open" className={`rounded-[var(--radius-sm)] px-3 py-1.5 ${view === "open" ? "bg-primary text-primary-fg" : "text-fg-muted"}`}>
+            Happening now ({open.length})
           </Link>
           <Link href="/ops/deliveries?view=today" className={`rounded-[var(--radius-sm)] px-3 py-1.5 ${view === "today" ? "bg-primary text-primary-fg" : "text-fg-muted"}`}>
-            Last 24 hours
+            Last 24 hours ({today.length})
           </Link>
         </div>
       </div>

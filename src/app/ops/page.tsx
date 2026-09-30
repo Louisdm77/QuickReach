@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getActor } from "@/modules/identity/server";
 import { getOperationsOverview, launchReadiness } from "@/modules/operations/server";
 import { Alert, Card } from "@/ui";
+import { sendTextsSoon } from "../_lib/send-texts";
 
 export const metadata: Metadata = { title: "Overview" };
 
@@ -19,6 +20,7 @@ function Stat({ label, value, note, attention = false }: { label: string; value:
 }
 
 export default async function OpsOverviewPage() {
+  sendTextsSoon(); // background jobs: queued messages and tidy-up
   const actor = await getActor();
   if (!actor) return null; // the layout already guarantees a staff actor
 

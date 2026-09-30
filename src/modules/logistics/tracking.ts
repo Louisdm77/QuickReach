@@ -17,7 +17,7 @@ const MIN_REPORT_INTERVAL_S = 8;
 /** A position older than this is not shown as "live". */
 export const LIVE_POSITION_MAX_AGE_MIN = 10;
 
-const ON_THE_JOB: readonly DeliveryStatus[] = ["assigned", "at_pickup", "picked_up", "in_transit"];
+const ON_THE_JOB: readonly DeliveryStatus[] = ["assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning"];
 
 export type PositionReport = { latitude: number; longitude: number; accuracyM: number | null; headingDeg: number | null; speedKmh: number | null; recordedAt: Date };
 
@@ -73,7 +73,7 @@ export type TrackingView = {
   status: DeliveryStatus;
   createdAt: Date;
   deliveredAt: Date | null;
-  rider: { firstName: string; vehicle: string | null } | null;
+  rider: { firstName: string; vehicle: string | null; phone: string | null } | null;
   riderPosition: LivePosition | null;
   pickup: { latitude: number; longitude: number };
   dropoff: { area: string; latitude: number; longitude: number };
@@ -103,6 +103,7 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
     delivered_at: Date | null;
     status_changed_at: Date;
     rider_name: string | null;
+    rider_phone: string | null;
     vehicle: string | null;
     p_lat: number;
     p_lng: number;
@@ -113,7 +114,7 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
     code: string | null;
   }[]>`
     select d.id, d.status, case when o.slug = 'personal-sends' then p.contact_name else o.display_name end as business, d.created_at, d.delivered_at, d.status_changed_at,
-           u.display_name as rider_name, nullif(concat_ws(' ', v.color, v.make, v.model), '') as vehicle,
+           u.display_name as rider_name, dr.contact_phone_e164 as rider_phone, nullif(concat_ws(' ', v.color, v.make, v.model), '') as vehicle,
            extensions.st_y(p.point) as p_lat, extensions.st_x(p.point) as p_lng,
            x.area, x.line1, extensions.st_y(x.point) as x_lat, extensions.st_x(x.point) as x_lng, k.dropoff_code as code
     from logistics.deliveries d
@@ -134,11 +135,19 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
     status: d.status,
     createdAt: d.created_at,
     deliveredAt: d.delivered_at,
-    rider: onJob && d.rider_name ? { firstName: d.rider_name.split(/\s+/)[0] ?? d.rider_name, vehicle: d.vehicle } : null,
+    rider:
+      onJob && d.rider_name
+        ? {
+            firstName: d.rider_name.split(/\s+/)[0] ?? d.rider_name,
+            vehicle: d.vehicle,
+            // Only while the rider is at the door and can't reach the receiver, so they can call back.
+            phone: d.status === "failed" ? d.rider_phone : null,
+          }
+        : null,
     riderPosition: onJob ? await riderPositionFor(d.id) : null,
     pickup: { latitude: d.p_lat, longitude: d.p_lng },
     dropoff: { area: d.area ?? d.line1, latitude: d.x_lat, longitude: d.x_lng },
     archived,
-    deliveryCode: ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit"].includes(d.status) ? d.code : null,
+    deliveryCode: ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit", "failed"].includes(d.status) ? d.code : null,
   };
 }
