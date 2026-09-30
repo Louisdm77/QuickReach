@@ -457,6 +457,26 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     await support.saveSupportContact(admin, { phone: "", whatsapp: "", email: "", hours: "" }, "req_screens");
   });
 
+  it("public profile links, the scanner and the reviews page render", async () => {
+    await as(adminId);
+    const { default: Reviews } = await import("./ops/reviews/page");
+    expect(await render(Reviews({ searchParams: Promise.resolve({}) } as never))).toContain("Reviews");
+    const [code] = await sql<{ code: string }[]>`select public_code as code from fleet.drivers where user_id = ${riderId}`;
+    const { default: RiderProfile } = await import("./r/[code]/page");
+    const riderPage = await render(RiderProfile({ params: Promise.resolve({ code: code!.code }) } as never));
+    expect(riderPage).toContain("Active QuickReach rider");
+    expect(riderPage).toContain("Plate number");
+    const { default: BusinessProfile } = await import("./b/[slug]/page");
+    expect(await render(BusinessProfile({ params: Promise.resolve({ slug }) } as never))).toContain("Screen Test Foods");
+    const { default: Scan } = await import("./scan/page");
+    expect(await render(Scan())).toContain("Scan a QR code");
+    await as(riderId);
+    const { default: Account } = await import("./account/page");
+    const account = await render(Account({ searchParams: Promise.resolve({}) } as never));
+    expect(account).toContain("Your rider profile");
+    expect(account).toContain("data:image/svg+xml;base64,");
+  });
+
   it("the admin sees everyone on the People page", async () => {
     await as(adminId);
     const { default: People } = await import("./ops/people/page");

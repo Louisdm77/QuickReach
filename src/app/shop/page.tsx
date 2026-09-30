@@ -5,9 +5,11 @@ import { listCities } from "@/modules/geo/server";
 import { getProfile } from "@/modules/identity/server";
 import { pushPublicKey } from "@/modules/notifications/server";
 import { getMyAddress } from "@/modules/orders/server";
+import { shopRatings } from "@/modules/reviews/server";
 import { customerOrGate } from "../_components/customer-gate";
 import { EmptyBox, RiderWithParcel, ShoppingBag } from "../_components/illustrations";
 import { PushToggle } from "../_components/push-toggle";
+import { RatingBadge } from "../_components/stars";
 import { sendTextsSoon } from "../_lib/send-texts";
 
 export const metadata: Metadata = { title: "Home" };
@@ -31,6 +33,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
   const firstName = profile?.displayName.split(" ")[0] ?? "";
 
   const kinds = [...new Set(shops.map((s) => s.kind))].slice(0, 8);
+  const ratings = await shopRatings(shops.map((s) => s.id)).catch(() => new Map());
   const cityParam = city ? `city=${city.id}&` : "";
 
   return (
@@ -81,6 +84,12 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
           <span className="text-sm leading-snug opacity-90">Food, groceries and more, brought to you.</span>
         </a>
       </div>
+      <Link href="/scan" className="flex w-fit items-center gap-2 rounded-full border border-border bg-bg px-4 py-2 text-sm font-bold">
+        <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M7 12h10" />
+        </svg>
+        Scan a QR code
+      </Link>
 
       <form className="flex gap-2" role="search" id="shops">
         {cities.length > 1 ? (
@@ -171,7 +180,11 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
                 </span>
               </div>
               <div className="flex flex-col gap-0.5 px-4 py-3">
-                <span className="text-base font-bold">{s.name}</span>
+                <span className="flex items-center justify-between gap-2">
+                  <span className="text-base font-bold">{s.name}</span>
+                  <RatingBadge average={ratings.get(s.id)?.average ?? null} count={ratings.get(s.id)?.count ?? 0} />
+                </span>
+                {!s.openNow && <span className="text-xs font-bold text-danger">Closed now{s.opensNext ? ` · opens ${s.opensNext}` : ""}</span>}
                 <span className="text-sm text-fg-muted">
                   {s.kind}
                   {s.area ? ` · ${s.area}` : ""} · {s.productCount} {s.productCount === 1 ? "item" : "items"}

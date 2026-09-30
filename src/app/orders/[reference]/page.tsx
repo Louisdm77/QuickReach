@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { confirmOrderPayment, getMyOrder } from "@/modules/orders/server";
+import { myOrderRatings } from "@/modules/reviews/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
@@ -11,7 +12,10 @@ import { ActionButton, AutoRefresh } from "../../_components/action-button";
 import { PageTitle } from "../../_components/app-shell";
 import { customerOrGate } from "../../_components/customer-gate";
 import { OrderProgress, OrderStageBadge } from "../../_components/order-stage";
+import { RatingForm } from "../../_components/rating-form";
+import { Stars } from "../../_components/stars";
 import { CodeBox } from "../../_components/tracking-parts";
+import { rateOrderAction } from "../../_lib/rating-actions";
 import { sendTextsSoon } from "../../_lib/send-texts";
 import { payOrderAgainAction } from "../../shop/actions";
 
@@ -42,6 +46,13 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
     }
   }
   const live = !["delivered", "cancelled"].includes(order.stage);
+  const ratings = order.stage === "delivered" ? await myOrderRatings(actor, reference).catch(() => null) : null;
+  const toRate = ratings?.canRate
+    ? [
+        ...(ratings.shop === null ? [{ name: "shopRating", label: `How was ${order.shopName}?` }] : []),
+        ...(ratings.rider === null && ratings.riderName ? [{ name: "riderRating", label: `How was your rider, ${ratings.riderName}?` }] : []),
+      ]
+    : [];
   const readyBy = order.acceptedAt && order.prepMinutes !== null ? new Date(order.acceptedAt.getTime() + order.prepMinutes * 60_000) : null;
 
   return (
@@ -87,6 +98,23 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
           </Alert>
         )}
       </Card>
+
+      {toRate.length > 0 && <RatingForm action={rateOrderAction.bind(null, order.reference)} pickers={toRate} title="Rate your order" />}
+      {ratings && (ratings.shop !== null || ratings.rider !== null) && (
+        <Card className="flex flex-col gap-1 text-sm">
+          <p className="font-bold">Your rating</p>
+          {ratings.shop !== null && (
+            <p className="flex items-center gap-2">
+              {order.shopName} <Stars rating={ratings.shop} />
+            </p>
+          )}
+          {ratings.rider !== null && (
+            <p className="flex items-center gap-2">
+              Rider {ratings.riderName} <Stars rating={ratings.rider} />
+            </p>
+          )}
+        </Card>
+      )}
 
       <Card className="flex flex-col gap-2">
         <h2 className="font-semibold">What you ordered</h2>

@@ -10,3 +10,4 @@ export {
   updateBranchLocation,
   updateBusinessDetails,
 } from "./service";
+export { getPublicBusiness, type PublicBusiness } from "./service";

@@ -196,3 +196,45 @@ export async function updateMyRiderPhone(userId: string, phoneInput: string, req
     await recordAudit(tx, { actorId: userId, organizationId: null, action: "rider.phone_updated", resourceType: "driver", resourceId: d.id, before: { phone: d.phone }, after: { phone } });
   });
 }
+
+// ------------------------------------------------------------- public profile
+
+/** What anyone with a rider's link (or QR code) sees: enough to check it's a real, active QuickReach rider. */
+export type PublicRider = {
+  driverId: string;
+  firstName: string;
+  active: boolean;
+  city: string;
+  vehicle: { type: string; color: string | null; make: string | null; plateNumber: string | null } | null;
+  deliveries: number;
+  since: Date;
+};
+
+export async function getPublicRider(code: string): Promise<PublicRider | null> {
+  if (!/^[a-z0-9]{10}$/.test(code)) return null;
+  const [row] = await db()<{ id: string; name: string; status: string; city: string; created_at: Date; v_type: string | null; color: string | null; make: string | null; plate: string | null; deliveries: number }[]>`
+    select d.id, u.display_name as name, d.status, c.name as city, d.created_at, v.type as v_type, v.color, v.make, v.plate_number::text as plate,
+           (select count(*)::int from logistics.deliveries x where x.assigned_driver_id = d.id and x.status = 'delivered') as deliveries
+    from fleet.drivers d
+    join identity.users u on u.id = d.user_id
+    join geo.cities c on c.id = d.home_city_id
+    left join fleet.driver_vehicles dv on dv.driver_id = d.id and dv.ended_at is null
+    left join fleet.vehicles v on v.id = dv.vehicle_id
+    where d.public_code = ${code}`;
+  if (!row) return null;
+  return {
+    driverId: row.id,
+    firstName: row.name.split(/\s+/)[0] ?? row.name,
+    active: row.status === "active",
+    city: row.city,
+    vehicle: row.v_type ? { type: row.v_type, color: row.color, make: row.make, plateNumber: row.plate } : null,
+    deliveries: row.deliveries,
+    since: row.created_at,
+  };
+}
+
+/** The rider's own profile link code. */
+export async function myRiderPublicCode(userId: string): Promise<string | null> {
+  const [row] = await db()<{ code: string | null }[]>`select public_code as code from fleet.drivers where user_id = ${userId}`;
+  return row?.code ?? null;
+}

@@ -342,3 +342,24 @@ export async function listVendorTypes(): Promise<VendorTypeOption[]> {
   const rows = await db()<VendorTypeOption[]>`select code, name from org.vendor_types where is_active order by name`;
   return [...rows];
 }
+
+// ------------------------------------------------------------- public profile
+
+/** What anyone with a business's link (or QR code) sees. */
+export type PublicBusiness = { id: string; slug: string; name: string; verified: boolean; kind: string; area: string | null; city: string | null; hasShop: boolean };
+
+export async function getPublicBusiness(slug: string): Promise<PublicBusiness | null> {
+  if (!/^[a-z0-9-]{2,80}$/.test(slug)) return null;
+  const [row] = await db()<{ id: string; slug: string; name: string; status: string; kind: string; area: string | null; city: string | null; shop: boolean }[]>`
+    select o.id, o.slug::text as slug, o.display_name as name, o.status, t.name as kind, a.area, c.name as city,
+           (v.sells_on_marketplace and exists (select 1 from catalog.products p where p.organization_id = o.id and p.status = 'active')) as shop
+    from org.organizations o
+    join org.vendors v on v.organization_id = o.id
+    join org.vendor_types t on t.code = v.vendor_type_code
+    left join lateral (select * from org.vendor_branches b where b.organization_id = o.id and b.is_active order by b.created_at limit 1) b on true
+    left join geo.addresses a on a.id = b.address_id
+    left join geo.cities c on c.id = b.city_id
+    where o.slug = ${slug} and o.slug <> 'personal-sends' and o.status in ('active', 'pending_verification')`;
+  if (!row) return null;
+  return { id: row.id, slug: row.slug, name: row.name, verified: row.status === "active", kind: row.kind, area: row.area, city: row.city, hasShop: row.shop && row.status === "active" };
+}

@@ -10,9 +10,10 @@ import { createSignedUpload, storedObject } from "@/platform/storage";
 import type { ProductInput } from "./validation";
 
 /**
- * Products businesses sell to customers. Each product has one price (one
- * "variant" in the catalogue tables; sizes and options come later) and an
- * optional photo in the public product-images bucket.
+ * Products businesses sell to customers. Each product has a main price (the
+ * "Default" variant in the catalogue tables) and optional options such as
+ * sizes or flavours, each with its own price (more variants). A product can
+ * be marked sold out, and a shop can set opening hours.
  */
 export const PRODUCT_IMAGES_BUCKET = "product-images";
 const IMAGE_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
@@ -20,6 +21,8 @@ const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 
 export const productImageUrl = (path: string | null): string | null =>
   path ? `${coreEnv().SUPABASE_URL}/storage/v1/object/public/${PRODUCT_IMAGES_BUCKET}/${path}` : null;
+
+export type ProductOption = { variantId: string; name: string; price: MoneyDto };
 
 export type Product = {
   id: string;
@@ -29,21 +32,67 @@ export type Product = {
   price: MoneyDto;
   sizeClass: string;
   active: boolean;
+  soldOut: boolean;
   imageUrl: string | null;
+  /** Other choices with their own price (for example "Large"). The main price is the first choice. */
+  options: ProductOption[];
 };
 
-type ProductRow = { id: string; variant_id: string; name: string; description: string | null; price: bigint; currency: string; size_class: string; status: string; image: string | null };
+type ProductRow = {
+  id: string;
+  name: string;
+  description: string | null;
+  status: string;
+  sold_out: boolean;
+  image: string | null;
+  variants: { id: string; name: string; price: string; currency: string; size_class: string }[];
+};
 
-const toProduct = (r: ProductRow): Product => ({
-  id: r.id,
-  variantId: r.variant_id,
-  name: r.name,
-  description: r.description,
-  price: toDto({ amountMinor: r.price, currency: r.currency as CurrencyCode }),
-  sizeClass: r.size_class,
-  active: r.status === "active",
-  imageUrl: productImageUrl(r.image),
-});
+const PRODUCT_SELECT = (sql: ReturnType<typeof db>) => sql`
+  select p.id, p.name, p.description, p.status, p.sold_out,
+         (select i.storage_path from catalog.product_images i where i.product_id = p.id order by i.position limit 1) as image,
+         (select coalesce(json_agg(json_build_object('id', v.id, 'name', v.name, 'price', v.price_minor::text, 'currency', v.currency, 'size_class', v.size_class)
+                                   order by v.name <> 'Default', v.price_minor, v.name), '[]')
+          from catalog.product_variants v where v.product_id = p.id and v.is_active) as variants
+  from catalog.products p`;
+
+function toProduct(r: ProductRow): Product | null {
+  const main = r.variants[0];
+  if (!main) return null;
+  const dto = (v: { price: string; currency: string }) => toDto({ amountMinor: BigInt(v.price), currency: v.currency as CurrencyCode });
+  return {
+    id: r.id,
+    variantId: main.id,
+    name: r.name,
+    description: r.description,
+    price: dto(main),
+    sizeClass: main.size_class,
+    active: r.status === "active",
+    soldOut: r.sold_out,
+    imageUrl: productImageUrl(r.image),
+    options: r.variants.slice(1).map((v) => ({ variantId: v.id, name: v.name, price: dto(v) })),
+  };
+}
+
+const MAX_OPTIONS = 10;
+
+/** "Large, 2500" lines typed by the business, checked and turned into options (price in minor units). */
+export function parseOptions(text: string, currency: CurrencyCode): { name: string; priceMinor: bigint }[] {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length > MAX_OPTIONS) throw ValidationError("product.options_many", `Up to ${MAX_OPTIONS} options.`, [{ field: "options", issue: "Too many." }]);
+  const seen = new Set<string>();
+  return lines.map((line) => {
+    const m = line.match(/^(.{1,40}?)\s*[,:-]\s*₦?\s*([\d,]+(?:\.\d{1,2})?)$/);
+    if (!m) throw ValidationError("product.options_format", `Write each option as "name, price", for example "Large, 3000". This line isn't right: "${line.slice(0, 40)}"`, [{ field: "options", issue: "Check the format." }]);
+    const name = m[1]!.trim().replace(/\s+/g, " ");
+    if (name.toLowerCase() === "default") throw ValidationError("product.options_name", 'Give the option a real name, like "Large".', [{ field: "options", issue: "Name." }]);
+    if (seen.has(name.toLowerCase())) throw ValidationError("product.options_repeat", `"${name}" is listed twice.`, [{ field: "options", issue: "Repeated." }]);
+    seen.add(name.toLowerCase());
+    const price = parseMajor(m[2]!.replace(/,/g, ""), currency);
+    if (price.amountMinor <= 0n) throw ValidationError("product.options_price", `Give "${name}" a price above zero.`, [{ field: "options", issue: "Price." }]);
+    return { name, priceMinor: price.amountMinor };
+  });
+}
 
 async function orgCurrency(organizationId: string): Promise<CurrencyCode> {
   const [row] = await db()<{ currency: string }[]>`
@@ -54,13 +103,12 @@ async function orgCurrency(organizationId: string): Promise<CurrencyCode> {
 
 export async function listProducts(actor: Actor, organizationId: string): Promise<Product[]> {
   authorize(actor, "catalog.view", { organizationId });
-  const rows = await db()<ProductRow[]>`
-    select p.id, v.id as variant_id, p.name, p.description, v.price_minor as price, v.currency, v.size_class, p.status,
-           (select i.storage_path from catalog.product_images i where i.product_id = p.id order by i.position limit 1) as image
-    from catalog.products p join catalog.product_variants v on v.product_id = p.id and v.is_active
+  const sql = db();
+  const rows = await sql<ProductRow[]>`
+    ${PRODUCT_SELECT(sql)}
     where p.organization_id = ${organizationId} and p.status <> 'archived'
     order by p.status = 'active' desc, p.name`;
-  return rows.map(toProduct);
+  return rows.map(toProduct).filter((p): p is Product => p !== null);
 }
 
 /** Creates or updates a product and its price. */
@@ -69,16 +117,35 @@ export async function saveProduct(actor: Actor, organizationId: string, productI
   const currency = await orgCurrency(organizationId);
   const price = parseMajor(input.price, currency);
   if (price.amountMinor <= 0n) throw ValidationError("product.price_invalid", "The price must be more than zero.", [{ field: "price", issue: "Too low." }]);
+  const options = parseOptions(input.options ?? "", currency);
   return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const status = input.active ? "active" : "draft";
+    const syncOptions = async (productId: string) => {
+      const existing = await tx<{ id: string; name: string }[]>`
+        select id, name from catalog.product_variants where product_id = ${productId} and organization_id = ${organizationId} and name <> 'Default'`;
+      for (const o of options) {
+        const found = existing.find((e) => e.name.toLowerCase() === o.name.toLowerCase());
+        if (found) {
+          await tx`update catalog.product_variants set name = ${o.name}, price_minor = ${o.priceMinor}, size_class = ${input.sizeClass}, is_active = true where id = ${found.id}`;
+        } else {
+          await tx`
+            insert into catalog.product_variants (product_id, organization_id, sku, name, price_minor, currency, size_class)
+            values (${productId}, ${organizationId}, ${`P-${productId.slice(-12)}-${randomUUID().slice(0, 8)}`}, ${o.name}, ${o.priceMinor}, ${currency}, ${input.sizeClass})`;
+        }
+      }
+      const keep = options.map((o) => o.name.toLowerCase());
+      const drop = existing.filter((e) => !keep.includes(e.name.toLowerCase())).map((e) => e.id);
+      if (drop.length) await tx`update catalog.product_variants set is_active = false where id = any(${drop}::uuid[])`;
+    };
     if (productId) {
       const [p] = await tx<{ id: string }[]>`
-        update catalog.products set name = ${input.name}, description = ${input.description}, status = ${status}
+        update catalog.products set name = ${input.name}, description = ${input.description}, status = ${status}, sold_out = ${input.soldOut ?? false}
         where id = ${productId} and organization_id = ${organizationId} and status <> 'archived' returning id`;
       if (!p) throw NotFoundError("product");
       await tx`
         update catalog.product_variants set price_minor = ${price.amountMinor}, size_class = ${input.sizeClass}
-        where product_id = ${productId} and organization_id = ${organizationId} and is_active`;
+        where product_id = ${productId} and organization_id = ${organizationId} and name = 'Default'`;
+      await syncOptions(productId);
       await recordAudit(tx, { actorId: actor.userId, organizationId, action: "product.updated", resourceType: "product", resourceId: productId, after: { name: input.name, priceMinor: price.amountMinor.toString(), status } });
       return { id: productId };
     }
@@ -87,11 +154,12 @@ export async function saveProduct(actor: Actor, organizationId: string, productI
     const [vendor] = await tx<{ id: string }[]>`select id from org.vendors where organization_id = ${organizationId}`;
     if (!vendor) throw NotFoundError("vendor");
     const [p] = await tx<{ id: string }[]>`
-      insert into catalog.products (organization_id, vendor_id, name, description, status)
-      values (${organizationId}, ${vendor.id}, ${input.name}, ${input.description}, ${status}) returning id`;
+      insert into catalog.products (organization_id, vendor_id, name, description, status, sold_out)
+      values (${organizationId}, ${vendor.id}, ${input.name}, ${input.description}, ${status}, ${input.soldOut ?? false}) returning id`;
     await tx`
       insert into catalog.product_variants (product_id, organization_id, sku, name, price_minor, currency, size_class)
       values (${p!.id}, ${organizationId}, ${`P-${p!.id.slice(-12)}`}, 'Default', ${price.amountMinor}, ${currency}, ${input.sizeClass})`;
+    await syncOptions(p!.id);
     await recordAudit(tx, { actorId: actor.userId, organizationId, action: "product.created", resourceType: "product", resourceId: p!.id, after: { name: input.name, priceMinor: price.amountMinor.toString() } });
     return { id: p!.id };
   });
@@ -142,14 +210,14 @@ export async function finishProductImageUpload(actor: Actor, organizationId: str
 
 // --------------------------------------------------------------- storefront
 
-export type ShopSummary = { slug: string; name: string; kind: string; area: string | null; city: string; cityId: string; productCount: number; imageUrl: string | null };
+export type ShopSummary = { id: string; slug: string; name: string; kind: string; area: string | null; city: string; cityId: string; productCount: number; imageUrl: string | null; openNow: boolean; opensNext: string | null };
 
 /** Verified businesses with an open shop and at least one product, in cities taking deliveries. */
 export async function listShops(cityId: string | null, search: string | null): Promise<ShopSummary[]> {
   const sql = db();
   const q = search?.trim() ? `%${search.trim().slice(0, 60)}%` : null;
-  const rows = await sql<{ slug: string; name: string; kind: string; area: string | null; city: string; city_id: string; n: number; image: string | null }[]>`
-    select o.slug::text as slug, o.display_name as name, t.name as kind, a.area, c.name as city, c.id as city_id,
+  const rows = await sql<{ id: string; slug: string; name: string; kind: string; area: string | null; city: string; city_id: string; n: number; image: string | null }[]>`
+    select o.id, o.slug::text as slug, o.display_name as name, t.name as kind, a.area, c.name as city, c.id as city_id,
            (select count(*)::int from catalog.products p where p.organization_id = o.id and p.status = 'active') as n,
            (select i.storage_path from catalog.product_images i join catalog.products p on p.id = i.product_id
              where p.organization_id = o.id and p.status = 'active' order by p.created_at limit 1) as image
@@ -166,7 +234,21 @@ export async function listShops(cityId: string | null, search: string | null): P
       and exists (select 1 from catalog.products p where p.organization_id = o.id and p.status = 'active')
     order by o.display_name
     limit 100`;
-  return rows.map((r) => ({ slug: r.slug, name: r.name, kind: r.kind, area: r.area, city: r.city, cityId: r.city_id, productCount: r.n, imageUrl: productImageUrl(r.image) }));
+  const hourRows = rows.length
+    ? await sql<{ id: string; weekday: number; opens: string; closes: string }[]>`
+        select organization_id as id, weekday, to_char(opens_at, 'HH24:MI') as opens, to_char(closes_at, 'HH24:MI') as closes
+        from org.shop_hours where organization_id = any(${rows.map((r) => r.id)}::uuid[])`
+    : [];
+  const now = new Date();
+  const shops = rows.map((r) => {
+    const hours = hourRows.filter((h) => h.id === r.id).map(({ weekday, opens, closes }) => ({ weekday, opens, closes }));
+    return {
+      id: r.id, slug: r.slug, name: r.name, kind: r.kind, area: r.area, city: r.city, cityId: r.city_id, productCount: r.n, imageUrl: productImageUrl(r.image),
+      openNow: isOpenAt(hours, now), opensNext: nextOpening(hours, now),
+    };
+  });
+  // Open shops first.
+  return shops.sort((a, b) => Number(b.openNow) - Number(a.openNow));
 }
 
 export type Shop = {
@@ -181,6 +263,10 @@ export type Shop = {
   /** Where the rider collects from (shown on the checkout map). */
   pickup: { latitude: number; longitude: number };
   open: boolean;
+  /** Opening hours (empty = no set hours), whether it's open right now, and when it opens next. */
+  hours: ShopHours;
+  openNow: boolean;
+  opensNext: string | null;
   products: Product[];
 };
 
@@ -199,11 +285,10 @@ export async function getShop(slug: string): Promise<Shop | null> {
     where o.slug = ${slug}`;
   if (!o) return null;
   const products = await sql<ProductRow[]>`
-    select p.id, v.id as variant_id, p.name, p.description, v.price_minor as price, v.currency, v.size_class, p.status,
-           (select i.storage_path from catalog.product_images i where i.product_id = p.id order by i.position limit 1) as image
-    from catalog.products p join catalog.product_variants v on v.product_id = p.id and v.is_active
+    ${PRODUCT_SELECT(sql)}
     where p.organization_id = ${o.id} and p.status = 'active'
-    order by p.name`;
+    order by p.sold_out, p.name`;
+  const hours = await getShopHours(o.id);
   return {
     id: o.id,
     slug: o.slug,
@@ -215,6 +300,78 @@ export async function getShop(slug: string): Promise<Shop | null> {
     cityId: o.city_id,
     pickup: { latitude: o.lat, longitude: o.lng },
     open: o.open,
-    products: products.map(toProduct),
+    hours,
+    openNow: o.open && isOpenAt(hours, new Date()),
+    opensNext: nextOpening(hours, new Date()),
+    products: products.map(toProduct).filter((p): p is Product => p !== null),
   };
+}
+
+// ------------------------------------------------------------- opening hours
+
+/** One entry per open day (0 = Sunday), times as "HH:MM" in Lagos time. No entries = no set hours. */
+export type ShopHours = { weekday: number; opens: string; closes: string }[];
+export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+
+export async function getShopHours(organizationId: string): Promise<ShopHours> {
+  const rows = await db()<{ weekday: number; opens: string; closes: string }[]>`
+    select weekday, to_char(opens_at, 'HH24:MI') as opens, to_char(closes_at, 'HH24:MI') as closes
+    from org.shop_hours where organization_id = ${organizationId} order by weekday`;
+  return [...rows];
+}
+
+function lagosNow(now: Date): { weekday: number; minutes: number } {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(get("weekday"));
+  return { weekday, minutes: Number(get("hour")) * 60 + Number(get("minute")) };
+}
+const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+
+/** Open at this moment, going by the hours (a shop with no set hours is always open). */
+export function isOpenAt(hours: ShopHours, now: Date): boolean {
+  if (hours.length === 0) return true;
+  const { weekday, minutes } = lagosNow(now);
+  const today = hours.find((h) => h.weekday === weekday);
+  return Boolean(today && minutes >= toMinutes(today.opens) && minutes < toMinutes(today.closes));
+}
+
+/** "today at 08:00" / "Monday at 09:00", or null if there are no hours or it's open now. */
+export function nextOpening(hours: ShopHours, now: Date): string | null {
+  if (hours.length === 0 || isOpenAt(hours, now)) return null;
+  const { weekday, minutes } = lagosNow(now);
+  for (let i = 0; i < 7; i++) {
+    const day = (weekday + i) % 7;
+    const h = hours.find((x) => x.weekday === day);
+    if (!h) continue;
+    if (i === 0 && toMinutes(h.opens) <= minutes) continue;
+    return `${i === 0 ? "today" : i === 1 ? "tomorrow" : WEEKDAYS[day]} at ${h.opens}`;
+  }
+  return null;
+}
+
+/** Whether a shop is open right now (for checkout). */
+export async function shopOpenNow(organizationId: string): Promise<boolean> {
+  return isOpenAt(await getShopHours(organizationId), new Date());
+}
+
+/** Replace the shop's opening hours. An empty list removes set hours (open whenever the shop is switched on). */
+export async function saveShopHours(actor: Actor, organizationId: string, hours: ShopHours, requestId: string): Promise<void> {
+  authorize(actor, "catalog.manage", { organizationId });
+  for (const h of hours) {
+    if (!Number.isInteger(h.weekday) || h.weekday < 0 || h.weekday > 6) throw ValidationError("hours.day", "Something went wrong with the days. Please try again.");
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(h.opens) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(h.closes)) {
+      throw ValidationError("hours.time", `Check the times for ${WEEKDAYS[h.weekday]}.`, [{ field: `day${h.weekday}`, issue: "Time." }]);
+    }
+    if (toMinutes(h.closes) <= toMinutes(h.opens)) {
+      throw ValidationError("hours.order", `${WEEKDAYS[h.weekday]}: closing time must be after opening time.`, [{ field: `day${h.weekday}`, issue: "Closes before it opens." }]);
+    }
+  }
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    await tx`delete from org.shop_hours where organization_id = ${organizationId}`;
+    for (const h of hours) {
+      await tx`insert into org.shop_hours (organization_id, weekday, opens_at, closes_at) values (${organizationId}, ${h.weekday}, ${h.opens}, ${h.closes})`;
+    }
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "shop.hours_updated", resourceType: "organization", resourceId: organizationId, after: { hours } });
+  });
 }

@@ -1,0 +1,20 @@
+// Server-only entry point for ratings and reviews.
+export {
+  type AdminReview,
+  businessRiderRating,
+  listReviewsForStaff,
+  listShopReviews,
+  myOrderRatings,
+  type MyRatings,
+  myRiderRatings,
+  mySendRating,
+  rateBusinessRider,
+  rateOrder,
+  rateSendRider,
+  type RatingSummary,
+  riderRating,
+  type RiderRatingState,
+  setReviewHidden,
+  type ShopReview,
+  shopRatings,
+} from "./service";

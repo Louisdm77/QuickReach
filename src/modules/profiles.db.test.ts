@@ -92,4 +92,26 @@ describe.skipIf(!url)("profiles (database)", () => {
     const notCustomer: Actor = { ...me, customerId: null };
     await expect(orders.getMyAddress(notCustomer)).rejects.toThrow();
   });
+
+  it("gives riders and businesses a public profile link", async () => {
+    const fleet = await import("@/modules/fleet/server");
+    const orgs = await import("@/modules/organizations/server");
+    const userId = await makeUser("pubrider");
+    const [city] = await sql<{ id: string }[]>`select id from geo.cities where slug = 'ibadan'`;
+    await fleet.applyAsRider(userId, { phone: `+23485${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`, cityId: city!.id, vehicleType: "motorcycle", plateNumber: `PB${userId.slice(0, 6).toUpperCase()}`, make: "Bajaj", model: null, color: "Red" }, "req");
+    const code = await fleet.myRiderPublicCode(userId);
+    expect(code).toMatch(/^[a-z0-9]{10}$/);
+    const rider = await fleet.getPublicRider(code!);
+    expect(rider).toMatchObject({ active: false, city: "Ibadan", vehicle: { color: "Red", make: "Bajaj" } });
+    expect(JSON.stringify(rider)).not.toContain("+234"); // no phone number
+    expect(await fleet.getPublicRider("nope")).toBeNull();
+
+    const business = await orgs.getPublicBusiness("amala-spot");
+    expect(business?.name).toBeTruthy();
+    expect(await orgs.getPublicBusiness("personal-sends")).toBeNull();
+    expect(await orgs.getPublicBusiness("../etc")).toBeNull();
+
+    const { qrDataUrl } = await import("@/platform/qr");
+    expect(await qrDataUrl("http://localhost:3000/r/abc")).toMatch(/^data:image\/svg\+xml;base64,/);
+  });
 });

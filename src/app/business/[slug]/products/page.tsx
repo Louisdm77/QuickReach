@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { listProducts } from "@/modules/catalog/server";
+import { getShopHours, listProducts } from "@/modules/catalog/server";
+import { listShopReviews, shopRatings } from "@/modules/reviews/server";
 import { getActor } from "@/modules/identity/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto, toMajorString } from "@/platform/money";
 import { Alert, Card } from "@/ui";
 import { ActionButton } from "../../../_components/action-button";
-import { ProductForm, ProductPhoto } from "../../_components/product-forms";
-import { archiveProductAction, saveProductAction, setShopOpenAction } from "../../product-actions";
+import { RatingBadge, Stars } from "../../../_components/stars";
+import { HoursForm, ProductForm, ProductPhoto } from "../../_components/product-forms";
+import { archiveProductAction, saveProductAction, saveShopHoursAction, setShopOpenAction } from "../../product-actions";
 
 export const metadata: Metadata = { title: "Products" };
 
@@ -21,7 +23,14 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
     if (isAppError(error) && error.kind === "not_found") notFound();
     throw error;
   });
-  const products = await listProducts(actor, business.id);
+  const [products, hours, ratings, reviews] = await Promise.all([
+    listProducts(actor, business.id),
+    getShopHours(business.id),
+    shopRatings([business.id]),
+    listShopReviews(business.id, 5),
+  ]);
+  const rating = ratings.get(business.id) ?? { average: null, count: 0 };
+  const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const open = business.sellsOnMarketplace;
   const live = products.filter((p) => p.active).length;
 
@@ -51,6 +60,38 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
         />
       </Card>
 
+      <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-4">
+        <summary className="flex cursor-pointer items-center justify-between gap-3 font-semibold">
+          <span>Opening hours</span>
+          <span className="text-sm font-normal text-fg-muted">{hours.length === 0 ? "Whenever your shop is on" : hours.map((h) => DAY[h.weekday]).join(", ")}</span>
+        </summary>
+        <div className="mt-4">
+          <HoursForm action={saveShopHoursAction.bind(null, business.id, business.slug)} initial={hours} />
+        </div>
+      </details>
+
+      <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-4">
+        <summary className="flex cursor-pointer items-center justify-between gap-3 font-semibold">
+          <span>Customer ratings</span>
+          <RatingBadge average={rating.average} count={rating.count} />
+        </summary>
+        {reviews.length === 0 ? (
+          <p className="mt-3 text-sm text-fg-muted">No ratings yet. Customers rate your shop after their order is delivered.</p>
+        ) : (
+          <ul className="mt-3 flex flex-col gap-2 text-sm">
+            {reviews.map((r, i) => (
+              <li key={i} className="flex flex-col gap-0.5 border-t border-border pt-2">
+                <span className="flex items-center justify-between gap-2">
+                  <Stars rating={r.rating} />
+                  <span className="text-xs text-fg-muted">{r.author}</span>
+                </span>
+                {r.comment && <span>{r.comment}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
+
       <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-4" open={products.length === 0}>
         <summary className="cursor-pointer font-semibold text-primary">+ Add a product</summary>
         <div className="mt-4">
@@ -77,7 +118,12 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
                   <p className="shrink-0 font-bold tabular-nums">{format(fromDto(p.price))}</p>
                 </div>
                 {p.description && <p className="text-sm text-fg-muted">{p.description}</p>}
-                <p className={`text-xs font-semibold ${p.active ? "text-success" : "text-fg-muted"}`}>{p.active ? "Available" : "Hidden from customers"}</p>
+                {p.options.length > 0 && (
+                  <p className="text-xs text-fg-muted">Options: {p.options.map((o) => `${o.name} ${format(fromDto(o.price))}`).join(" · ")}</p>
+                )}
+                <p className={`text-xs font-semibold ${p.soldOut ? "text-danger" : p.active ? "text-success" : "text-fg-muted"}`}>
+                  {p.soldOut ? "Sold out" : p.active ? "Available" : "Hidden from customers"}
+                </p>
                 <ProductPhoto organizationId={business.id} slug={business.slug} productId={p.id} hasPhoto={Boolean(p.imageUrl)} />
               </div>
             </div>
@@ -86,7 +132,15 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
               <div className="mt-3 flex flex-col gap-3">
                 <ProductForm
                   action={saveProductAction.bind(null, business.id, business.slug, p.id)}
-                  initial={{ name: p.name, description: p.description, price: toMajorString(fromDto(p.price)).replace(/\.00$/, ""), sizeClass: p.sizeClass, active: p.active }}
+                  initial={{
+                    name: p.name,
+                    description: p.description,
+                    price: toMajorString(fromDto(p.price)).replace(/\.00$/, ""),
+                    sizeClass: p.sizeClass,
+                    active: p.active,
+                    soldOut: p.soldOut,
+                    options: p.options.map((o) => `${o.name}, ${toMajorString(fromDto(o.price)).replace(/\.00$/, "")}`).join("\n"),
+                  }}
                   submitLabel="Save changes"
                 />
                 <ActionButton

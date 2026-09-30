@@ -95,8 +95,8 @@ Other workflow: **"Grant platform admin"** makes an account a QuickReach admin.
 
 ## Migrations so far
 
-Up to `20260929002000_support_and_push.sql` (help and support, push
-notifications). The owner has confirmed running the deploy workflow for
+Up to `20260930002100_reviews_and_shop_extras.sql` (reviews by businesses,
+shop hours, sold out, rider public profile codes). The owner has confirmed running the deploy workflow for
 migrations up to 1700. Assume 1800 onward may still need the owner to run the
 workflow; ask them to run it if unsure (running it again is safe, it only
 applies what is missing).

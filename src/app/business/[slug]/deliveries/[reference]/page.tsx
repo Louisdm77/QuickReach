@@ -7,12 +7,16 @@ import { currentRequestId } from "@/platform/request";
 import { SIZE_OPTIONS } from "@/modules/logistics";
 import { confirmDeliveryPayment, getOrganizationDelivery } from "@/modules/logistics/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
+import { businessRiderRating } from "@/modules/reviews/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, Card, DeliveryProgress, DeliveryStatusBadge, deliveryStatusLabel, MapView } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../../../_components/action-button";
 import { cancelDeliveryAction, payForDeliveryAction } from "../../../delivery-actions";
+import { RatingForm } from "../../../../_components/rating-form";
+import { Stars } from "../../../../_components/stars";
+import { rateBusinessRiderAction } from "../../../../_lib/rating-actions";
 import { sendTextsSoon } from "../../../../_lib/send-texts";
 
 export const metadata: Metadata = { title: "Delivery" };
@@ -36,6 +40,7 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
     paymentCheck = await confirmDeliveryPayment(actor, business.id, reference, await currentRequestId()).catch(() => "error" as const);
   }
   const d = await getOrganizationDelivery(actor, business.id, reference).catch(orNotFound);
+  const rating = d.status === "delivered" ? await businessRiderRating(actor, business.id, reference).catch(() => null) : null;
   const dropoff = d.stops.find((s) => s.kind === "dropoff");
   const trackingUrl = `${coreEnv().APP_URL}/t/${d.trackingToken}`;
 
@@ -128,6 +133,19 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
             </a>
           )}
         </Card>
+      )}
+
+      {rating?.canRate && rating.rating === null && (
+        <RatingForm
+          action={rateBusinessRiderAction.bind(null, business.id, d.reference)}
+          pickers={[{ name: "rating", label: `How was the rider${rating.riderName ? `, ${rating.riderName}` : ""}?` }]}
+          title="Rate the rider"
+        />
+      )}
+      {rating?.rating != null && (
+        <p className="flex items-center gap-2 text-sm">
+          You rated {rating.riderName ?? "the rider"} <Stars rating={rating.rating} />
+        </p>
       )}
 
       {d.rider ? (

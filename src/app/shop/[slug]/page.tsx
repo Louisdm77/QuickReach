@@ -4,10 +4,12 @@ import { listCities } from "@/modules/geo/server";
 import { getProfile } from "@/modules/identity/server";
 import { paymentsRequired } from "@/modules/logistics/server";
 import { getMyAddress } from "@/modules/orders/server";
+import { listShopReviews, shopRatings } from "@/modules/reviews/server";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert } from "@/ui";
 import { PageTitle } from "../../_components/app-shell";
 import { customerOrGate } from "../../_components/customer-gate";
+import { RatingBadge, Stars } from "../../_components/stars";
 import { ShopOrder } from "../_components/shop-order";
 
 export async function generateMetadata({ params }: PageProps<"/shop/[slug]">): Promise<Metadata> {
@@ -29,7 +31,14 @@ export default async function ShopPage({ params }: PageProps<"/shop/[slug]">) {
       </>
     );
   }
-  const [cities, profile, home] = await Promise.all([listCities(), getProfile(actor.userId), getMyAddress(actor)]);
+  const [cities, profile, home, ratings, reviews] = await Promise.all([
+    listCities(),
+    getProfile(actor.userId),
+    getMyAddress(actor),
+    shopRatings([shop.id]),
+    listShopReviews(shop.id, 5),
+  ]);
+  const rating = ratings.get(shop.id) ?? { average: null, count: 0 };
   const area = cities.find((c) => c.id === shop.cityId)?.deliveryArea ?? null;
 
   return (
@@ -37,6 +46,12 @@ export default async function ShopPage({ params }: PageProps<"/shop/[slug]">) {
       <PageTitle back={{ href: "/shop", label: "All shops" }} sub={`${shop.kind}${shop.area ? ` · ${shop.area}` : ""}, ${shop.city}`}>
         {shop.name}
       </PageTitle>
+      <RatingBadge average={rating.average} count={rating.count} />
+      {!shop.openNow && (
+        <Alert tone="info" title="Closed right now">
+          {shop.opensNext ? `${shop.name} opens ${shop.opensNext}. ` : ""}You can look around, and order once it&apos;s open.
+        </Alert>
+      )}
       {!paymentsRequired() && <Alert tone="warning">Online payment isn&apos;t switched on yet, so orders can&apos;t be placed. Please try again later.</Alert>}
       <ShopOrder
         slug={shop.slug}
@@ -47,7 +62,26 @@ export default async function ShopPage({ params }: PageProps<"/shop/[slug]">) {
         defaultName={profile?.displayName ?? ""}
         defaultPhone={profile?.phone ? formatPhoneNational(profile.phone) : ""}
         home={home}
+        closed={!shop.openNow}
       />
+      {reviews.length > 0 && (
+        <section className="flex flex-col gap-2" aria-labelledby="reviews-h">
+          <h2 id="reviews-h" className="text-lg">
+            What customers say
+          </h2>
+          <ul className="flex flex-col gap-2">
+            {reviews.map((r, i) => (
+              <li key={i} className="flex flex-col gap-1 rounded-[var(--radius-lg)] border border-border bg-bg p-3 text-sm">
+                <span className="flex items-center justify-between gap-2">
+                  <Stars rating={r.rating} />
+                  <span className="text-xs text-fg-muted">{r.author}</span>
+                </span>
+                {r.comment && <p>{r.comment}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </>
   );
 }

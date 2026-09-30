@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import type { JSONValue } from "postgres";
 import { type Actor, authorize } from "@/modules/access";
+import { shopOpenNow } from "@/modules/catalog/server";
 import { assertCanBecome } from "@/modules/identity/server";
 import {
   confirmChargeByReference,
@@ -66,22 +67,26 @@ async function loadShop(tx: Tx, slug: string): Promise<ShopRow> {
     where o.slug = ${slug}`;
   if (!shop) throw NotFoundError("shop");
   if (!shop.open) throw new AppError("forbidden", "order.shop_closed", "This shop isn't taking orders right now.");
+  if (!(await shopOpenNow(shop.id))) throw new AppError("forbidden", "order.shop_closed_now", "This shop is closed right now. Check its opening hours and order when it's open.");
   return shop;
 }
 
-type PricedLine = { variantId: string; productName: string; unit: bigint; quantity: number; line: bigint; sizeClass: string };
+type PricedLine = { variantId: string; productName: string; variantName: string; unit: bigint; quantity: number; line: bigint; sizeClass: string };
 
 /** Prices the basket from the database. Anything unavailable stops the order. */
 async function priceItems(tx: Tx, organizationId: string, items: CheckoutInput["items"]): Promise<{ lines: PricedLine[]; subtotal: bigint; sizeClass: (typeof SIZE_RANK)[number] }> {
   const ids = [...new Set(items.map((i) => i.variantId))];
-  const rows = await tx<{ id: string; name: string; price: bigint; size_class: string }[]>`
-    select v.id, p.name, v.price_minor as price, v.size_class
+  const rows = await tx<{ id: string; name: string; variant: string; price: bigint; size_class: string; sold_out: boolean }[]>`
+    select v.id, p.name, v.name as variant, v.price_minor as price, v.size_class, p.sold_out
     from catalog.product_variants v join catalog.products p on p.id = v.product_id
     where v.id = any(${tx.array(ids)}::uuid[]) and v.organization_id = ${organizationId} and v.is_active and p.status = 'active'`;
   if (rows.length !== ids.length) throw ConflictError("order.items_unavailable", "Some items in your cart are no longer available. Please check your cart.");
+  const soldOut = rows.find((r) => r.sold_out);
+  if (soldOut) throw ConflictError("order.item_sold_out", `Sorry, ${soldOut.name} has just sold out. Take it out of your cart to continue.`);
   const lines = items.map((i) => {
     const r = rows.find((x) => x.id === i.variantId)!;
-    return { variantId: r.id, productName: r.name, unit: r.price, quantity: i.quantity, line: r.price * BigInt(i.quantity), sizeClass: r.size_class };
+    const productName = r.variant === "Default" ? r.name : `${r.name} (${r.variant})`;
+    return { variantId: r.id, productName, variantName: r.variant, unit: r.price, quantity: i.quantity, line: r.price * BigInt(i.quantity), sizeClass: r.size_class };
   });
   const biggest = Math.max(...lines.map((l) => SIZE_RANK.indexOf(l.sizeClass as (typeof SIZE_RANK)[number])), 0);
   return { lines, subtotal: lines.reduce((s, l) => s + l.line, 0n), sizeClass: SIZE_RANK[Math.min(biggest, SIZE_RANK.length - 1)]! };
@@ -190,7 +195,7 @@ export async function placeOrder(actor: Actor, quoteId: string, input: CheckoutI
     for (const l of lines) {
       await tx`
         insert into commerce.order_items (order_id, organization_id, variant_id, product_name, variant_name, unit_price_minor, quantity, line_total_minor)
-        values (${order!.id}, ${shop.id}, ${l.variantId}, ${l.productName}, 'Default', ${l.unit}, ${l.quantity}, ${l.line})`;
+        values (${order!.id}, ${shop.id}, ${l.variantId}, ${l.productName}, ${l.variantName}, ${l.unit}, ${l.quantity}, ${l.line})`;
     }
     await tx`update pricing.price_quotes set consumed_at = now() where id = ${quoteId}`;
     const intent = await createOrderIntent(tx, {

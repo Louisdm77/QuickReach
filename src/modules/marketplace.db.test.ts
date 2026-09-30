@@ -339,4 +339,99 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect(unbalanced?.n).toBe(0);
     await logistics.setRiderOnline(rider, false, "req");
   });
+
+  const deliverOrder = async (reference: string) => {
+    await orders.acceptOrder(owner, orgId, reference, 10, "req");
+    const { deliveryReference } = await orders.markOrderReady(owner, orgId, reference, "req");
+    const rider = await makeRider();
+    await logistics.setRiderOnline(rider, true, "req");
+    await logistics.acceptJob(rider, deliveryReference, "req");
+    const detail = await logistics.getOrganizationDelivery(owner, orgId, deliveryReference);
+    await logistics.confirmPickup(rider, deliveryReference, detail.pickupCode!, "req");
+    await logistics.confirmDropoff(rider, deliveryReference, await dropoffCodeOf(deliveryReference), "req");
+    await logistics.setRiderOnline(rider, false, "req");
+    return { deliveryReference, rider };
+  };
+
+  it("lets the customer rate the shop and rider after delivery, and the business rate the rider", async () => {
+    const reviews = await import("@/modules/reviews/server");
+    const { reference } = await placePaid(customer, 1);
+    expect((await reviews.myOrderRatings(customer, reference)).canRate).toBe(false);
+    await expect(reviews.rateOrder(customer, reference, { shopRating: 5, riderRating: 5, comment: null }, "req")).rejects.toThrow(/once it's delivered/);
+    const { deliveryReference, rider } = await deliverOrder(reference);
+
+    const before = await reviews.myOrderRatings(customer, reference);
+    expect(before).toMatchObject({ shop: null, rider: null, canRate: true });
+    await expect(reviews.rateOrder(customer, reference, { shopRating: 6, riderRating: null, comment: null }, "req")).rejects.toThrow(/1 to 5/);
+    await expect(reviews.rateOrder(customer, reference, { shopRating: null, riderRating: null, comment: null }, "req")).rejects.toThrow(/Tap the stars/);
+    await reviews.rateOrder(customer, reference, { shopRating: 4, riderRating: 5, comment: "  Tasty,   hot  " }, "req");
+    await reviews.rateOrder(customer, reference, { shopRating: 1, riderRating: 1, comment: null }, "req"); // a second try changes nothing
+    expect(await reviews.myOrderRatings(customer, reference)).toMatchObject({ shop: 4, rider: 5 });
+    const stranger = await makeCustomer();
+    await expect(reviews.rateOrder(stranger, reference, { shopRating: 1, riderRating: null, comment: null }, "req")).rejects.toThrow();
+
+    const shopSummary = (await reviews.shopRatings([orgId])).get(orgId);
+    expect(shopSummary?.count).toBeGreaterThanOrEqual(1);
+    const latest = (await reviews.listShopReviews(orgId, 1))[0];
+    expect(latest).toMatchObject({ rating: 4, comment: "Tasty, hot" });
+    expect((await reviews.riderRating(rider.driverId!)).average).toBe(5);
+
+    // The business rates the rider on the same delivery; riders see their average.
+    await reviews.rateBusinessRider(owner, orgId, deliveryReference, { rating: 3, comment: "Late" }, "req");
+    expect((await reviews.businessRiderRating(owner, orgId, deliveryReference)).rating).toBe(3);
+    const mine = await reviews.myRiderRatings(rider);
+    expect(mine.count).toBe(2);
+    expect(mine.average).toBe(4);
+
+    // Staff hide an unfair one: it no longer counts.
+    const [low] = await reviews.listReviewsForStaff(admin, "all");
+    await expect(reviews.listReviewsForStaff(owner, "all")).rejects.toThrow();
+    const late = (await reviews.listReviewsForStaff(admin, "all")).find((r) => r.comment === "Late")!;
+    expect(low).toBeTruthy();
+    await reviews.setReviewHidden(admin, late.id, true, "req");
+    expect((await reviews.riderRating(rider.driverId!)).average).toBe(5);
+    expect((await reviews.listReviewsForStaff(admin, "hidden")).map((r) => r.id)).toContain(late.id);
+  });
+
+  it("sells options with their own price, and refuses sold-out items and closed shops", async () => {
+    const [p] = await sql<{ id: string }[]>`select product_id as id from catalog.product_variants where id = ${variantId}`;
+    const base = { name: "Test Amala", description: null, price: "2500", sizeClass: "small" as const, active: true };
+    await expect(catalog.saveProduct(owner, orgId, p!.id, { ...base, options: "Large 3000" }, "req")).rejects.toThrow(/name, price/);
+    await expect(catalog.saveProduct(owner, orgId, p!.id, { ...base, options: "Large, 3000\nlarge, 3100" }, "req")).rejects.toThrow(/twice/);
+    await catalog.saveProduct(owner, orgId, p!.id, { ...base, options: "Large, 3,000\nWith extra meat: 4000" }, "req");
+    const shop = await catalog.getShop(slug);
+    const product = shop!.products.find((x) => x.id === p!.id)!;
+    expect(product.variantId).toBe(variantId); // the main price keeps its variant
+    expect(product.options.map((o) => [o.name, o.price.amount_minor])).toEqual([["Large", "300000"], ["With extra meat", "400000"]]);
+
+    const large = product.options[0]!.variantId;
+    const quote = await orders.quoteOrder(customer, checkout(1, { items: [{ variantId: large, quantity: 2 }] }), "req");
+    expect(quote.subtotal.amount_minor).toBe("600000");
+    expect(quote.lines[0]?.name).toBe("Test Amala (Large)");
+
+    // Dropping an option stops it being sold.
+    await catalog.saveProduct(owner, orgId, p!.id, { ...base, options: "With extra meat, 4000" }, "req");
+    await expect(orders.quoteOrder(customer, checkout(1, { items: [{ variantId: large, quantity: 1 }] }), "req")).rejects.toThrow(/no longer available/);
+
+    // Sold out: shown, but can't be ordered.
+    await catalog.saveProduct(owner, orgId, p!.id, { ...base, options: "", soldOut: true }, "req");
+    expect((await catalog.getShop(slug))!.products.find((x) => x.id === p!.id)?.soldOut).toBe(true);
+    await expect(orders.quoteOrder(customer, checkout(1), "req")).rejects.toThrow(/sold out/);
+    await catalog.saveProduct(owner, orgId, p!.id, { ...base, options: "", soldOut: false }, "req");
+
+    // Opening hours: closed all day today means no orders now.
+    const today = new Date().toLocaleDateString("en-GB", { timeZone: "Africa/Lagos", weekday: "short" });
+    const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(today);
+    await expect(catalog.saveShopHours(owner, orgId, [{ weekday: 1, opens: "18:00", closes: "08:00" }], "req")).rejects.toThrow(/after opening/);
+    await catalog.saveShopHours(owner, orgId, [{ weekday: (weekday + 1) % 7, opens: "08:00", closes: "20:00" }], "req");
+    const closed = await catalog.getShop(slug);
+    expect(closed?.openNow).toBe(false);
+    expect(closed?.opensNext).toBe("tomorrow at 08:00");
+    await expect(orders.quoteOrder(customer, checkout(1), "req")).rejects.toThrow(/closed right now/);
+    const all = [0, 1, 2, 3, 4, 5, 6].map((d) => ({ weekday: d, opens: "00:00", closes: "23:59" }));
+    await catalog.saveShopHours(owner, orgId, all, "req");
+    expect((await catalog.getShop(slug))?.openNow).toBe(true);
+    await catalog.saveShopHours(owner, orgId, [], "req");
+    expect(await catalog.getShopHours(orgId)).toEqual([]);
+  });
 });
