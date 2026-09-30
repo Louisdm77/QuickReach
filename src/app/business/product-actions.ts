@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { productSchema } from "@/modules/catalog";
-import { archiveProduct, finishProductImageUpload, saveProduct, setShopOpen, startProductImageUpload } from "@/modules/catalog/server";
+import { archiveProduct, finishProductImageUpload, saveProduct, setProductSoldOut, setShopOpen, startProductImageUpload } from "@/modules/catalog/server";
 import { getActor } from "@/modules/identity/server";
 import { isAppError } from "@/platform/errors";
 import { currentRequestId } from "@/platform/request";
@@ -36,6 +36,19 @@ export async function archiveProductAction(organizationId: string, slug: string,
   }
   revalidatePath(`/business/${slug}/products`);
   return { ok: true, message: "Removed." };
+}
+
+/** "Sold out" / "Back in stock" on a product. */
+export async function setSoldOutAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await getActor();
+  if (!actor) return { error: "Please sign in again." };
+  try {
+    await setProductSoldOut(actor, organizationId, formText(form, "productId"), formText(form, "soldOut") === "1", await currentRequestId());
+  } catch (error) {
+    return errorToFormState(error, { operation: "set_sold_out" });
+  }
+  revalidatePath(`/business/${slug}/products`);
+  return { ok: true };
 }
 
 export async function setShopOpenAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {

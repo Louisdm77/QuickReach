@@ -64,6 +64,10 @@ Done this way so far:
    "send it to them" (says "we also text it" only when SMS is set up), a main
    WhatsApp button with the code and tracking link, and a text message (sms:)
    button. The send form wording no longer promises a text.
+9a. Sold out: catalog.products.sold_out (column from migration 2100). Business
+   "Mark as sold out" / "Back in stock" on each product; customers see it
+   greyed with "Sold out" (listed last); priceItems refuses sold-out items.
+   9b (product options) and 9c (opening hours) are separate, still to do.
 
 ## The owner and how to work with them
 

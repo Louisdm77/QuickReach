@@ -9,6 +9,7 @@ export {
   PRODUCT_IMAGES_BUCKET,
   productImageUrl,
   saveProduct,
+  setProductSoldOut,
   setShopOpen,
   type Shop,
   type ShopSummary,

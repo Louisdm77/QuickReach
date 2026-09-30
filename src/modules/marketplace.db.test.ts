@@ -168,6 +168,19 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     await expect(orders.placeOrder(other, quote.quoteId, checkout(2), "req")).rejects.toThrow();
   });
 
+  it("shows sold-out products but refuses to sell them until they're back in stock", async () => {
+    const productId = (await catalog.getShop(slug))!.products[0]!.id;
+    const other = await makeCustomer();
+    await expect(catalog.setProductSoldOut(other, orgId, productId, true, "req")).rejects.toThrow();
+    await catalog.setProductSoldOut(owner, orgId, productId, true, "req");
+    const shop = (await catalog.getShop(slug))!;
+    expect(shop.products.find((p) => p.id === productId)?.soldOut).toBe(true); // still listed
+    expect((await catalog.listProducts(owner, orgId)).find((p) => p.id === productId)?.soldOut).toBe(true);
+    await expect(orders.quoteOrder(customer, checkout(1), "req")).rejects.toThrow(/sold out/);
+    await catalog.setProductSoldOut(owner, orgId, productId, false, "req");
+    expect((await orders.quoteOrder(customer, checkout(1), "req")).subtotal.amount_minor).toBe("250000");
+  });
+
   it("runs an order from payment to the customer's door, and the business is owed the item money", async () => {
     const quote = await orders.quoteOrder(customer, checkout(2), "req");
     const placed = await orders.placeOrder(customer, quote.quoteId, checkout(2), "req");

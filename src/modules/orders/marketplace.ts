@@ -66,11 +66,13 @@ type PricedLine = { variantId: string; productName: string; unit: bigint; quanti
 /** Prices the basket from the database. Anything unavailable stops the order. */
 async function priceItems(tx: Tx, organizationId: string, items: CheckoutInput["items"]): Promise<{ lines: PricedLine[]; subtotal: bigint; sizeClass: (typeof SIZE_RANK)[number] }> {
   const ids = [...new Set(items.map((i) => i.variantId))];
-  const rows = await tx<{ id: string; name: string; price: bigint; size_class: string }[]>`
-    select v.id, p.name, v.price_minor as price, v.size_class
+  const rows = await tx<{ id: string; name: string; price: bigint; size_class: string; sold_out: boolean }[]>`
+    select v.id, p.name, v.price_minor as price, v.size_class, p.sold_out
     from catalog.product_variants v join catalog.products p on p.id = v.product_id
     where v.id = any(${tx.array(ids)}::uuid[]) and v.organization_id = ${organizationId} and v.is_active and p.status = 'active'`;
   if (rows.length !== ids.length) throw ConflictError("order.items_unavailable", "Some items in your cart are no longer available. Please check your cart.");
+  const soldOut = rows.filter((r) => r.sold_out).map((r) => r.name);
+  if (soldOut.length > 0) throw ConflictError("order.items_sold_out", `Sorry, ${soldOut.join(", ")} ${soldOut.length === 1 ? "is" : "are"} sold out. Please remove ${soldOut.length === 1 ? "it" : "them"} from your cart.`);
   const lines = items.map((i) => {
     const r = rows.find((x) => x.id === i.variantId)!;
     return { variantId: r.id, productName: r.name, unit: r.price, quantity: i.quantity, line: r.price * BigInt(i.quantity), sizeClass: r.size_class };

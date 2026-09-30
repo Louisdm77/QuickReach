@@ -328,8 +328,12 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     expect(await redirectOf(Home())).toBe("/shop");
     expect(await render(Shops({ searchParams: Promise.resolve({ q: "amala" }) } as never))).toContain("Screen Test Foods");
     const { default: ShopPage } = await import("./shop/[slug]/page");
+    const soldOut = await catalog.saveProduct(owner, orgId, null, { name: "Screen Test Moin", description: null, price: "500", sizeClass: "small", active: true }, "req_screens");
+    await catalog.setProductSoldOut(owner, orgId, soldOut.id, true, "req_screens");
     const shop = await render(ShopPage({ params: Promise.resolve({ slug }) } as never));
     expect(shop).toContain("Screen Test Amala");
+    expect(shop).toContain("Screen Test Moin");
+    expect(shop).toContain("Sold out");
     expect(shop).toContain("Add");
     const { default: NewBusiness } = await import("./business/new/page");
     expect(await render(NewBusiness())).toContain("This is a shopping account");

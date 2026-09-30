@@ -8,7 +8,7 @@ import { format, fromDto, toMajorString } from "@/platform/money";
 import { Alert, Card } from "@/ui";
 import { ActionButton } from "../../../_components/action-button";
 import { ProductForm, ProductPhoto } from "../../_components/product-forms";
-import { archiveProductAction, saveProductAction, setShopOpenAction } from "../../product-actions";
+import { archiveProductAction, saveProductAction, setShopOpenAction, setSoldOutAction } from "../../product-actions";
 
 export const metadata: Metadata = { title: "Products" };
 
@@ -77,10 +77,21 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
                   <p className="shrink-0 font-bold tabular-nums">{format(fromDto(p.price))}</p>
                 </div>
                 {p.description && <p className="text-sm text-fg-muted">{p.description}</p>}
-                <p className={`text-xs font-semibold ${p.active ? "text-success" : "text-fg-muted"}`}>{p.active ? "Available" : "Hidden from customers"}</p>
+                <p className={`text-xs font-semibold ${!p.active ? "text-fg-muted" : p.soldOut ? "text-danger" : "text-success"}`}>
+                  {!p.active ? "Hidden from customers" : p.soldOut ? "Sold out: customers see it but can't order it" : "Available"}
+                </p>
                 <ProductPhoto organizationId={business.id} slug={business.slug} productId={p.id} hasPhoto={Boolean(p.imageUrl)} />
               </div>
             </div>
+            {p.active && (
+              <ActionButton
+                action={setSoldOutAction.bind(null, business.id, business.slug)}
+                hidden={{ productId: p.id, soldOut: p.soldOut ? "0" : "1" }}
+                label={p.soldOut ? "Back in stock" : "Mark as sold out"}
+                pendingLabel="Saving..."
+                variant={p.soldOut ? "primary" : "secondary"}
+              />
+            )}
             <details>
               <summary className="cursor-pointer text-sm font-semibold text-primary">Edit</summary>
               <div className="mt-3 flex flex-col gap-3">

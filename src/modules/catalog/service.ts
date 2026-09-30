@@ -29,10 +29,12 @@ export type Product = {
   price: MoneyDto;
   sizeClass: string;
   active: boolean;
+  /** Shown to customers but can't be ordered until the business marks it back in stock. */
+  soldOut: boolean;
   imageUrl: string | null;
 };
 
-type ProductRow = { id: string; variant_id: string; name: string; description: string | null; price: bigint; currency: string; size_class: string; status: string; image: string | null };
+type ProductRow = { id: string; variant_id: string; name: string; description: string | null; price: bigint; currency: string; size_class: string; status: string; sold_out: boolean; image: string | null };
 
 const toProduct = (r: ProductRow): Product => ({
   id: r.id,
@@ -42,6 +44,7 @@ const toProduct = (r: ProductRow): Product => ({
   price: toDto({ amountMinor: r.price, currency: r.currency as CurrencyCode }),
   sizeClass: r.size_class,
   active: r.status === "active",
+  soldOut: r.sold_out,
   imageUrl: productImageUrl(r.image),
 });
 
@@ -55,7 +58,7 @@ async function orgCurrency(organizationId: string): Promise<CurrencyCode> {
 export async function listProducts(actor: Actor, organizationId: string): Promise<Product[]> {
   authorize(actor, "catalog.view", { organizationId });
   const rows = await db()<ProductRow[]>`
-    select p.id, v.id as variant_id, p.name, p.description, v.price_minor as price, v.currency, v.size_class, p.status,
+    select p.id, v.id as variant_id, p.name, p.description, v.price_minor as price, v.currency, v.size_class, p.status, p.sold_out,
            (select i.storage_path from catalog.product_images i where i.product_id = p.id order by i.position limit 1) as image
     from catalog.products p join catalog.product_variants v on v.product_id = p.id and v.is_active
     where p.organization_id = ${organizationId} and p.status <> 'archived'
@@ -103,6 +106,18 @@ export async function archiveProduct(actor: Actor, organizationId: string, produ
     const [p] = await tx`update catalog.products set status = 'archived' where id = ${productId} and organization_id = ${organizationId} returning id`;
     if (!p) throw NotFoundError("product");
     await recordAudit(tx, { actorId: actor.userId, organizationId, action: "product.archived", resourceType: "product", resourceId: productId });
+  });
+}
+
+/** Mark a product sold out (customers still see it but can't order it) or back in stock. */
+export async function setProductSoldOut(actor: Actor, organizationId: string, productId: string, soldOut: boolean, requestId: string): Promise<void> {
+  authorize(actor, "catalog.manage", { organizationId });
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const [p] = await tx`
+      update catalog.products set sold_out = ${soldOut}
+      where id = ${productId} and organization_id = ${organizationId} and status <> 'archived' returning id`;
+    if (!p) throw NotFoundError("product");
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action: soldOut ? "product.sold_out" : "product.back_in_stock", resourceType: "product", resourceId: productId });
   });
 }
 
@@ -199,11 +214,11 @@ export async function getShop(slug: string): Promise<Shop | null> {
     where o.slug = ${slug}`;
   if (!o) return null;
   const products = await sql<ProductRow[]>`
-    select p.id, v.id as variant_id, p.name, p.description, v.price_minor as price, v.currency, v.size_class, p.status,
+    select p.id, v.id as variant_id, p.name, p.description, v.price_minor as price, v.currency, v.size_class, p.status, p.sold_out,
            (select i.storage_path from catalog.product_images i where i.product_id = p.id order by i.position limit 1) as image
     from catalog.products p join catalog.product_variants v on v.product_id = p.id and v.is_active
     where p.organization_id = ${o.id} and p.status = 'active'
-    order by p.name`;
+    order by p.sold_out, p.name`;
   return {
     id: o.id,
     slug: o.slug,

@@ -93,7 +93,7 @@ export function ShopOrder({
             return (
               <li
                 key={p.id}
-                className={`flex gap-3 rounded-[var(--radius-lg)] border bg-bg p-3 ${qty > 0 ? "border-primary" : "border-border"}`}
+                className={`flex gap-3 rounded-[var(--radius-lg)] border bg-bg p-3 ${qty > 0 ? "border-primary" : "border-border"} ${p.soldOut ? "opacity-60" : ""}`}
               >
                 <div className="h-24 w-24 shrink-0 overflow-hidden rounded-[var(--radius-md)] bg-surface">
                   {p.imageUrl ? (
@@ -122,7 +122,16 @@ export function ShopOrder({
                         hideZeroMinor: true,
                       })}
                     </span>
-                    {qty === 0 ? (
+                    {p.soldOut ? (
+                      <span className="flex items-center gap-2">
+                        {qty > 0 && (
+                          <Button type="button" variant="secondary" onClick={() => change(p.variantId, -qty)} aria-label={`Remove ${p.name}`}>
+                            Remove
+                          </Button>
+                        )}
+                        <span className="rounded-full bg-surface px-3 py-1 text-sm font-bold text-fg-muted">Sold out</span>
+                      </span>
+                    ) : qty === 0 ? (
                       <Button
                         type="button"
                         onClick={() => change(p.variantId, 1)}
