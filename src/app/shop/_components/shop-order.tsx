@@ -170,22 +170,6 @@ export function ShopOrder({
           {e?.items && <Alert tone="danger">{e.items}</Alert>}
           <input type="hidden" name="items" value={items} />
 
-          {branches.length > 1 && (
-            <fieldset className="flex flex-col gap-2">
-              <legend className="mb-1 font-semibold">Which branch should make your order?</legend>
-              {e?.branchId && <p className="text-sm text-danger">{e.branchId}</p>}
-              {branches.map((b) => (
-                <label key={b.id} className="flex cursor-pointer items-start gap-3 rounded-[var(--radius-md)] border border-border bg-bg p-3 has-[:checked]:border-primary has-[:checked]:bg-primary-soft">
-                  <input type="radio" name="branchId" value={b.id} defaultChecked={v?.branchId === b.id} className="mt-1 h-5 w-5 accent-[var(--color-primary)]" />
-                  <span className="flex flex-col">
-                    <span className="font-bold">{b.name}</span>
-                    <span className="text-sm text-fg-muted">{[b.line1, b.area].filter(Boolean).join(", ")}</span>
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-          )}
-
           <section className="flex flex-col gap-4">
             <h3 className="font-semibold">Deliver to</h3>
             <Field
@@ -251,6 +235,22 @@ export function ShopOrder({
               error={e?.note}
             />
           </section>
+
+          {branches.length > 1 && (
+            <fieldset className="flex flex-col gap-2">
+              <legend className="mb-1 font-semibold">Which branch should make your order?</legend>
+              {e?.branchId && <p className="text-sm text-danger">{e.branchId}</p>}
+              {branches.map((b) => (
+                <label key={b.id} className="flex cursor-pointer items-start gap-3 rounded-[var(--radius-md)] border border-border bg-bg p-3 has-[:checked]:border-primary has-[:checked]:bg-primary-soft">
+                  <input type="radio" name="branchId" value={b.id} defaultChecked={v?.branchId === b.id} className="mt-1 h-5 w-5 accent-[var(--color-primary)]" />
+                  <span className="flex flex-col">
+                    <span className="font-bold">{b.name}</span>
+                    <span className="text-sm text-fg-muted">{[b.line1, b.area].filter(Boolean).join(", ")}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
 
           {!quote && (
             <SubmitButton pendingLabel="Working out the total...">
