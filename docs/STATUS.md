@@ -61,6 +61,7 @@ Last updated: 28 September 2026, Google and Apple sign-in, new brand mark.
 | Admin People page | Admin "People" tab: every account, newest first, with account type (customer, business, rider, staff, not chosen yet), business name or rider status, phone and email (tap to call or email), home address, date joined, and how much they've used QuickReach (orders, packages sent, deliveries). Search by name, email or phone (any format), filter by type, 50 per page, and "Download spreadsheet" (CSV for Excel or Google Sheets) of whatever is shown. Staff with customer-viewing rights only; every download is recorded in the audit log | integration + unit + screen render tests; screenshot reviewed |
 | Design system (start) | Colour tokens with dark mode, buttons, form fields with accessible errors, alerts, cards | used by all screens |
 | Send a package: steps open at the top | Tapping Next at the bottom of a step used to leave the screen looking at empty space (the hidden steps still took up room). Hidden steps now take no space and each step jumps to the top | checked in a phone-sized browser |
+| Admin tabs open on the fuller list | Businesses, Riders, Support and Deliveries open on the tab with the most in it (you can still switch), and every tab shows how many are in it. The Overview alerts open the matching tab | unit + screen render tests |
 
 ## Not built yet
 

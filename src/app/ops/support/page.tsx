@@ -6,6 +6,7 @@ import { formatPhoneNational } from "@/platform/phone";
 import { Card } from "@/ui";
 import { AutoRefresh } from "../../_components/action-button";
 import { STATUS_FOR_STAFF, whenText } from "../../_components/ticket-thread";
+import { chooseTab } from "../_components/queue-tabs";
 import { DetailsForm } from "../../account/profile-forms";
 import { supportContactAction } from "../support-actions";
 
@@ -22,8 +23,15 @@ export default async function OpsSupportPage({ searchParams }: PageProps<"/ops/s
   const actor = await getActor();
   if (!actor) return null;
   const { view: raw } = await searchParams;
-  const view: TicketFilter = raw === "answered" || raw === "done" ? raw : "waiting";
-  const [tickets, contact] = await Promise.all([listTickets(actor, view), getSupportContact()]);
+  const [waiting, answered, done, contact] = await Promise.all([
+    listTickets(actor, "waiting"),
+    listTickets(actor, "answered"),
+    listTickets(actor, "done"),
+    getSupportContact(),
+  ]);
+  const lists: Record<TicketFilter, typeof waiting> = { waiting, answered, done };
+  const view = chooseTab(raw, { waiting: waiting.length, answered: answered.length, done: done.length }, ["waiting", "answered", "done"] as const);
+  const tickets = lists[view];
 
   return (
     <>
@@ -34,10 +42,10 @@ export default async function OpsSupportPage({ searchParams }: PageProps<"/ops/s
           {FILTERS.map((f) => (
             <Link
               key={f.key}
-              href={(f.key === "waiting" ? "/ops/support" : `/ops/support?view=${f.key}`) as Route}
+              href={`/ops/support?view=${f.key}` as Route}
               className={`rounded-[var(--radius-sm)] px-3 py-1.5 ${view === f.key ? "bg-primary text-primary-fg" : "text-fg-muted"}`}
             >
-              {f.label}
+              {f.label} ({lists[f.key].length})
             </Link>
           ))}
         </div>

@@ -33,16 +33,17 @@ export default async function OpsOverviewPage() {
     );
   }
 
-  type Href = "/ops/businesses" | "/ops/riders" | "/ops/deliveries";
+  // Alerts open the tab that holds what they talk about.
+  type Href = "/ops/businesses?view=pending" | "/ops/riders?view=pending" | "/ops/deliveries?view=open" | "/ops/deliveries?view=today" | "/ops/riders";
   const candidates: ({ text: string; href?: Href } | null)[] = [
     overview.businesses.pendingVerification > 0
-      ? { text: `${overview.businesses.pendingVerification} new businesses to verify`, href: "/ops/businesses" as const }
+      ? { text: `${overview.businesses.pendingVerification} new businesses to verify`, href: "/ops/businesses?view=pending" as const }
       : null,
     overview.riders.pendingVerification > 0
-      ? { text: `${overview.riders.pendingVerification} riders waiting for review`, href: "/ops/riders" as const }
+      ? { text: `${overview.riders.pendingVerification} riders waiting for review`, href: "/ops/riders?view=pending" as const }
       : null,
-    overview.deliveries.unassigned > 0 ? { text: `${overview.deliveries.unassigned} deliveries waiting for a rider`, href: "/ops/deliveries" as const } : null,
-    overview.deliveries.failedToday > 0 ? { text: `${overview.deliveries.failedToday} failed deliveries today`, href: "/ops/deliveries" as const } : null,
+    overview.deliveries.unassigned > 0 ? { text: `${overview.deliveries.unassigned} deliveries waiting for a rider`, href: "/ops/deliveries?view=open" as const } : null,
+    overview.deliveries.failedToday > 0 ? { text: `${overview.deliveries.failedToday} failed deliveries today`, href: "/ops/deliveries?view=today" as const } : null,
     overview.documentsAwaitingReview > 0 ? { text: `${overview.documentsAwaitingReview} rider documents to check`, href: "/ops/riders" as const } : null,
   ];
   const needsAttention = candidates.filter((x): x is { text: string; href?: Href } => x !== null);

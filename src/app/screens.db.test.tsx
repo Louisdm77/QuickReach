@@ -170,9 +170,11 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const { default: Home } = await import("./home/page");
     expect(await redirectOf(Home())).toBe("/ops");
     const { default: OpsBusinesses } = await import("./ops/businesses/page");
-    expect(await render(OpsBusinesses({ searchParams: Promise.resolve({}) } as never))).toContain("Screen Test Foods");
+    expect(await render(OpsBusinesses({ searchParams: Promise.resolve({ view: "pending" }) } as never))).toContain("Screen Test Foods");
+    expect(await render(OpsBusinesses({ searchParams: Promise.resolve({}) } as never))).toContain("Not verified yet (");
     const { default: OpsRiders } = await import("./ops/riders/page");
-    expect(await render(OpsRiders({ searchParams: Promise.resolve({}) } as never))).toContain("0803 000 2222");
+    expect(await render(OpsRiders({ searchParams: Promise.resolve({ view: "pending" }) } as never))).toContain("0803 000 2222");
+    expect(await render(OpsRiders({ searchParams: Promise.resolve({}) } as never))).toContain("Waiting for review (");
     const { default: Overview } = await import("./ops/page");
     expect(await render(Overview())).toContain("waiting for review");
 
@@ -266,7 +268,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
 
     await as(adminId);
     const { default: OpsDeliveries } = await import("./ops/deliveries/page");
-    const ops = await render(OpsDeliveries({ searchParams: Promise.resolve({}) } as never));
+    const ops = await render(OpsDeliveries({ searchParams: Promise.resolve({ view: "open" }) } as never));
     expect(ops).toContain("Screen Test Foods");
     expect(ops).toContain("Remove rider");
 
@@ -432,7 +434,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const admin = await as(adminId);
     await support.saveSupportContact(admin, { phone: "08031110000", whatsapp: "08031110000", email: "help@example.com", hours: "Every day, 8am to 8pm" }, "req_screens");
     const { default: Inbox } = await import("./ops/support/page");
-    const inbox = await render(Inbox({ searchParams: Promise.resolve({}) } as never));
+    const inbox = await render(Inbox({ searchParams: Promise.resolve({ view: "waiting" }) } as never));
     expect(inbox).toContain("Where is my amala?");
     expect(inbox).toContain("Needs a reply");
     const { default: OpsTicket } = await import("./ops/support/[reference]/page");

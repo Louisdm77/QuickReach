@@ -52,6 +52,9 @@ sender sees both codes, steady nav, error screen and health page changes.
 Done this way so far:
 1. Send a package screen: a step no longer opens on empty space (hidden steps
    take no height; each step jumps to the top when shown).
+2. Admin lists (Businesses, Riders, Support, Deliveries) open on the tab with
+   the most in it unless a tab is picked; every tab shows its count and links
+   with ?view= explicitly. Overview alerts link to the matching tab.
 
 ## The owner and how to work with them
 

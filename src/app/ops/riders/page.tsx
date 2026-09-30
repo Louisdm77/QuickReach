@@ -5,7 +5,7 @@ import { getActor } from "@/modules/identity/server";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, Card, StatusBadge } from "@/ui";
 import { reviewRiderAction } from "../actions";
-import { QueueTabs } from "../_components/queue-tabs";
+import { chooseTab, CountTabs } from "../_components/queue-tabs";
 import { DocumentReview } from "../_components/document-review";
 import { ReviewForm } from "../_components/review-form";
 
@@ -16,14 +16,17 @@ const dateTime = new Intl.DateTimeFormat("en-NG", { dateStyle: "medium", timeSty
 export default async function OpsRidersPage({ searchParams }: PageProps<"/ops/riders">) {
   const actor = await getActor();
   if (!actor) return null;
-  const view = (await searchParams).view === "reviewed" ? "reviewed" : "pending";
+  const picked = (await searchParams).view;
 
-  let applications;
+  let lists;
   try {
-    applications = await listRiderApplications(actor, view === "pending" ? "pending_verification" : "reviewed");
+    const [pending, reviewed] = await Promise.all([listRiderApplications(actor, "pending_verification"), listRiderApplications(actor, "reviewed")]);
+    lists = { pending, reviewed };
   } catch {
     return <Alert tone="info">Your role doesn&apos;t include checking riders.</Alert>;
   }
+  const view = chooseTab(picked, { pending: lists.pending.length, reviewed: lists.reviewed.length }, ["pending", "reviewed"] as const);
+  const applications = lists[view];
   const documents = await listRiderDocuments(actor, applications.map((a) => a.id));
 
   return (
@@ -33,7 +36,14 @@ export default async function OpsRidersPage({ searchParams }: PageProps<"/ops/ri
         <p className="text-sm text-fg-muted">
           Meet each rider and check their ID, rider&apos;s permit and vehicle papers before approving. Only approved riders can receive jobs.
         </p>
-        <QueueTabs base="/ops/riders" view={view} pendingCount={view === "pending" ? applications.length : null} />
+        <CountTabs
+          base="/ops/riders"
+          current={view}
+          tabs={[
+            { key: "pending", label: "Waiting for review", count: lists.pending.length },
+            { key: "reviewed", label: "Recently reviewed", count: lists.reviewed.length },
+          ]}
+        />
       </div>
 
       {applications.length === 0 && (
