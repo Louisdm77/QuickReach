@@ -2,7 +2,7 @@
 
 Last updated: 28 September 2026, Google and Apple sign-in, new brand mark.
 
-> 30 Sept 2026: the code was rolled back to 29 Sept at the owner's request. Everything below is the 29 Sept state. See HANDOVER.md, "Rollback".
+> 30 Sept 2026: the code was rolled back to 29 Sept at the owner's request; ratings/reviews and choosing a rider were then brought back (last two rows of the table). See HANDOVER.md, "Rollback".
 
 ## Done and tested
 
@@ -60,6 +60,8 @@ Last updated: 28 September 2026, Google and Apple sign-in, new brand mark.
 | Help and support | A Help button in every header (except admin). The Help page shows call, WhatsApp and email buttons (set by admins, hidden until set), a "Send us a message" form (topic, optional order or delivery number, message), and the person's conversations with "New reply" markers. Each conversation is a chat thread that updates itself. Admin "Support" tab: conversations needing a reply first, who wrote in (name, role, phone, email), reply (optionally marking it solved), solve, close or reopen, and the contact details form. At most 5 open conversations per person | integration + screen render tests; screenshots reviewed |
 | Admin People page | Admin "People" tab: every account, newest first, with account type (customer, business, rider, staff, not chosen yet), business name or rider status, phone and email (tap to call or email), home address, date joined, and how much they've used QuickReach (orders, packages sent, deliveries). Search by name, email or phone (any format), filter by type, 50 per page, and "Download spreadsheet" (CSV for Excel or Google Sheets) of whatever is shown. Staff with customer-viewing rights only; every download is recorded in the audit log | integration + unit + screen render tests; screenshot reviewed |
 | Design system (start) | Colour tokens with dark mode, buttons, form fields with accessible errors, alerts, cards | used by all screens |
+| Ratings and reviews | After delivery, customers rate the shop and the rider (1 to 5 stars and an optional comment) on the order page, senders rate the rider, and businesses rate the rider on their own deliveries. One rating each, within 14 days. Shop cards and shop pages show the average and the latest comments (first name only); businesses see theirs on the Products tab; riders on their page. Admin "Reviews" tab can hide abusive reviews (they stop counting). Uses migration 2100 (already applied) | integration + screen render tests |
+| Choosing a rider | While a delivery is looking for a rider, the sender (personal sends) or the business (delivery page) sees free riders online near the pickup with first name, stars, deliveries done, vehicle and distance, and can ask one. The job is kept for that rider for 5 minutes (others don't see it); the rider gets a phone notification and a text and sees "The customer chose you". If they say no or don't answer, the job opens to every rider again and whoever asked is told. Doing nothing works as before | integration tests |
 
 ## Not built yet
 

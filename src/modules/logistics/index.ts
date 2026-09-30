@@ -11,3 +11,4 @@ export type { DeliveryDetail, DeliverySummary, QuoteView } from "./requests";
 export type { LivePosition, TrackingView } from "./tracking";
 export type { DeliveryPaymentInfo } from "./delivery-payment";
 export type { PersonalQuote, SendSummary } from "./personal";
+export type { AvailableRider, RiderRequest } from "./rider-choice";

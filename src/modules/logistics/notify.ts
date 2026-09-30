@@ -63,13 +63,14 @@ export async function notifyPickedUp(tx: Tx, deliveryId: string, sourceEventId: 
   if (d) await queueSms(tx, { template: "delivery.customer_picked_up", phone: d.phone, organizationId: d.organization_id, sourceEventId, variables: { deliveryId } });
 }
 
-export type DeliveryStage = "assigned" | "picked_up" | "delivered" | "cancelled";
+export type DeliveryStage = "assigned" | "picked_up" | "delivered" | "cancelled" | "request_expired";
 
 const STAGE_TEXT: Record<DeliveryStage, { title: string; body: (who: string) => string }> = {
   assigned: { title: "A rider is coming", body: (who) => `${who} is heading to collect the package.` },
   picked_up: { title: "On the way", body: (who) => `${who} has the package and is on the way.` },
   delivered: { title: "Delivered", body: () => "The package has been delivered." },
   cancelled: { title: "Delivery cancelled", body: () => "This delivery was cancelled. Open QuickReach for details." },
+  request_expired: { title: "The rider you chose didn't answer", body: () => "The job is now open to every rider nearby. You can also choose another rider." },
 };
 
 /**
@@ -99,6 +100,14 @@ export async function pushDeliveryStage(tx: Tx, deliveryId: string, stage: Deliv
   const who = d.rider ? `Your rider ${d.rider}` : "Your rider";
   const text = STAGE_TEXT[stage];
   const template = `delivery.${stage}`;
+  if (d.order_ref && d.order_user && stage === "request_expired") {
+    // For shop orders the business chose the rider, so tell the business (not the customer).
+    await queuePush(tx, {
+      userIds: await businessUserIds(tx, d.organization_id), template, sourceEventId, organizationId: d.organization_id,
+      message: { title: `Order ${d.order_ref}: ${text.title.toLowerCase()}`, body: text.body(""), url: `/business/${d.org_slug}/deliveries/${d.reference}` },
+    });
+    return;
+  }
   if (d.order_ref && d.order_user) {
     const body = stage === "assigned" ? `${who} is heading to the shop for your order.` : stage === "picked_up" ? `${who} has your order and is on the way.` : stage === "delivered" ? "Your order has been delivered. Enjoy!" : text.body(who);
     await queuePush(tx, { userIds: [d.order_user], template, sourceEventId, message: { title: `Order ${d.order_ref}: ${text.title.toLowerCase()}`, body, url: `/orders/${d.order_ref}` } });

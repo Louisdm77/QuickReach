@@ -270,4 +270,58 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect(await orders.listMyOrders(stranger)).toHaveLength(0);
     expect((await orders.listMyOrders(customer)).map((o) => o.reference)).toContain(reference);
   });
+
+  const deliverOrder = async (reference: string) => {
+    await orders.acceptOrder(owner, orgId, reference, 10, "req");
+    const { deliveryReference } = await orders.markOrderReady(owner, orgId, reference, "req");
+    const rider = await makeRider();
+    await logistics.setRiderOnline(rider, true, "req");
+    await logistics.acceptJob(rider, deliveryReference, "req");
+    const detail = await logistics.getOrganizationDelivery(owner, orgId, deliveryReference);
+    await logistics.confirmPickup(rider, deliveryReference, detail.pickupCode!, "req");
+    await logistics.confirmDropoff(rider, deliveryReference, detail.dropoffCode!, "req");
+    await logistics.setRiderOnline(rider, false, "req");
+    return { deliveryReference, rider };
+  };
+
+  it("lets the customer rate the shop and rider after delivery, and the business rate the rider", async () => {
+    const reviews = await import("@/modules/reviews/server");
+    const { reference } = await placePaid(customer, 1);
+    expect((await reviews.myOrderRatings(customer, reference)).canRate).toBe(false);
+    await expect(reviews.rateOrder(customer, reference, { shopRating: 5, riderRating: 5, comment: null }, "req")).rejects.toThrow(/once it's delivered/);
+    const { deliveryReference, rider } = await deliverOrder(reference);
+
+    const before = await reviews.myOrderRatings(customer, reference);
+    expect(before).toMatchObject({ shop: null, rider: null, canRate: true });
+    await expect(reviews.rateOrder(customer, reference, { shopRating: 6, riderRating: null, comment: null }, "req")).rejects.toThrow(/1 to 5/);
+    await expect(reviews.rateOrder(customer, reference, { shopRating: null, riderRating: null, comment: null }, "req")).rejects.toThrow(/Tap the stars/);
+    await reviews.rateOrder(customer, reference, { shopRating: 4, riderRating: 5, comment: "  Tasty,   hot  " }, "req");
+    await reviews.rateOrder(customer, reference, { shopRating: 1, riderRating: 1, comment: null }, "req"); // a second try changes nothing
+    expect(await reviews.myOrderRatings(customer, reference)).toMatchObject({ shop: 4, rider: 5 });
+    const stranger = await makeCustomer();
+    await expect(reviews.rateOrder(stranger, reference, { shopRating: 1, riderRating: null, comment: null }, "req")).rejects.toThrow();
+
+    const shopSummary = (await reviews.shopRatings([orgId])).get(orgId);
+    expect(shopSummary?.count).toBeGreaterThanOrEqual(1);
+    const latest = (await reviews.listShopReviews(orgId, 1))[0];
+    expect(latest).toMatchObject({ rating: 4, comment: "Tasty, hot" });
+    expect((await reviews.riderRating(rider.driverId!)).average).toBe(5);
+
+    // The business rates the rider on the same delivery; riders see their average.
+    await reviews.rateBusinessRider(owner, orgId, deliveryReference, { rating: 3, comment: "Late" }, "req");
+    expect((await reviews.businessRiderRating(owner, orgId, deliveryReference)).rating).toBe(3);
+    const mine = await reviews.myRiderRatings(rider);
+    expect(mine.count).toBe(2);
+    expect(mine.average).toBe(4);
+
+    // Staff hide an unfair one: it no longer counts.
+    const [low] = await reviews.listReviewsForStaff(admin, "all");
+    await expect(reviews.listReviewsForStaff(owner, "all")).rejects.toThrow();
+    const late = (await reviews.listReviewsForStaff(admin, "all")).find((r) => r.comment === "Late")!;
+    expect(low).toBeTruthy();
+    await reviews.setReviewHidden(admin, late.id, true, "req");
+    expect((await reviews.riderRating(rider.driverId!)).average).toBe(5);
+    expect((await reviews.listReviewsForStaff(admin, "hidden")).map((r) => r.id)).toContain(late.id);
+  });
+
 });

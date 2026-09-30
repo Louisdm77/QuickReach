@@ -26,9 +26,15 @@ safe (nothing new to apply).
 
 Rolled back (to redo carefully, one at a time, checking the live site after
 each): returns after a failed delivery, tidy-up of unpaid items, delivery code
-privacy changes, fuller default admin tabs, send screen blank fix, ratings and
-reviews, shop options/sold out/opening hours, shop QR poster, choosing a rider,
-sender sees both codes, steady nav, error screen and health page changes.
+privacy changes, fuller default admin tabs, send screen blank fix, shop
+options/sold out/opening hours, shop QR poster, sender sees both codes, steady
+nav, error screen and health page changes. Avoid re-adding the 30 Sept changes
+to src/proxy.ts, identity/session.ts (sign-in timeouts), the app shell and
+loading/error files until the hang is understood: they were the likely cause.
+
+Brought back on 30 Sept (evening), ported onto the 29 Sept code: ratings and
+reviews, and choosing a rider. Unanswered rider requests are reopened by
+sendTextsSoon (no housekeeping module).
 
 ## The owner and how to work with them
 

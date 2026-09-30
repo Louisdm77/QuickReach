@@ -9,6 +9,8 @@ import { EmptyBox } from "../../_components/illustrations";
 import { CodeForm, ReleaseForm } from "./job-forms";
 import { LocationReporter } from "./location-reporter";
 
+const TIME = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" });
+
 const sizeLabel = (size: string) => SIZE_OPTIONS.find((o) => o.value === size)?.label ?? size;
 const minutesAgo = (d: Date) => Math.max(0, Math.round((Date.now() - d.getTime()) / 60_000));
 const reasons = Object.entries(RELEASE_REASONS).map(([value, label]) => ({ value, label }));
@@ -77,7 +79,12 @@ function OpenJobs({ jobs }: { jobs: RiderDashboard["openJobs"] }) {
         Jobs waiting ({jobs.length})
       </h2>
       {jobs.map((j) => (
-        <article key={j.reference} className="flex flex-col gap-4 rounded-[var(--radius-lg)] border border-border bg-bg p-4 text-sm">
+        <article key={j.reference} className={`flex flex-col gap-4 rounded-[var(--radius-lg)] border bg-bg p-4 text-sm ${j.requestedUntil ? "border-2 border-accent" : "border-border"}`}>
+          {j.requestedUntil && (
+            <p className="w-fit rounded-full bg-accent px-3 py-1 text-xs font-extrabold text-accent-fg">
+              The customer chose you · accept by {TIME.format(j.requestedUntil)}
+            </p>
+          )}
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 flex-col gap-2">
               <span className="flex items-center gap-2.5">
@@ -106,7 +113,7 @@ function OpenJobs({ jobs }: { jobs: RiderDashboard["openJobs"] }) {
           </p>
           <div className="grid grid-cols-[1fr_auto] gap-2">
             <ActionButton action={acceptJobAction} hidden={{ reference: j.reference }} label="Accept job" pendingLabel="Accepting..." />
-            <ActionButton action={declineJobAction} hidden={{ reference: j.reference }} label="Not for me" pendingLabel="Hiding..." variant="secondary" />
+            <ActionButton action={declineJobAction} hidden={{ reference: j.reference }} label={j.requestedUntil ? "Say no" : "Not for me"} pendingLabel="Saving..." variant="secondary" />
           </div>
         </article>
       ))}
