@@ -9,15 +9,12 @@ import {
   arriveAtPickup,
   confirmDropoff,
   confirmPickup,
-  confirmReturn,
   declineJob,
   RELEASE_REASONS,
   releaseJob,
   type ReleaseReason,
-  reportMissedDropoff,
   reportRiderPosition,
   setRiderOnline,
-  startReturn,
 } from "@/modules/logistics/server";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText } from "../_lib/form-state";
@@ -78,28 +75,6 @@ export async function confirmDropoffAction(_prev: FormState, form: FormData): Pr
   });
   // The job card disappears once it's done, so show the result on the page itself.
   if (result.ok) redirect(`/rider?delivered=${encodeURIComponent(ref)}` as Route);
-  return result;
-}
-
-/** The rider can't hand the package over: the sender and receiver are told at once. */
-export async function reportMissedAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const input = { reason: formText(form, "reason"), calls: Number.parseInt(formText(form, "calls"), 10) || 0, note: formText(form, "note") || null };
-  sendTextsSoon(); // tells the sender and texts the receiver
-  return run("rider_report_missed", (actor, rid) => reportMissedDropoff(actor, reference(form), input, rid), "Saved. We've told them you're there.");
-}
-
-export async function startReturnAction(_prev: FormState, form: FormData): Promise<FormState> {
-  sendTextsSoon(); // tells the sender it's coming back
-  return run("rider_start_return", (actor, rid) => startReturn(actor, reference(form), rid));
-}
-
-export async function confirmReturnAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const code = readCode(form);
-  if (!code) return { fieldErrors: { code: "Enter the 4-digit pickup code." } };
-  const ref = reference(form);
-  sendTextsSoon(); // tells the sender (and shop and customer) it's back
-  const result = await run("rider_confirm_return", (actor, rid) => confirmReturn(actor, ref, code, rid));
-  if (result.ok) redirect(`/rider?returned=${encodeURIComponent(ref)}` as Route);
   return result;
 }
 

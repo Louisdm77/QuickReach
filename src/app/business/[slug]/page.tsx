@@ -12,15 +12,13 @@ import { format, fromDto } from "@/platform/money";
 import { Alert, buttonClasses, DeliveryStatusBadge } from "@/ui";
 import { AutoRefresh } from "../../_components/action-button";
 import { PushToggle } from "../../_components/push-toggle";
-import { sendTextsSoon } from "../../_lib/send-texts";
 
 export const metadata: Metadata = { title: "Deliveries" };
 
 const when = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", timeZone: "Africa/Lagos" });
-const ACTIVE = ["pending", "searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning"];
+const ACTIVE = ["pending", "searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit"];
 
 export default async function BusinessHome({ params, searchParams }: PageProps<"/business/[slug]">) {
-  sendTextsSoon(); // background jobs: queued messages and tidy-up
   const { slug } = await params;
   const actor = await getActor();
   if (!actor) return null;

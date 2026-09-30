@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { confirmSendPayment, getMySend, REQUEST_RIDER_MINUTES, ridersToChoose } from "@/modules/logistics/server";
-import { mySendRating } from "@/modules/reviews/server";
+import { confirmSendPayment, getMySend } from "@/modules/logistics/server";
 import { coreEnv } from "@/platform/config/env";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
@@ -11,13 +10,8 @@ import { Alert, buttonClasses, deliveryStatusLabel } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../_components/action-button";
 import { customerOrGate } from "../../_components/customer-gate";
 import { CodeBox, RiderCard, TrackingHeadline, TrackingMap, TrackingPanel, TrackingSteps } from "../../_components/tracking-parts";
-import { RatingForm } from "../../_components/rating-form";
-import { RiderPicker } from "../../_components/rider-picker";
-import { Stars } from "../../_components/stars";
-import { rateSendAction } from "../../_lib/rating-actions";
 import { sendTextsSoon } from "../../_lib/send-texts";
-import { cancelSendAction, paySendAgainAction, requestSendRiderAction } from "../actions";
-import { ScrollToTop } from "../../_components/scroll-to-top";
+import { cancelSendAction, paySendAgainAction } from "../actions";
 
 export const metadata: Metadata = { title: "Your package" };
 
@@ -36,8 +30,6 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
     throw error;
   });
   const done = ["delivered", "cancelled", "returned", "dispute_resolved"].includes(d.status);
-  const rating = d.status === "delivered" ? await mySendRating(actor, reference).catch(() => null) : null;
-  const choice = d.status === "searching_for_driver" ? await ridersToChoose(actor, reference).catch(() => null) : null;
   const trackingUrl = `${coreEnv().APP_URL}/t/${d.trackingToken}`;
   const dropoff = d.stops.find((s) => s.kind === "dropoff");
 
@@ -49,7 +41,6 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
 
   return (
     <>
-      <ScrollToTop />
       {!done && <AutoRefresh seconds={8} />}
       <TrackingMap markers={markers} back={{ href: "/send", label: "Your packages" }} label="Map of the pickup, the drop-off and the rider" />
       <TrackingPanel>
@@ -73,7 +64,6 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
               </Alert>
             )}
             <ActionButton action={paySendAgainAction} hidden={{ reference: d.reference }} label="Pay now" pendingLabel="Opening payment page..." />
-            <p className="text-sm text-fg-muted">If it isn&apos;t paid within an hour of asking, it&apos;s cancelled automatically.</p>
           </div>
         )}
         {d.payment.status === "refund_pending" && <Alert tone="info">Your refund is on its way. It can take a few days to reach your account.</Alert>}
@@ -91,54 +81,22 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
             <p className="text-sm text-fg-muted">Finding a rider near you. This page updates by itself.</p>
           ))
         )}
-        {choice && (
-          <RiderPicker riders={choice.riders} requested={choice.requested} reference={d.reference} action={requestSendRiderAction} minutes={REQUEST_RIDER_MINUTES} />
-        )}
 
-        {d.missed && d.status === "failed" && (
-          <Alert tone="warning" title="The rider is at the drop-off">
-            {d.missed.reason}. Please call {d.recipientName} and ask them to come out. If nobody comes in about 10 minutes, the rider brings the package back to you.
-          </Alert>
-        )}
-        {d.missed && d.status === "returning" && (
-          <Alert tone="warning" title="Coming back to you">
-            It couldn&apos;t be delivered ({d.missed.reason.toLowerCase()}). When the rider arrives, take the package and give them your pickup code below. The delivery fee
-            isn&apos;t refunded, because the rider made the trip.
-          </Alert>
-        )}
-        {d.missed && d.status === "returned" && <Alert tone="info" title="Returned to you">It couldn&apos;t be delivered: {d.missed.reason.toLowerCase()}. You can send it again any time.</Alert>}
-        {d.status !== "pending" && d.pickupCode && (
-          <CodeBox
-            label="Pickup code"
-            hint={d.status === "returning" || d.status === "failed" ? "Give it to the rider when they bring the package back" : "Give it to the rider when you hand over the package"}
-            code={d.pickupCode}
-            tone="plain"
-          />
-        )}
-        {d.receiverCode && (
-          <CodeBox label={`${d.recipientName}'s delivery code`} hint="Send it to them (button below). They give it to the rider when the package arrives." code={d.receiverCode} />
-        )}
+        {d.status !== "pending" && d.pickupCode && <CodeBox label="Pickup code" hint="Give it to the rider when you hand over the package" code={d.pickupCode} tone="plain" />}
+        {d.status !== "pending" && d.dropoffCode && <CodeBox label="Delivery code" hint={`We texted it to ${d.recipientName}`} code={d.dropoffCode} />}
         {!done && d.status !== "pending" && dropoff && (
           <a
             className={buttonClasses("secondary", true)}
             target="_blank"
             rel="noopener noreferrer"
             href={`https://wa.me/${dropoff.contactPhone.replace("+", "")}?text=${encodeURIComponent(
-              `Hello ${d.recipientName}, I've sent you a package with QuickReach. Follow it here: ${trackingUrl}${d.receiverCode ? `\n\nWhen the rider arrives with it, give them this delivery code: ${d.receiverCode}` : ""}`,
+              `Hello ${d.recipientName}, I've sent you a package with QuickReach. Follow it here: ${trackingUrl}${d.dropoffCode ? `\n\nWhen the rider arrives, give them this code: ${d.dropoffCode}` : ""}`,
             )}`}
           >
-            Send the code and tracking link on WhatsApp
+            Share tracking link on WhatsApp
           </a>
         )}
 
-        {rating?.canRate && rating.rating === null && (
-          <RatingForm action={rateSendAction.bind(null, d.reference)} pickers={[{ name: "rating", label: `How was your rider${rating.riderName ? `, ${rating.riderName}` : ""}?` }]} title="Rate your rider" />
-        )}
-        {rating?.rating != null && (
-          <p className="flex items-center gap-2 text-sm">
-            You rated {rating.riderName ?? "the rider"} <Stars rating={rating.rating} />
-          </p>
-        )}
         <div className="flex flex-col rounded-[var(--radius-lg)] border border-border bg-bg px-4 text-sm">
           {sender && <StopRow title="Pickup" line={[sender.line1, sender.area].filter(Boolean).join(", ")} landmark={sender.landmark} />}
           {dropoff && <StopRow title={`Drop-off: ${dropoff.contactName}`} line={[dropoff.line1, dropoff.area].filter(Boolean).join(", ")} landmark={dropoff.landmark} phone={formatPhoneNational(dropoff.contactPhone)} />}
@@ -170,9 +128,6 @@ const HEADLINE: Partial<Record<string, string>> = {
   at_pickup: "The rider is at the pickup",
   picked_up: "Your rider has the package",
   in_transit: "Your rider has the package",
-  failed: "The rider can't reach the receiver",
-  returning: "Coming back to you",
-  returned: "Returned to you",
   delivered: "Delivered",
   cancelled: "Cancelled",
 };

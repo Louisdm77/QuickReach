@@ -88,7 +88,7 @@ export function BottomTabs({ tabs, label }: { tabs: Tab[]; label: string }) {
   return (
     <nav
       aria-label={label}
-      className={`z-20 grid shrink-0 border-t border-border bg-bg px-1 pb-[max(env(safe-area-inset-bottom),8px)] pt-1.5 lg:hidden ${COLUMNS[tabs.length] ?? "grid-cols-5"}`}
+      className={`fixed inset-x-0 bottom-0 z-20 grid border-t border-border bg-bg/95 px-1 pb-[max(env(safe-area-inset-bottom),8px)] pt-1.5 backdrop-blur lg:hidden ${COLUMNS[tabs.length] ?? "grid-cols-5"}`}
     >
       {items.map(({ tab: t, active, onClick }) => (
         <Link

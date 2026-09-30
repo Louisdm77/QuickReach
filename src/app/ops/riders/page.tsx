@@ -5,7 +5,7 @@ import { getActor } from "@/modules/identity/server";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, Card, StatusBadge } from "@/ui";
 import { reviewRiderAction } from "../actions";
-import { fullestTab, QueueTabs } from "../_components/queue-tabs";
+import { QueueTabs } from "../_components/queue-tabs";
 import { DocumentReview } from "../_components/document-review";
 import { ReviewForm } from "../_components/review-form";
 
@@ -16,17 +16,14 @@ const dateTime = new Intl.DateTimeFormat("en-NG", { dateStyle: "medium", timeSty
 export default async function OpsRidersPage({ searchParams }: PageProps<"/ops/riders">) {
   const actor = await getActor();
   if (!actor) return null;
-  const chosen = (await searchParams).view;
+  const view = (await searchParams).view === "reviewed" ? "reviewed" : "pending";
 
-  let lists;
+  let applications;
   try {
-    const [pending, reviewed] = await Promise.all([listRiderApplications(actor, "pending_verification"), listRiderApplications(actor, "reviewed")]);
-    lists = { pending, reviewed };
+    applications = await listRiderApplications(actor, view === "pending" ? "pending_verification" : "reviewed");
   } catch {
     return <Alert tone="info">Your role doesn&apos;t include checking riders.</Alert>;
   }
-  const view = fullestTab(chosen, { pending: lists.pending.length, reviewed: lists.reviewed.length }, ["pending", "reviewed"] as const);
-  const applications = lists[view];
   const documents = await listRiderDocuments(actor, applications.map((a) => a.id));
 
   return (
@@ -36,7 +33,7 @@ export default async function OpsRidersPage({ searchParams }: PageProps<"/ops/ri
         <p className="text-sm text-fg-muted">
           Meet each rider and check their ID, rider&apos;s permit and vehicle papers before approving. Only approved riders can receive jobs.
         </p>
-        <QueueTabs base="/ops/riders" view={view} pendingCount={lists.pending.length} reviewedCount={lists.reviewed.length} />
+        <QueueTabs base="/ops/riders" view={view} pendingCount={view === "pending" ? applications.length : null} />
       </div>
 
       {applications.length === 0 && (

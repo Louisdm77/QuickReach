@@ -1,6 +1,6 @@
 import "server-only";
 import { businessUserIds, queuePush, queueSms } from "@/modules/notifications/server";
-import { recordOrderFulfilled, requestFullRefund, requestItemsRefund } from "@/modules/payments/server";
+import { recordOrderFulfilled, requestFullRefund } from "@/modules/payments/server";
 import type { Tx } from "@/platform/db";
 import { emitEvent } from "@/platform/events";
 import { referenceCode } from "@/platform/ids";
@@ -116,20 +116,6 @@ export async function onOrderDeliveryCancelled(tx: Tx, deliveryId: string, cance
   if (["pending", "confirmed", "preparing", "ready"].includes(link.orderStatus)) await moveOrder(tx, link.orderId, "cancel", "cancelled", reason);
   if (link.fulfillmentStatus !== "cancelled" && link.fulfillmentStatus !== "handed_off") await moveFulfillment(tx, link.fulfillmentId, "cancel", "cancelled");
   return requestFullRefund(tx, { orderId: link.orderId, requestedBy: cancelledBy, reason });
-}
-
-/**
- * The order couldn't be delivered and the rider brought it back to the shop:
- * the order is cancelled and the customer gets the item money back. The
- * delivery fee is kept (the rider made the trip there and back), and the
- * business is not owed the items (it has them back).
- */
-export async function onOrderReturned(tx: Tx, deliveryId: string, requestedBy: string, reason: string) {
-  const link = await linkOf(tx, deliveryId);
-  if (!link) return null;
-  if (["pending", "confirmed", "preparing", "ready"].includes(link.orderStatus)) await moveOrder(tx, link.orderId, "cancel", "cancelled", reason);
-  await tx`update commerce.orders set cancel_reason = ${reason} where id = ${link.orderId}`;
-  return requestItemsRefund(tx, { orderId: link.orderId, requestedBy, reason: `Returned undelivered: ${reason}` });
 }
 
 /** A customer's order has been paid: tell the business there's a new order to accept. */

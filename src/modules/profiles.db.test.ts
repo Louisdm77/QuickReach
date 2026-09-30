@@ -92,15 +92,4 @@ describe.skipIf(!url)("profiles (database)", () => {
     const notCustomer: Actor = { ...me, customerId: null };
     await expect(orders.getMyAddress(notCustomer)).rejects.toThrow();
   });
-
-  it("gives businesses a public profile link", async () => {
-    const orgs = await import("@/modules/organizations/server");
-    const business = await orgs.getPublicBusiness("amala-spot");
-    expect(business?.name).toBeTruthy();
-    expect(await orgs.getPublicBusiness("personal-sends")).toBeNull();
-    expect(await orgs.getPublicBusiness("../etc")).toBeNull();
-
-    const { qrDataUrl } = await import("@/platform/qr");
-    expect(await qrDataUrl("http://localhost:3000/r/abc")).toMatch(/^data:image\/svg\+xml;base64,/);
-  });
 });

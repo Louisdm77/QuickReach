@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { shopOpenNow } from "@/modules/catalog/server";
 import { getActor } from "@/modules/identity/server";
 import { type OrderView, PREP_TIMES } from "@/modules/orders";
 import { listShopOrders } from "@/modules/orders/server";
@@ -32,11 +31,10 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
     if (isAppError(error) && error.kind === "not_found") notFound();
     throw error;
   });
-  const [orders, openNow] = await Promise.all([listShopOrders(actor, business.id), shopOpenNow(business.id)]);
-  const shopOpen = business.sellsOnMarketplace && openNow;
+  const orders = await listShopOrders(actor, business.id);
   const fresh = orders.filter((o) => o.stage === "awaiting_shop");
   const preparing = orders.filter((o) => o.stage === "preparing");
-  const moving = orders.filter((o) => ["finding_rider", "rider_to_shop", "on_the_way", "rider_waiting", "returning"].includes(o.stage));
+  const moving = orders.filter((o) => ["finding_rider", "rider_to_shop", "on_the_way"].includes(o.stage));
   const done = orders.filter((o) => o.stage === "delivered" || o.stage === "cancelled");
   const accept = acceptOrderAction.bind(null, business.id, business.slug);
   const reject = rejectOrderAction.bind(null, business.id, business.slug);
@@ -49,11 +47,11 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
         <h1 className="text-2xl font-bold">Orders</h1>
         <p className="text-fg-muted">Orders customers placed in your shop. They have already paid. This page updates by itself.</p>
       </div>
-      {!shopOpen && (
+      {!business.sellsOnMarketplace && (
         <Alert tone="info">
-          Your shop is closed right now, so customers can&apos;t order.{" "}
+          Your shop is closed, so customers can&apos;t order.{" "}
           <Link className="font-semibold underline" href={`/business/${business.slug}/products`}>
-            Check your opening hours on the Products tab
+            Open it on the Products tab
           </Link>
           .
         </Alert>
@@ -87,7 +85,7 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
           <OrderCard key={o.reference} order={o}>
             {o.deliveryReference && (
               <Link className="text-sm font-semibold text-primary" href={`/business/${business.slug}/deliveries/${o.deliveryReference}`}>
-                {o.stage === "finding_rider" ? "Choose a rider, or see who takes it →" : "See the delivery and the rider →"}
+                See the delivery and the rider →
               </Link>
             )}
           </OrderCard>

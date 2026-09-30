@@ -170,9 +170,9 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const { default: Home } = await import("./home/page");
     expect(await redirectOf(Home())).toBe("/ops");
     const { default: OpsBusinesses } = await import("./ops/businesses/page");
-    expect(await render(OpsBusinesses({ searchParams: Promise.resolve({ view: "pending" }) } as never))).toContain("Screen Test Foods");
+    expect(await render(OpsBusinesses({ searchParams: Promise.resolve({}) } as never))).toContain("Screen Test Foods");
     const { default: OpsRiders } = await import("./ops/riders/page");
-    expect(await render(OpsRiders({ searchParams: Promise.resolve({ view: "pending" }) } as never))).toContain("0803 000 2222");
+    expect(await render(OpsRiders({ searchParams: Promise.resolve({}) } as never))).toContain("0803 000 2222");
     const { default: Overview } = await import("./ops/page");
     expect(await render(Overview())).toContain("waiting for review");
 
@@ -310,7 +310,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const owner = await as(ownerId);
     const catalog = await import("@/modules/catalog/server");
     await catalog.saveProduct(owner, orgId, null, { name: "Screen Test Amala", description: "With ewedu", price: "1800", sizeClass: "small", active: true }, "req_screens");
-    await catalog.saveShopHours(owner, orgId, [0, 1, 2, 3, 4, 5, 6].map((d) => ({ weekday: d, opens: "00:00", closes: "24:00" })), "req_screens");
+    await catalog.setShopOpen(owner, orgId, true, "req_screens");
     const { default: Products } = await import("./business/[slug]/products/page");
     const products = await render(Products({ params: Promise.resolve({ slug }) } as never));
     expect(products).toContain("Your shop is open");
@@ -455,14 +455,6 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     expect(account).toContain("Phone notifications");
     expect(account).toContain("Help and support");
     await support.saveSupportContact(admin, { phone: "", whatsapp: "", email: "", hours: "" }, "req_screens");
-  });
-
-  it("the business profile link and the reviews page render", async () => {
-    await as(adminId);
-    const { default: Reviews } = await import("./ops/reviews/page");
-    expect(await render(Reviews({ searchParams: Promise.resolve({}) } as never))).toContain("Reviews");
-    const { default: BusinessProfile } = await import("./b/[slug]/page");
-    expect(await render(BusinessProfile({ params: Promise.resolve({ slug }) } as never))).toContain("Screen Test Foods");
   });
 
   it("the admin sees everyone on the People page", async () => {

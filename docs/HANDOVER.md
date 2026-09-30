@@ -6,7 +6,29 @@ decisions already made, and what is still open. What is built (and what is
 not) is in [STATUS.md](STATUS.md); the rules are in
 [CONSTITUTION.md](CONSTITUTION.md).
 
-Last updated: 30 September 2026.
+Last updated: 29 September 2026.
+
+## Rollback on 30 September 2026 (read this)
+
+On 30 Sept the owner asked to go back to the code as it was on 29 Sept
+(commit 5359772), because shop pages hung on loading and the admin "Verify
+it's you" step stopped working after that day's changes. The code was restored
+to 5359772 in a new commit (history kept: the 30 Sept work is in commits
+32e1c8e to 76c1658 and can be brought back piece by piece).
+
+The two database migrations from 30 Sept were KEPT, because they are already
+applied to the live database and deployed migrations are never removed:
+`20260930002100_reviews_and_shop_extras.sql` and
+`20260930002200_hours_open_shops.sql`. They only add things (reviews by
+businesses, shop hours table, sold out flag); this code does not use them.
+The live database is at 20260930002200. Running the deploy workflow again is
+safe (nothing new to apply).
+
+Rolled back (to redo carefully, one at a time, checking the live site after
+each): returns after a failed delivery, tidy-up of unpaid items, delivery code
+privacy changes, fuller default admin tabs, send screen blank fix, ratings and
+reviews, shop options/sold out/opening hours, shop QR poster, choosing a rider,
+sender sees both codes, steady nav, error screen and health page changes.
 
 ## The owner and how to work with them
 
@@ -43,9 +65,6 @@ Last updated: 30 September 2026.
 - Tabs show "(n)" counts for things waiting.
 - Phone notifications are web push (no app store app yet). iPhone users must
   "Add to Home Screen" first.
-- Opening hours decide when a shop is open (no switch). Riders have no QR code
-  and there is no in-app scanner (owner's choice); shops have a QR poster.
-- Senders and businesses can choose a rider (kept for them 5 minutes).
 - Customer service: in-app Help page (call, WhatsApp, email buttons plus chat
   style support conversations) and an admin Support inbox.
 - Admin PDF money reports by day or date range, with the company name at the
@@ -98,29 +117,9 @@ Other workflow: **"Grant platform admin"** makes an account a QuickReach admin.
 
 ## Migrations so far
 
-When adding a migration, also update `EXPECTED_MIGRATION` in
-`src/platform/db/schema-version.ts` (a test fails otherwise). The admin
-Overview then warns in red if the live database is behind the app.
-
-
-Up to `20260930002200_hours_open_shops.sql` (reviews by businesses, shop hours,
-sold out; default hours for existing shops; rider profile codes removed). The owner has confirmed running the deploy workflow for
-migrations up to 1700. Assume 1800 onward may still need the owner to run the
-workflow; ask them to run it if unsure (running it again is safe, it only
+Files up to `20260930002200_hours_open_shops.sql` (see the rollback note above; the code in use expects up to `20260929002000_support_and_push.sql`). The owner ran the deploy
+workflow on 30 Sept and the live database has everything up to 2200. Ask them to run it after adding a new migration (running it again is safe, it only
 applies what is missing).
-
-## When the live site misbehaves
-
-- Open `/api/health` on the live site (no sign-in needed). It shows whether the
-  database and sign-in service answer, the database connections, whether the
-  migrations are current, and `pageErrors`: the last errors phones reported
-  from the "Something went wrong" screen (cleaned of emails and numbers).
-- `/api/diag` times the customer home page's database steps and lists what
-  each database connection is doing (query shapes only). WebFetch caches a URL
-  for a while, so a repeat check may show an old answer.
-- An error screen with a "Reference" came from the server (Vercel logs have
-  it). One without a reference happened in the browser; the page reloads
-  itself once (usually a phone holding an old copy of the app after a deploy).
 
 ## Open items to raise with the owner
 

@@ -10,11 +10,16 @@ import { db } from "@/platform/db";
 import { supabaseServer } from "@/platform/supabase";
 import { Alert, buttonClasses, Card, SubmitButton } from "@/ui";
 import { signOutAction } from "../(auth)/actions";
-import { type Area, PageTitle } from "../_components/app-shell";
+import { AppShell, type Area, PageTitle } from "../_components/app-shell";
+import { customerTabs, riderTabs } from "../_components/area-tab-counts";
 import { helpCount } from "../_components/help-count";
 import { PushToggle } from "../_components/push-toggle";
 import { updateBusinessAction, updateProfileAction } from "./actions";
 import { DetailsForm } from "./profile-forms";
+
+async function riderApproved(userId: string): Promise<boolean> {
+  return (await getMyRiderProfile(userId))?.status === "active";
+}
 
 async function firstBusiness(actor: NonNullable<Awaited<ReturnType<typeof getActor>>>, userId: string) {
   const mine = (await listMyBusinesses(userId)).filter((b) => b.status !== "closed");
@@ -56,7 +61,13 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
   ]);
 
   return (
-    <>
+    <AppShell
+      {...(info ? { area: info.area } : {})}
+      homeHref={info?.home ?? "/start"}
+      help={role !== "staff"}
+      helpCount={unreadHelp}
+      {...(role === "customer" ? { tabs: await customerTabs(actor) } : role === "rider" && (await riderApproved(session.userId)) ? { tabs: await riderTabs(actor) } : {})}
+    >
       <PageTitle back={{ href: info?.home ?? "/start", label: info?.label ?? "Back" }}>Account</PageTitle>
       {params.password_updated && <Alert tone="success">Your password has been updated.</Alert>}
 
@@ -142,14 +153,12 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
         </Card>
       )}
 
-
       {pushKey && (
         <Card className="flex flex-col gap-3">
           <h2 className="font-semibold">Phone notifications</h2>
           <PushToggle publicKey={pushKey} variant="full" reason={NOTIFY_REASON[role ?? "customer"]} />
         </Card>
       )}
-
 
       {role !== "staff" && (
         <Link href="/help" className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4">
@@ -182,7 +191,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
           Sign out
         </SubmitButton>
       </form>
-    </>
+    </AppShell>
   );
 }
 

@@ -5,7 +5,6 @@ import type { HomeAddress } from "@/modules/orders";
 import type { Circle } from "@/platform/maps";
 import { format, fromDto } from "@/platform/money";
 import { Alert, Button, Field, LocationPicker } from "@/ui";
-import { scrollAppToTop } from "../../_components/scroll";
 import { searchPlacesAction } from "../../_lib/place-actions";
 import { placeSendAction, quoteSendAction, type SendState } from "../actions";
 
@@ -74,11 +73,10 @@ export function SendForm({ area, defaultName, defaultPhone = "", home = null }: 
     setMissing(null);
     readSummary();
     setStep(next);
-    scrollAppToTop(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  // Hidden steps stay laid out (so their maps keep their size) but take up no height, so the page never has an empty stretch to scroll into.
-  const hidden = (s: Step) => (step === s ? "" : "pointer-events-none invisible absolute -left-[200vw] top-0 max-h-0 w-full overflow-hidden");
+  const hidden = (s: Step) => (step === s ? "" : "pointer-events-none absolute -left-[200vw] top-0 w-full");
 
   return (
     <form ref={form} action={quoteAction} className="relative flex flex-col gap-5" noValidate onChange={readSummary}>

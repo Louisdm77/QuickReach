@@ -15,16 +15,10 @@ export {
   cancelDelivery,
   confirmDropoff,
   confirmPickup,
-  confirmReturn,
   declineJob,
   getRiderDashboard,
   getRiderHistory,
   MAX_CODE_ATTEMPTS,
-  MISSED_REASONS,
-  type MissedReason,
-  reportMissedDropoff,
-  RETURN_WAIT_MIN,
-  startReturn,
   type OpenJob,
   HANDED_BACK_HIDDEN_MIN,
   RELEASE_REASONS,
@@ -60,8 +54,6 @@ export {
   sendRefundAfterCancel,
   startDeliveryCheckout,
 } from "./delivery-payment";
-export { expireUnpaidDeliveries, paidOrStillPaying, UNPAID_EXPIRY_MINUTES } from "./expiry";
-export { type AvailableRider, expireRiderRequests, REQUEST_RIDER_MINUTES, requestRider, type RiderRequest, ridersToChoose } from "./rider-choice";
 export { createOrderDelivery, type OrderDeliveryInput } from "./order-deliveries";
 export { type OrderDeliveryPrice, priceOrderDelivery } from "./requests";
 export {

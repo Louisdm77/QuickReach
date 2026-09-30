@@ -25,7 +25,6 @@ export default async function OpsLayout({ children }: LayoutProps<"/ops">) {
         { href: "/ops/riders", label: "Riders", count: overview ? overview.riders.pendingVerification : 0 },
         { href: "/ops/people", label: "People" },
         { href: "/ops/support", label: "Support", count: tickets },
-        { href: "/ops/reviews", label: "Reviews" },
         { href: "/ops/payouts", label: "Rider pay" },
         { href: "/ops/business-pay", label: "Business pay" },
         { href: "/ops/money", label: "Money" },

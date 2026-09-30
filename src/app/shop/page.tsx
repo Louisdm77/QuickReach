@@ -5,18 +5,14 @@ import { listCities } from "@/modules/geo/server";
 import { getProfile } from "@/modules/identity/server";
 import { pushPublicKey } from "@/modules/notifications/server";
 import { getMyAddress } from "@/modules/orders/server";
-import { shopRatings } from "@/modules/reviews/server";
 import { customerOrGate } from "../_components/customer-gate";
 import { EmptyBox, RiderWithParcel, ShoppingBag } from "../_components/illustrations";
 import { PushToggle } from "../_components/push-toggle";
-import { RatingBadge } from "../_components/stars";
-import { sendTextsSoon } from "../_lib/send-texts";
 
 export const metadata: Metadata = { title: "Home" };
 
 /** The customer's home: send a package, or order from verified shops in their city. */
 export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
-  sendTextsSoon(); // background jobs: queued messages and tidy-up
   const { actor, gate } = await customerOrGate("/shop");
   if (!actor) return gate;
   const query = await searchParams;
@@ -33,7 +29,6 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
   const firstName = profile?.displayName.split(" ")[0] ?? "";
 
   const kinds = [...new Set(shops.map((s) => s.kind))].slice(0, 8);
-  const ratings = await shopRatings(shops.map((s) => s.id)).catch(() => new Map());
   const cityParam = city ? `city=${city.id}&` : "";
 
   return (
@@ -174,21 +169,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
                 </span>
               </div>
               <div className="flex flex-col gap-0.5 px-4 py-3">
-                <span className="flex items-center justify-between gap-2">
-                  <span className="text-base font-bold">{s.name}</span>
-                  <RatingBadge average={ratings.get(s.id)?.average ?? null} count={ratings.get(s.id)?.count ?? 0} />
-                </span>
-                {s.openNow ? (
-                  <span className="flex items-center gap-1.5 text-xs font-bold text-success">
-                    <span className="h-2 w-2 rounded-full bg-success" aria-hidden />
-                    Open now
-                  </span>
-                ) : (
-                  <span className="flex items-center gap-1.5 text-xs font-bold text-danger">
-                    <span className="h-2 w-2 rounded-full bg-danger" aria-hidden />
-                    Closed{s.opensNext ? ` · opens ${s.opensNext}` : ""}
-                  </span>
-                )}
+                <span className="text-base font-bold">{s.name}</span>
                 <span className="text-sm text-fg-muted">
                   {s.kind}
                   {s.area ? ` · ${s.area}` : ""} · {s.productCount} {s.productCount === 1 ? "item" : "items"}

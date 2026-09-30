@@ -12,7 +12,6 @@ const time = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digi
 const OUTCOME: Record<RiderHistoryItem["outcome"], [string, string]> = {
   delivered: ["Delivered", "bg-success/15 text-success"],
   in_progress: ["In progress", "bg-info/15 text-info"],
-  returned: ["Returned (paid)", "bg-warning/15 text-warning"],
   handed_back: ["Handed back", "bg-surface text-fg-muted"],
   cancelled: ["Cancelled by business", "bg-surface text-fg-muted"],
 };

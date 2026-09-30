@@ -47,10 +47,8 @@ export function AppShell({
   const width = wide ? "max-w-6xl" : "max-w-2xl";
   const bottomBar = Boolean(tabs && tabs.length <= BOTTOM_BAR_MAX && tabs.every((t) => t.icon));
   return (
-    // The page scrolls inside <main>, between a header and a tab bar that never move
-    // (the phone's own address bar doesn't pop in and out and push them around).
-    <div className="flex h-dvh flex-col overflow-hidden bg-surface">
-      <header className="z-10 shrink-0 border-b border-border bg-bg">
+    <div className="flex min-h-full flex-1 flex-col bg-surface">
+      <header className="sticky top-0 z-10 border-b border-border bg-bg/95 backdrop-blur">
         <div className={`mx-auto flex w-full ${width} items-center justify-between gap-3 px-4 py-2.5`}>
           <div className="flex min-w-0 items-center gap-2.5">
             <Logo href={homeHref} />
@@ -68,9 +66,7 @@ export function AppShell({
           </div>
         )}
       </header>
-      <div data-app-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <main className={`mx-auto flex w-full ${width} flex-col gap-5 px-4 pb-8 pt-5`}>{children}</main>
-      </div>
+      <main className={`mx-auto flex w-full ${width} flex-1 flex-col gap-5 px-4 pt-5 ${bottomBar ? "pb-28 lg:pb-8" : "pb-8"}`}>{children}</main>
       {bottomBar && tabs && <BottomTabs tabs={tabs} label={`${area ?? "Main"} sections`} />}
     </div>
   );

@@ -57,12 +57,4 @@ describe.skipIf(!url)("people list (database)", () => {
       select after_state from platform.audit_log where action = 'people.exported' and actor_id = ${staff.userId} order by occurred_at desc limit 1`;
     expect(audit?.after_state.count).toBe(2);
   });
-
-  it("runs the tidy-up jobs at most once every few minutes", async () => {
-    await sql`delete from platform.settings where key = 'housekeeping.last_run'`;
-    expect((await ops.runHousekeeping("req")).ran).toBe(true);
-    expect((await ops.runHousekeeping("req")).ran).toBe(false);
-    await sql`update platform.settings set value = to_jsonb(now() - interval '10 minutes') where key = 'housekeeping.last_run'`;
-    expect((await ops.runHousekeeping("req")).ran).toBe(true);
-  });
 });

@@ -192,29 +192,6 @@ export async function requestFullRefund(
   return { refundId: refund!.id, reference: intent.provider_reference, amountMinor: intent.amount_minor };
 }
 
-/**
- * An order that came back undelivered: the customer gets the item money back.
- * The delivery fee is kept (the rider made the trip there and back).
- */
-export async function requestItemsRefund(
-  tx: Tx,
-  input: { orderId: string; requestedBy: string; reason: string },
-): Promise<{ refundId: string; reference: string; amountMinor: bigint } | null> {
-  const [intent] = await tx<IntentRow[]>`
-    select id, organization_id, delivery_id, order_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at
-    from finance.payment_intents where order_id = ${input.orderId} and status = 'successful' for update`;
-  if (!intent) return null;
-  const { items } = await orderSplit(tx, input.orderId);
-  if (items <= 0n) return null;
-  const [refund] = await tx<{ id: string; amount_minor: bigint }[]>`
-    insert into finance.refunds (payment_intent_id, organization_id, currency, amount_minor, reason, status, idempotency_key, requested_by)
-    values (${intent.id}, ${intent.organization_id}, ${intent.currency}, ${items}, ${input.reason}, 'requested',
-            ${`refund:${intent.id}:items`}, ${input.requestedBy})
-    on conflict (idempotency_key) do update set reason = finance.refunds.reason
-    returning id, amount_minor`;
-  return { refundId: refund!.id, reference: intent.provider_reference, amountMinor: refund!.amount_minor };
-}
-
 export async function markRefundSent(tx: Tx, refundId: string, providerRefundId: string): Promise<void> {
   await tx`update finance.refunds set status = 'processing', provider_refund_id = ${providerRefundId} where id = ${refundId} and status = 'requested'`;
 }

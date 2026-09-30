@@ -2,25 +2,20 @@
 
 import { revalidatePath } from "next/cache";
 import { productSchema } from "@/modules/catalog";
-import { archiveProduct, finishProductImageUpload, saveProduct, saveShopHours, startProductImageUpload } from "@/modules/catalog/server";
+import { archiveProduct, finishProductImageUpload, saveProduct, setShopOpen, startProductImageUpload } from "@/modules/catalog/server";
 import { getActor } from "@/modules/identity/server";
 import { isAppError } from "@/platform/errors";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formChecked, formText, formValues, zodFieldErrors } from "../_lib/form-state";
 
-const FIELDS = ["name", "description", "price", "sizeClass", "options"] as const;
+const FIELDS = ["name", "description", "price", "sizeClass"] as const;
 
 /** Add or edit a product. The business and product ids are bound on the server. */
 export async function saveProductAction(organizationId: string, slug: string, productId: string | null, _prev: FormState, form: FormData): Promise<FormState> {
   const actor = await getActor();
   if (!actor) return { error: "Please sign in again." };
   const values = formValues(form, FIELDS);
-  const parsed = productSchema.safeParse({
-    ...values,
-    price: (values.price ?? "").replaceAll(",", ""),
-    active: formChecked(form, "active"),
-    soldOut: formChecked(form, "soldOut"),
-  });
+  const parsed = productSchema.safeParse({ ...values, price: (values.price ?? "").replaceAll(",", ""), active: formChecked(form, "active") });
   if (!parsed.success) return { fieldErrors: zodFieldErrors(parsed.error), values };
   try {
     await saveProduct(actor, organizationId, productId, parsed.data, await currentRequestId());
@@ -43,6 +38,17 @@ export async function archiveProductAction(organizationId: string, slug: string,
   return { ok: true, message: "Removed." };
 }
 
+export async function setShopOpenAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await getActor();
+  if (!actor) return { error: "Please sign in again." };
+  try {
+    await setShopOpen(actor, organizationId, formText(form, "open") === "1", await currentRequestId());
+  } catch (error) {
+    return errorToFormState(error, { operation: "set_shop_open" });
+  }
+  revalidatePath(`/business/${slug}`, "layout");
+  return { ok: true };
+}
 
 type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -66,20 +72,4 @@ export async function finishProductPhotoAction(organizationId: string, slug: str
   }
   revalidatePath(`/business/${slug}/products`);
   return { ok: true };
-}
-
-/** Opening hours: for each day, open or closed and the times. */
-export async function saveShopHoursAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
-  const actor = await getActor();
-  if (!actor) return { error: "Please sign in again." };
-  const hours = [0, 1, 2, 3, 4, 5, 6]
-    .filter((d) => formText(form, `open${d}`) === "1")
-    .map((d) => ({ weekday: d, opens: formText(form, `opens${d}`), closes: formText(form, `closes${d}`) }));
-  try {
-    await saveShopHours(actor, organizationId, hours, await currentRequestId());
-  } catch (error) {
-    return errorToFormState(error, { operation: "save_shop_hours" });
-  }
-  revalidatePath(`/business/${slug}`, "layout");
-  return { ok: true, message: "Opening hours saved. Your shop opens and closes by itself at these times." };
 }

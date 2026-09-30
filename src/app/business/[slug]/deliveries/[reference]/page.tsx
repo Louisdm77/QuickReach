@@ -5,19 +5,14 @@ import { getActor } from "@/modules/identity/server";
 import { coreEnv } from "@/platform/config/env";
 import { currentRequestId } from "@/platform/request";
 import { SIZE_OPTIONS } from "@/modules/logistics";
-import { confirmDeliveryPayment, getOrganizationDelivery, REQUEST_RIDER_MINUTES, ridersToChoose } from "@/modules/logistics/server";
+import { confirmDeliveryPayment, getOrganizationDelivery } from "@/modules/logistics/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
-import { businessRiderRating } from "@/modules/reviews/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, Card, DeliveryProgress, DeliveryStatusBadge, deliveryStatusLabel, MapView } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../../../_components/action-button";
-import { cancelDeliveryAction, payForDeliveryAction, requestBusinessRiderAction } from "../../../delivery-actions";
-import { RatingForm } from "../../../../_components/rating-form";
-import { RiderPicker } from "../../../../_components/rider-picker";
-import { Stars } from "../../../../_components/stars";
-import { rateBusinessRiderAction } from "../../../../_lib/rating-actions";
+import { cancelDeliveryAction, payForDeliveryAction } from "../../../delivery-actions";
 import { sendTextsSoon } from "../../../../_lib/send-texts";
 
 export const metadata: Metadata = { title: "Delivery" };
@@ -41,8 +36,6 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
     paymentCheck = await confirmDeliveryPayment(actor, business.id, reference, await currentRequestId()).catch(() => "error" as const);
   }
   const d = await getOrganizationDelivery(actor, business.id, reference).catch(orNotFound);
-  const rating = d.status === "delivered" ? await businessRiderRating(actor, business.id, reference).catch(() => null) : null;
-  const choice = d.status === "searching_for_driver" ? await ridersToChoose(actor, reference, { organizationId: business.id }).catch(() => null) : null;
   const dropoff = d.stops.find((s) => s.kind === "dropoff");
   const trackingUrl = `${coreEnv().APP_URL}/t/${d.trackingToken}`;
 
@@ -68,13 +61,13 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
 
       {paymentCheck === "paid" && d.status !== "pending" && (
         <Alert tone="success" title="Payment received">
-          We&apos;re finding a rider now. Send your customer the tracking link below.
+          We&apos;re finding a rider now. Share the delivery code with your customer.
         </Alert>
       )}
       {d.status === "pending" && d.payment.status === "unpaid" && (
         <Card className="flex flex-col gap-3 border-primary/50">
           <p className="text-lg font-bold">Pay {format(fromDto(d.fee))} to send a rider</p>
-          <p className="text-sm text-fg-muted">Pay by card, bank transfer or USSD on Paystack&apos;s secure page. A rider is sent as soon as the payment is confirmed. Deliveries not paid within an hour are cancelled automatically.</p>
+          <p className="text-sm text-fg-muted">Pay by card, bank transfer or USSD on Paystack&apos;s secure page. A rider is sent as soon as the payment is confirmed.</p>
           {query.payment === "retry" && <Alert tone="warning">We couldn&apos;t open the payment page. Please try again.</Alert>}
           {query.payment === "return" && paymentCheck !== "paid" && (
             <Alert tone="info">{paymentCheck === "failed" ? "The payment didn't go through. You can try again." : "We haven't received the payment yet. If you've paid, this page updates in a minute."}</Alert>
@@ -86,78 +79,49 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
       {d.payment.status === "refund_pending" && <Alert tone="info">Your refund is on its way. It can take a few days to reach your account.</Alert>}
       {d.payment.status === "refunded" && <Alert tone="success">Refunded in full.</Alert>}
 
-      {d.missed && d.status === "failed" && (
-        <Alert tone="warning" title="The rider can't reach your customer">
-          {d.missed.reason}. Please call {d.recipientName} and ask them to come out. If nobody comes in about 10 minutes, the rider brings the package back to you.
-        </Alert>
-      )}
-      {d.missed && d.status === "returning" && (
-        <Alert tone="warning" title="Coming back to you">
-          It couldn&apos;t be delivered ({d.missed.reason.toLowerCase()}). When the rider arrives, take the package back and give them your pickup code. The delivery fee
-          isn&apos;t refunded, because the rider made the trip.
-        </Alert>
-      )}
-      {d.missed && d.status === "returned" && <Alert tone="info" title="Returned to you">It couldn&apos;t be delivered: {d.missed.reason.toLowerCase()}.</Alert>}
-
       {query.created && (
         <Alert tone="success" title="Delivery booked">
-          We&apos;re finding a rider. Send your customer the tracking link below: their delivery code is on it.
+          We&apos;re finding a rider. Share the delivery code with your customer now.
         </Alert>
       )}
 
-      {d.pickupCode && (
-        <Card className="flex flex-col gap-1">
-          <p className="text-sm text-fg-muted">Pickup code</p>
-          <p className="font-mono text-3xl font-bold tracking-widest">{d.pickupCode}</p>
-          <p className="text-xs text-fg-muted">
-            {d.status === "failed" || d.status === "returning" ? "Give it to the rider when they bring the package back." : "Give it to the rider when you hand over the package."}
-          </p>
-        </Card>
+      {(d.pickupCode || d.dropoffCode) && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {d.pickupCode && (
+            <Card className="flex flex-col gap-1">
+              <p className="text-sm text-fg-muted">Pickup code</p>
+              <p className="font-mono text-3xl font-bold tracking-widest">{d.pickupCode}</p>
+              <p className="text-xs text-fg-muted">Give it to the rider when you hand over the package.</p>
+            </Card>
+          )}
+          {d.dropoffCode && (
+            <Card className="flex flex-col gap-1">
+              <p className="text-sm text-fg-muted">Delivery code</p>
+              <p className="font-mono text-3xl font-bold tracking-widest">{d.dropoffCode}</p>
+              <p className="text-xs text-fg-muted">Your customer sees this code on their tracking link (and gets it by text). They give it to the rider when they receive the package.</p>
+              {dropoff && (
+                <a
+                  className="mt-1 text-sm font-medium text-primary underline"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  href={`https://wa.me/${dropoff.contactPhone.replace("+", "")}?text=${encodeURIComponent(
+                    `Hello ${d.recipientName}, your order from ${business.name} is on its way with QuickReach. Follow it here, and you'll see your delivery code to give the rider: ${trackingUrl}`,
+                  )}`}
+                >
+                  Send the tracking link on WhatsApp
+                </a>
+              )}
+            </Card>
+          )}
+        </div>
       )}
 
       {!["delivered", "cancelled", "returned", "dispute_resolved"].includes(d.status) && (
         <Card className="flex flex-col gap-2 text-sm">
           <p className="font-semibold">Tracking link for your customer</p>
           <p className="break-all rounded-[var(--radius-md)] bg-surface px-3 py-2 font-mono text-xs">{trackingUrl}</p>
-          <p className="text-fg-muted">
-            They see the rider on a map, and their delivery code (only they can see it; they give it to the rider when the package arrives). We also text it to them.
-          </p>
-          {dropoff && (
-            <a
-              className="font-bold text-primary underline"
-              target="_blank"
-              rel="noopener noreferrer"
-              href={`https://wa.me/${dropoff.contactPhone.replace("+", "")}?text=${encodeURIComponent(
-                `Hello ${d.recipientName}, your order from ${business.name} is on its way with QuickReach. Follow it here, and you'll see your delivery code to give the rider: ${trackingUrl}`,
-              )}`}
-            >
-              Send the tracking link on WhatsApp
-            </a>
-          )}
+          <p className="text-fg-muted">They see the rider on a map and their delivery code there. It&apos;s included when you tap &quot;Send the tracking link on WhatsApp&quot; above.</p>
         </Card>
-      )}
-
-      {rating?.canRate && rating.rating === null && (
-        <RatingForm
-          action={rateBusinessRiderAction.bind(null, business.id, d.reference)}
-          pickers={[{ name: "rating", label: `How was the rider${rating.riderName ? `, ${rating.riderName}` : ""}?` }]}
-          title="Rate the rider"
-        />
-      )}
-      {rating?.rating != null && (
-        <p className="flex items-center gap-2 text-sm">
-          You rated {rating.riderName ?? "the rider"} <Stars rating={rating.rating} />
-        </p>
-      )}
-
-      {choice && (
-        <RiderPicker
-          riders={choice.riders}
-          requested={choice.requested}
-          reference={d.reference}
-          action={requestBusinessRiderAction.bind(null, business.id, business.slug)}
-          minutes={REQUEST_RIDER_MINUTES}
-        />
       )}
 
       {d.rider ? (

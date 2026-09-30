@@ -10,7 +10,7 @@ import { OrderStageBadge } from "../_components/order-stage";
 export const metadata: Metadata = { title: "My orders" };
 
 const when = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" });
-const LIVE = ["awaiting_shop", "preparing", "finding_rider", "rider_to_shop", "on_the_way", "rider_waiting", "returning"];
+const LIVE = ["awaiting_shop", "preparing", "finding_rider", "rider_to_shop", "on_the_way"];
 
 export default async function MyOrdersPage() {
   const { actor, gate } = await customerOrGate("/orders");

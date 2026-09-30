@@ -2,9 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getActor } from "@/modules/identity/server";
 import { getOperationsOverview, launchReadiness } from "@/modules/operations/server";
-import { appliedMigration, EXPECTED_MIGRATION } from "@/platform/db";
 import { Alert, Card } from "@/ui";
-import { sendTextsSoon } from "../_lib/send-texts";
 
 export const metadata: Metadata = { title: "Overview" };
 
@@ -21,30 +19,17 @@ function Stat({ label, value, note, attention = false }: { label: string; value:
 }
 
 export default async function OpsOverviewPage() {
-  sendTextsSoon(); // background jobs: queued messages and tidy-up
   const actor = await getActor();
   if (!actor) return null; // the layout already guarantees a staff actor
-
-  const applied = await appliedMigration();
-  const behind = applied !== null && applied < EXPECTED_MIGRATION;
-  const behindAlert = behind ? (
-    <Alert tone="danger" title="The live database needs updating">
-      The app is newer than the database, so some pages will fail. On GitHub, open Actions, then &quot;Deploy database migrations&quot;, then Run workflow, and choose
-      the database this site uses. (Database is at {applied}; the app needs {EXPECTED_MIGRATION}.)
-    </Alert>
-  ) : null;
 
   let overview;
   try {
     overview = await getOperationsOverview(actor);
   } catch {
     return (
-      <>
-      {behindAlert}
       <Alert tone="info" title="Nothing to show for your role yet">
         Your role&apos;s tools (support, compliance or finance) will appear here as they are built.
       </Alert>
-      </>
     );
   }
 
@@ -64,7 +49,6 @@ export default async function OpsOverviewPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      {behindAlert}
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h1 className="text-2xl font-bold">Overview</h1>

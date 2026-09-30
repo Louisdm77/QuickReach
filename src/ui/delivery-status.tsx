@@ -7,7 +7,7 @@ const LABELS: Record<string, { label: string; tone: string }> = {
   picked_up: { label: "Picked up", tone: "bg-info/15 text-info" },
   in_transit: { label: "On the way to customer", tone: "bg-info/15 text-info" },
   delivered: { label: "Delivered", tone: "bg-success/15 text-success" },
-  failed: { label: "Rider can't reach the receiver", tone: "bg-warning/15 text-warning" },
+  failed: { label: "Delivery attempt failed", tone: "bg-danger/15 text-danger" },
   returning: { label: "Returning to you", tone: "bg-warning/15 text-warning" },
   returned: { label: "Returned", tone: "bg-surface text-fg-muted" },
   cancelled: { label: "Cancelled", tone: "bg-surface text-fg-muted" },

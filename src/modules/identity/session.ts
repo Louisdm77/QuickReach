@@ -23,13 +23,7 @@ export type Session = {
  */
 export const getSession = cache(async (): Promise<Session | null> => {
   const supabase = await supabaseServer();
-  // A slow sign-in service must not leave pages loading forever: after 10
-  // seconds this fails, and the page shows its error screen with "Try again".
-  const result = await Promise.race([
-    supabase.auth.getClaims(),
-    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("sign-in check timed out")), 10_000)),
-  ]);
-  const { data, error } = result;
+  const { data, error } = await supabase.auth.getClaims();
   if (error || !data?.claims?.sub) return null;
   const claims = data.claims as { sub: string; email?: string; aal?: string; amr?: unknown };
   return {

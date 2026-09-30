@@ -1,19 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getShopHours, isOpenAt, listProducts, nextOpening } from "@/modules/catalog/server";
-import { listShopReviews, shopRatings } from "@/modules/reviews/server";
+import { listProducts } from "@/modules/catalog/server";
 import { getActor } from "@/modules/identity/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
-import { coreEnv } from "@/platform/config/env";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto, toMajorString } from "@/platform/money";
-import { qrDataUrl } from "@/platform/qr";
-import { Alert, buttonClasses, Card } from "@/ui";
+import { Alert, Card } from "@/ui";
 import { ActionButton } from "../../../_components/action-button";
-import { ShareProfile } from "../../../_components/share-profile";
-import { RatingBadge, Stars } from "../../../_components/stars";
-import { HoursForm, ProductForm, ProductPhoto } from "../../_components/product-forms";
-import { archiveProductAction, saveProductAction, saveShopHoursAction } from "../../product-actions";
+import { ProductForm, ProductPhoto } from "../../_components/product-forms";
+import { archiveProductAction, saveProductAction, setShopOpenAction } from "../../product-actions";
 
 export const metadata: Metadata = { title: "Products" };
 
@@ -26,96 +21,35 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
     if (isAppError(error) && error.kind === "not_found") notFound();
     throw error;
   });
-  const [products, hours, ratings, reviews] = await Promise.all([
-    listProducts(actor, business.id),
-    getShopHours(business.id),
-    shopRatings([business.id]),
-    listShopReviews(business.id, 5),
-  ]);
-  const rating = ratings.get(business.id) ?? { average: null, count: 0 };
-  const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const live = products.filter((p) => p.active && !p.soldOut).length;
-  const now = new Date();
-  const openNow = hours.length > 0 && isOpenAt(hours, now);
-  const opensNext = nextOpening(hours, now);
-  const profileUrl = `${coreEnv().APP_URL}/b/${business.slug}`;
-  const qr = await qrDataUrl(profileUrl);
-  const hoursText =
-    hours.length === 0
-      ? "Not set yet"
-      : hours.length === 7 && hours.every((h) => h.opens === "00:00" && h.closes === "24:00")
-        ? "Open 24 hours, every day"
-        : hours.map((h) => `${DAY[h.weekday]} ${h.opens}-${h.closes === "24:00" ? "24:00" : h.closes}`).join(" · ");
+  const products = await listProducts(actor, business.id);
+  const open = business.sellsOnMarketplace;
+  const live = products.filter((p) => p.active).length;
 
   return (
     <>
-      <Card className={`flex flex-col gap-2 ${openNow ? "border-success/50 bg-success/5" : ""}`}>
+      <Card className={`flex flex-col gap-3 ${open ? "border-success/50 bg-success/5" : ""}`}>
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-lg font-bold">{hours.length === 0 ? "Set your opening hours to open your shop" : openNow ? "Your shop is open now" : "Your shop is closed now"}</p>
+            <p className="text-lg font-bold">{open ? "Your shop is open" : "Your shop is closed"}</p>
             <p className="text-sm text-fg-muted">
-              {hours.length === 0
-                ? "Your shop opens and closes by itself at the times you set below."
-                : openNow
-                  ? `Customers can order your ${live} available ${live === 1 ? "product" : "products"}.`
-                  : `It opens by itself${opensNext ? ` ${opensNext}` : ""}.`}
+              {open
+                ? `Customers can find you and order your ${live} available ${live === 1 ? "product" : "products"}.`
+                : "Open it to let customers find your business and order from you."}
             </p>
           </div>
-          <span className={`mt-1.5 h-3 w-3 shrink-0 rounded-full ${openNow ? "bg-success" : "bg-border"}`} aria-hidden />
+          <span className={`mt-1.5 h-3 w-3 shrink-0 rounded-full ${open ? "bg-success" : "bg-border"}`} aria-hidden />
         </div>
-        <p className="flex items-center gap-2 text-sm">
-          Your rating: <RatingBadge average={rating.average} count={rating.count} />
-        </p>
-        {business.status !== "active" && <Alert tone="info">Customers see your shop once QuickReach has verified your business.</Alert>}
-      </Card>
-
-      <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-4" open={hours.length === 0}>
-        <summary className="flex cursor-pointer flex-col gap-0.5 font-semibold">
-          <span>Opening hours</span>
-          <span className="text-sm font-normal text-fg-muted">{hoursText}</span>
-        </summary>
-        <div className="mt-4">
-          <HoursForm action={saveShopHoursAction.bind(null, business.id, business.slug)} initial={hours} />
-        </div>
-      </details>
-
-      <section className="flex flex-col gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4" aria-labelledby="ratings-h">
-        <div className="flex items-center justify-between gap-3">
-          <h2 id="ratings-h" className="font-semibold">
-            Customer ratings
-          </h2>
-          <RatingBadge average={rating.average} count={rating.count} />
-        </div>
-        {reviews.length === 0 ? (
-          <p className="text-sm text-fg-muted">No ratings yet. Customers rate your shop after their order is delivered.</p>
-        ) : (
-          <ul className="flex flex-col gap-2 text-sm">
-            {reviews.map((r, i) => (
-              <li key={i} className="flex flex-col gap-0.5 border-t border-border pt-2">
-                <span className="flex items-center justify-between gap-2">
-                  <Stars rating={r.rating} />
-                  <span className="text-xs text-fg-muted">{r.author}</span>
-                </span>
-                {r.comment && <span>{r.comment}</span>}
-              </li>
-            ))}
-          </ul>
+        {business.status !== "active" && (
+          <Alert tone="info">Customers see your shop once QuickReach has verified your business.</Alert>
         )}
-      </section>
-
-      <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-4">
-        <summary className="flex cursor-pointer flex-col gap-0.5 font-semibold">
-          <span>Your shop&apos;s QR code</span>
-          <span className="text-sm font-normal text-fg-muted">Print it for your counter, or share the link with customers.</span>
-        </summary>
-        <div className="mt-4 flex flex-col gap-3">
-          <ShareProfile url={profileUrl} qr={qr} name={business.name} what={business.name} />
-          <a href={`/business/${business.slug}/qr-poster`} className={buttonClasses("primary", true)} download>
-            Download poster to print (PDF)
-          </a>
-          <p className="text-xs text-fg-muted">Customers scan it with their phone camera and land on your shop, ready to order.</p>
-        </div>
-      </details>
+        <ActionButton
+          action={setShopOpenAction.bind(null, business.id, business.slug)}
+          hidden={{ open: open ? "0" : "1" }}
+          label={open ? "Close my shop" : "Open my shop"}
+          pendingLabel="Saving..."
+          variant={open ? "secondary" : "primary"}
+        />
+      </Card>
 
       <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-4" open={products.length === 0}>
         <summary className="cursor-pointer font-semibold text-primary">+ Add a product</summary>
@@ -143,12 +77,7 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
                   <p className="shrink-0 font-bold tabular-nums">{format(fromDto(p.price))}</p>
                 </div>
                 {p.description && <p className="text-sm text-fg-muted">{p.description}</p>}
-                {p.options.length > 0 && (
-                  <p className="text-xs text-fg-muted">Options: {p.options.map((o) => `${o.name} ${format(fromDto(o.price))}`).join(" · ")}</p>
-                )}
-                <p className={`text-xs font-semibold ${p.soldOut ? "text-danger" : p.active ? "text-success" : "text-fg-muted"}`}>
-                  {p.soldOut ? "Sold out" : p.active ? "Available" : "Hidden from customers"}
-                </p>
+                <p className={`text-xs font-semibold ${p.active ? "text-success" : "text-fg-muted"}`}>{p.active ? "Available" : "Hidden from customers"}</p>
                 <ProductPhoto organizationId={business.id} slug={business.slug} productId={p.id} hasPhoto={Boolean(p.imageUrl)} />
               </div>
             </div>
@@ -157,15 +86,7 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
               <div className="mt-3 flex flex-col gap-3">
                 <ProductForm
                   action={saveProductAction.bind(null, business.id, business.slug, p.id)}
-                  initial={{
-                    name: p.name,
-                    description: p.description,
-                    price: toMajorString(fromDto(p.price)).replace(/\.00$/, ""),
-                    sizeClass: p.sizeClass,
-                    active: p.active,
-                    soldOut: p.soldOut,
-                    options: p.options.map((o) => `${o.name}, ${toMajorString(fromDto(o.price)).replace(/\.00$/, "")}`).join("\n"),
-                  }}
+                  initial={{ name: p.name, description: p.description, price: toMajorString(fromDto(p.price)).replace(/\.00$/, ""), sizeClass: p.sizeClass, active: p.active }}
                   submitLabel="Save changes"
                 />
                 <ActionButton

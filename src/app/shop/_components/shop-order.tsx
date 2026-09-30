@@ -28,7 +28,6 @@ export function ShopOrder({
   defaultName,
   defaultPhone = "",
   home = null,
-  closed = false,
 }: {
   slug: string;
   shopName: string;
@@ -39,8 +38,6 @@ export function ShopOrder({
   /** Filled in from the customer's profile and saved address. */
   defaultPhone?: string;
   home?: HomeAddress | null;
-  /** Closed right now (opening hours): products show, but can't be added. */
-  closed?: boolean;
 }) {
   const [cart, setCart] = useState<Cart>({});
   const [quoted, quoteAction, quoting] = useActionState(
@@ -55,26 +52,19 @@ export function ShopOrder({
   const v = latest.values;
   const e = latest.fieldErrors;
 
-  // Every orderable choice: each product's main price and its options.
-  const choices = products
-    .filter((p) => !p.soldOut)
-    .flatMap((p) => [
-      { variantId: p.variantId, name: p.name, price: p.price },
-      ...p.options.map((o) => ({ variantId: o.variantId, name: `${p.name} (${o.name})`, price: o.price })),
-    ]);
-  const lines = choices
-    .filter((c) => (cart[c.variantId] ?? 0) > 0)
-    .map((c) => ({ choice: c, quantity: cart[c.variantId] ?? 0 }));
+  const lines = products
+    .filter((p) => (cart[p.variantId] ?? 0) > 0)
+    .map((p) => ({ product: p, quantity: cart[p.variantId] ?? 0 }));
   const items = JSON.stringify(
     lines.map((l) => ({
-      variantId: l.choice.variantId,
+      variantId: l.product.variantId,
       quantity: l.quantity,
     })),
   );
   const count = lines.reduce((n, l) => n + l.quantity, 0);
   const currency = (products[0]?.price.currency ?? "NGN") as CurrencyCode;
   const subtotal = lines.reduce(
-    (sum, l) => sum + fromDto(l.choice.price).amountMinor * BigInt(l.quantity),
+    (sum, l) => sum + fromDto(l.product.price).amountMinor * BigInt(l.quantity),
     0n,
   );
   // A price is only good for exactly the cart it was worked out for.
@@ -99,7 +89,7 @@ export function ShopOrder({
           aria-label={`${shopName} products`}
         >
           {products.map((p) => {
-            const qty = [p.variantId, ...p.options.map((o) => o.variantId)].reduce((n, id) => n + (cart[id] ?? 0), 0);
+            const qty = cart[p.variantId] ?? 0;
             return (
               <li
                 key={p.id}
@@ -126,31 +116,47 @@ export function ShopOrder({
                       {p.description}
                     </p>
                   )}
-                  {p.soldOut ? (
-                    <div className="mt-auto flex items-center justify-between gap-2">
-                      <span className="font-bold tabular-nums text-fg-muted line-through">
-                        {format(fromDto(p.price), "en-NG", { hideZeroMinor: true })}
+                  <div className="mt-auto flex items-center justify-between gap-2">
+                    <span className="font-bold tabular-nums">
+                      {format(fromDto(p.price), "en-NG", {
+                        hideZeroMinor: true,
+                      })}
+                    </span>
+                    {qty === 0 ? (
+                      <Button
+                        type="button"
+                        onClick={() => change(p.variantId, 1)}
+                        aria-label={`Add ${p.name}`}
+                      >
+                        Add
+                      </Button>
+                    ) : (
+                      <span className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => change(p.variantId, -1)}
+                          aria-label={`One less ${p.name}`}
+                        >
+                          −
+                        </Button>
+                        <span
+                          className="min-w-6 text-center font-bold tabular-nums"
+                          aria-live="polite"
+                        >
+                          {qty}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => change(p.variantId, 1)}
+                          aria-label={`One more ${p.name}`}
+                        >
+                          +
+                        </Button>
                       </span>
-                      <span className="rounded-full bg-surface px-2.5 py-1 text-xs font-bold text-fg-muted">Sold out</span>
-                    </div>
-                  ) : (
-                    <div className="mt-auto flex flex-col gap-2">
-                      {[{ variantId: p.variantId, label: p.options.length ? "Regular" : null, price: p.price }, ...p.options.map((o) => ({ variantId: o.variantId, label: o.name, price: o.price }))].map((c) => (
-                        <div key={c.variantId} className="flex items-center justify-between gap-2">
-                          <span className="font-bold tabular-nums">
-                            {c.label && <span className="mr-1.5 font-normal text-fg-muted">{c.label}</span>}
-                            {format(fromDto(c.price), "en-NG", { hideZeroMinor: true })}
-                          </span>
-                          <QtyButtons
-                            qty={cart[c.variantId] ?? 0}
-                            name={c.label ? `${p.name} (${c.label})` : p.name}
-                            disabled={closed}
-                            onChange={(by) => change(c.variantId, by)}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               </li>
             );
@@ -315,29 +321,5 @@ export function ShopOrder({
         </form>
       )}
     </>
-  );
-}
-
-/** Add, or − n + once something is in the cart. */
-function QtyButtons({ qty, name, disabled, onChange }: { qty: number; name: string; disabled: boolean; onChange: (by: number) => void }) {
-  if (qty === 0) {
-    return (
-      <Button type="button" onClick={() => onChange(1)} aria-label={`Add ${name}`} disabled={disabled}>
-        Add
-      </Button>
-    );
-  }
-  return (
-    <span className="flex items-center gap-2">
-      <Button type="button" variant="secondary" onClick={() => onChange(-1)} aria-label={`One less ${name}`}>
-        −
-      </Button>
-      <span className="min-w-6 text-center font-bold tabular-nums" aria-live="polite">
-        {qty}
-      </span>
-      <Button type="button" variant="secondary" onClick={() => onChange(1)} aria-label={`One more ${name}`}>
-        +
-      </Button>
-    </span>
   );
 }

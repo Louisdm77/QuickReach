@@ -17,10 +17,6 @@ const display = localFont({
   display: "swap",
 });
 
-// A page that somehow can't finish is stopped after a minute (the phone then
-// shows the error screen, which reloads once) instead of loading for minutes.
-export const maxDuration = 60;
-
 export const metadata: Metadata = {
   title: { default: "QuickReach", template: "%s · QuickReach" },
   description: "Commerce, fulfillment and delivery infrastructure for businesses.",

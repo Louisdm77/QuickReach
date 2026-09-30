@@ -2,17 +2,8 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import type { JSONValue } from "postgres";
 import { type Actor, authorize } from "@/modules/access";
-import { shopOpenNow } from "@/modules/catalog/server";
 import { assertCanBecome } from "@/modules/identity/server";
-import {
-  confirmChargeByReference,
-  createOrderDelivery,
-  paidOrStillPaying,
-  paymentsRequired,
-  priceOrderDelivery,
-  sendRefundAfterCancel,
-  UNPAID_EXPIRY_MINUTES,
-} from "@/modules/logistics/server";
+import { confirmChargeByReference, createOrderDelivery, paymentsRequired, priceOrderDelivery, sendRefundAfterCancel } from "@/modules/logistics/server";
 import { queuePush } from "@/modules/notifications/server";
 import { cancelOpenIntents, createOrderIntent, latestOrderIntent, requestFullRefund, setCheckoutUrl } from "@/modules/payments/server";
 import { coreEnv } from "@/platform/config/env";
@@ -67,26 +58,22 @@ async function loadShop(tx: Tx, slug: string): Promise<ShopRow> {
     where o.slug = ${slug}`;
   if (!shop) throw NotFoundError("shop");
   if (!shop.open) throw new AppError("forbidden", "order.shop_closed", "This shop isn't taking orders right now.");
-  if (!(await shopOpenNow(shop.id, tx))) throw new AppError("forbidden", "order.shop_closed_now", "This shop is closed right now. Check its opening hours and order when it's open.");
   return shop;
 }
 
-type PricedLine = { variantId: string; productName: string; variantName: string; unit: bigint; quantity: number; line: bigint; sizeClass: string };
+type PricedLine = { variantId: string; productName: string; unit: bigint; quantity: number; line: bigint; sizeClass: string };
 
 /** Prices the basket from the database. Anything unavailable stops the order. */
 async function priceItems(tx: Tx, organizationId: string, items: CheckoutInput["items"]): Promise<{ lines: PricedLine[]; subtotal: bigint; sizeClass: (typeof SIZE_RANK)[number] }> {
   const ids = [...new Set(items.map((i) => i.variantId))];
-  const rows = await tx<{ id: string; name: string; variant: string; price: bigint; size_class: string; sold_out: boolean }[]>`
-    select v.id, p.name, v.name as variant, v.price_minor as price, v.size_class, p.sold_out
+  const rows = await tx<{ id: string; name: string; price: bigint; size_class: string }[]>`
+    select v.id, p.name, v.price_minor as price, v.size_class
     from catalog.product_variants v join catalog.products p on p.id = v.product_id
     where v.id = any(${tx.array(ids)}::uuid[]) and v.organization_id = ${organizationId} and v.is_active and p.status = 'active'`;
   if (rows.length !== ids.length) throw ConflictError("order.items_unavailable", "Some items in your cart are no longer available. Please check your cart.");
-  const soldOut = rows.find((r) => r.sold_out);
-  if (soldOut) throw ConflictError("order.item_sold_out", `Sorry, ${soldOut.name} has just sold out. Take it out of your cart to continue.`);
   const lines = items.map((i) => {
     const r = rows.find((x) => x.id === i.variantId)!;
-    const productName = r.variant === "Default" ? r.name : `${r.name} (${r.variant})`;
-    return { variantId: r.id, productName, variantName: r.variant, unit: r.price, quantity: i.quantity, line: r.price * BigInt(i.quantity), sizeClass: r.size_class };
+    return { variantId: r.id, productName: r.name, unit: r.price, quantity: i.quantity, line: r.price * BigInt(i.quantity), sizeClass: r.size_class };
   });
   const biggest = Math.max(...lines.map((l) => SIZE_RANK.indexOf(l.sizeClass as (typeof SIZE_RANK)[number])), 0);
   return { lines, subtotal: lines.reduce((s, l) => s + l.line, 0n), sizeClass: SIZE_RANK[Math.min(biggest, SIZE_RANK.length - 1)]! };
@@ -195,7 +182,7 @@ export async function placeOrder(actor: Actor, quoteId: string, input: CheckoutI
     for (const l of lines) {
       await tx`
         insert into commerce.order_items (order_id, organization_id, variant_id, product_name, variant_name, unit_price_minor, quantity, line_total_minor)
-        values (${order!.id}, ${shop.id}, ${l.variantId}, ${l.productName}, ${l.variantName}, ${l.unit}, ${l.quantity}, ${l.line})`;
+        values (${order!.id}, ${shop.id}, ${l.variantId}, ${l.productName}, 'Default', ${l.unit}, ${l.quantity}, ${l.line})`;
     }
     await tx`update pricing.price_quotes set consumed_at = now() where id = ${quoteId}`;
     const intent = await createOrderIntent(tx, {
@@ -276,17 +263,7 @@ export async function resumeOrderPayment(actor: Actor, reference: string, reques
 
 // ------------------------------------------------------------------ views
 
-export type OrderStage =
-  | "awaiting_payment"
-  | "awaiting_shop"
-  | "preparing"
-  | "finding_rider"
-  | "rider_to_shop"
-  | "on_the_way"
-  | "rider_waiting"
-  | "returning"
-  | "delivered"
-  | "cancelled";
+export type OrderStage = "awaiting_payment" | "awaiting_shop" | "preparing" | "finding_rider" | "rider_to_shop" | "on_the_way" | "delivered" | "cancelled";
 
 export type OrderView = {
   reference: string;
@@ -363,8 +340,6 @@ function stageOf(r: OrderRow): OrderStage {
   if (r.status === "confirmed" || r.status === "preparing") return "preparing";
   if (r.delivery_status === "searching_for_driver" || !r.delivery_status) return "finding_rider";
   if (r.delivery_status === "assigned" || r.delivery_status === "at_pickup") return "rider_to_shop";
-  if (r.delivery_status === "failed") return "rider_waiting";
-  if (r.delivery_status === "returning" || r.delivery_status === "returned") return "returning";
   return "on_the_way";
 }
 
@@ -392,7 +367,7 @@ async function toView(sql: ReturnType<typeof db>, r: OrderRow): Promise<OrderVie
     refund: r.refund_status === "succeeded" ? "done" : r.refund_status ? "pending" : "none",
     deliveryReference: r.delivery_reference,
     trackingToken: r.tracking_token,
-    deliveryCode: ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit", "failed"].includes(r.delivery_status ?? "") ? r.delivery_code : null,
+    deliveryCode: ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit"].includes(r.delivery_status ?? "") ? r.delivery_code : null,
   };
 }
 
@@ -423,8 +398,7 @@ export async function listShopOrders(actor: Actor, organizationId: string): Prom
       and (o.status <> 'pending' or pi.status = 'successful')
       and (o.status in ('pending', 'confirmed', 'preparing', 'ready') or o.placed_at > now() - interval '14 days')
     order by o.placed_at desc limit 100`;
-  // The delivery code is only for the customer receiving the order.
-  return Promise.all(rows.map(async (r) => ({ ...(await toView(sql, r)), deliveryCode: null })));
+  return Promise.all(rows.map((r) => toView(sql, r)));
 }
 
 // ---------------------------------------------------------- the business
@@ -571,45 +545,4 @@ export async function countMyLiveOrders(actor: Actor): Promise<number> {
     where o.customer_id = ${actor.customerId} and o.status in ('pending', 'confirmed', 'preparing', 'ready')
       and o.placed_at > now() - interval '3 days'`;
   return row?.n ?? 0;
-}
-
-/**
- * Orders never paid for are cancelled once the payment window has passed, so
- * they don't sit on "Waiting for payment" forever. Paystack is asked first, so
- * a payment made at the last moment still goes through.
- */
-export async function expireUnpaidOrders(requestId: string, limit = 50): Promise<number> {
-  const stale = await db()<{ id: string; reference: string; created_at: Date; open_refs: string[] }[]>`
-    select o.id, o.reference, o.created_at,
-           coalesce(array_agg(i.provider_reference) filter (where i.status in ('initiated', 'pending') and i.provider_reference is not null), '{}') as open_refs
-    from commerce.orders o
-    left join finance.payment_intents i on i.order_id = o.id
-    where o.status = 'pending' and o.channel = 'marketplace' and o.created_at < now() - make_interval(mins => ${UNPAID_EXPIRY_MINUTES})
-      and not exists (select 1 from finance.payment_intents p where p.order_id = o.id and p.status in ('successful', 'refunded', 'partially_refunded'))
-    group by o.id, o.reference, o.created_at
-    order by o.created_at limit ${limit}`;
-  let cancelled = 0;
-  for (const o of stale) {
-    if (await paidOrStillPaying(o.open_refs, o.created_at, requestId)) continue;
-    const done = await withTransaction({ actorId: null, actorType: "system", requestId }, async (tx) => {
-      const [row] = await tx<{ status: string; organization_id: string; paid: boolean }[]>`
-        select status, organization_id,
-               exists (select 1 from finance.payment_intents i where i.order_id = o.id and i.status in ('successful', 'refunded', 'partially_refunded')) as paid
-        from commerce.orders o where o.id = ${o.id} for update`;
-      if (!row || row.status !== "pending" || row.paid) return false;
-      const why = "Payment not completed in time";
-      await moveOrder(tx, o.id, "cancel", "cancelled", why);
-      await tx`update commerce.orders set cancel_reason = ${why} where id = ${o.id}`;
-      await cancelOpenIntents(tx, null, o.id);
-      await recordAudit(tx, { actorType: "system", actorId: null, organizationId: row.organization_id, action: "order.expired_unpaid", resourceType: "order", resourceId: o.id, reason: why });
-      const eventId = await emitEvent(tx, { type: "order.cancelled", aggregateType: "order", aggregateId: o.id, organizationId: row.organization_id, payload: { reference: o.reference, by: "system", reason: "unpaid" } });
-      await pushToShopper(tx, o.id, eventId, "order.expired", () => ({
-        title: `Order ${o.reference} cancelled`,
-        body: "It wasn't paid for within an hour, so it was cancelled. You can order again any time.",
-      }));
-      return true;
-    });
-    if (done) cancelled++;
-  }
-  return cancelled;
 }

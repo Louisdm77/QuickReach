@@ -8,8 +8,6 @@ const CUSTOMER: Record<OrderStage, string> = {
   finding_rider: "Finding a rider",
   rider_to_shop: "Rider going to the shop",
   on_the_way: "On the way to you",
-  rider_waiting: "Your rider is at your address: call them",
-  returning: "Couldn't be delivered: going back to the shop",
   delivered: "Delivered",
   cancelled: "Cancelled",
 };
@@ -21,8 +19,6 @@ const BUSINESS: Record<OrderStage, string> = {
   finding_rider: "Finding a rider",
   rider_to_shop: "Rider coming to you",
   on_the_way: "With the rider",
-  rider_waiting: "Rider can't reach the customer",
-  returning: "Coming back to you",
   delivered: "Delivered",
   cancelled: "Cancelled",
 };
@@ -34,8 +30,6 @@ const TONE: Record<OrderStage, string> = {
   finding_rider: "bg-primary/10 text-primary",
   rider_to_shop: "bg-primary/10 text-primary",
   on_the_way: "bg-primary/10 text-primary",
-  rider_waiting: "bg-warning/15 text-warning",
-  returning: "bg-danger/15 text-danger",
   delivered: "bg-success/15 text-success",
   cancelled: "bg-danger/15 text-danger",
 };
@@ -52,12 +46,12 @@ const STEPS: { stages: OrderStage[]; label: string }[] = [
   { stages: ["awaiting_shop"], label: "Shop accepted" },
   { stages: ["preparing"], label: "Ready" },
   { stages: ["finding_rider", "rider_to_shop"], label: "Rider collected it" },
-  { stages: ["on_the_way", "rider_waiting"], label: "Delivered" },
+  { stages: ["on_the_way"], label: "Delivered" },
 ];
-const ORDER: OrderStage[] = ["awaiting_payment", "awaiting_shop", "preparing", "finding_rider", "rider_to_shop", "on_the_way", "rider_waiting", "delivered"];
+const ORDER: OrderStage[] = ["awaiting_payment", "awaiting_shop", "preparing", "finding_rider", "rider_to_shop", "on_the_way", "delivered"];
 
 export function OrderProgress({ stage }: { stage: OrderStage }) {
-  if (stage === "cancelled" || stage === "returning") return null;
+  if (stage === "cancelled") return null;
   const at = ORDER.indexOf(stage);
   return (
     <ol className="flex flex-col gap-2" aria-label="Order progress">

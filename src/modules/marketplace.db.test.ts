@@ -11,7 +11,7 @@ import type { Actor } from "@/modules/access";
 const url = process.env.TEST_DATABASE_URL;
 const SECRET = "sk_test_quickreach_marketplace_test";
 
-const paystack = { refunds: 0, verify: {} as Record<string, unknown> };
+const paystack = { refunds: 0 };
 const txId = () => Date.now() * 1000 + Math.floor(Math.random() * 1000);
 const fakeFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
   const u = String(input);
@@ -20,8 +20,6 @@ const fakeFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit
     const body = JSON.parse(String(init?.body)) as { reference: string };
     return json({ authorization_url: `https://checkout.paystack.com/${body.reference}` });
   }
-  const verified = u.match(/\/transaction\/verify\/(.+)$/);
-  if (verified && paystack.verify[decodeURIComponent(verified[1]!)]) return json(paystack.verify[decodeURIComponent(verified[1]!)]);
   if (u.endsWith("/refund")) {
     paystack.refunds++;
     return json({ id: txId(), status: "pending" });
@@ -39,9 +37,6 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
   let catalog: typeof import("@/modules/catalog/server");
   let payments: typeof import("@/modules/payments/server");
   let sql: import("@/platform/db").Sql;
-  const dropoffCodeOf = async (ref: string) =>
-    (await sql<{ c: string }[]>`select k.dropoff_code as c from logistics.delivery_codes k join logistics.deliveries d on d.id = k.delivery_id where d.reference = ${ref}`)[0]!.c;
-
   let owner: Actor;
   let customer: Actor;
   let orgId = "";
@@ -138,7 +133,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     owner = { userId: ownerId, platformRoles: [], memberships: [{ organizationId: orgId, role: "owner", branchIds: null }], driverId: null, customerId: null, mfaVerifiedAt: null };
     await orgs.reviewBusiness(admin, orgId, { decision: "approve", note: null }, "req");
     await catalog.saveProduct(owner, orgId, null, { name: "Jollof rice and chicken", description: "With plantain", price: "2500", sizeClass: "small", active: true }, "req");
-    await catalog.saveShopHours(owner, orgId, [0, 1, 2, 3, 4, 5, 6].map((d) => ({ weekday: d, opens: "00:00", closes: "24:00" })), "req");
+    await catalog.setShopOpen(owner, orgId, true, "req");
     variantId = (await catalog.getShop(slug))!.products[0]!.variantId;
     customer = await makeCustomer();
   });
@@ -212,9 +207,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     const moving = await orders.getMyOrder(customer, reference);
     expect(moving.stage).toBe("on_the_way");
     expect(moving.trackingToken).toBeTruthy();
-    expect(moving.deliveryCode).toMatch(/^\d{4}$/); // the customer sees their code
-    expect((await orders.listShopOrders(owner, orgId)).find((o) => o.reference === reference)?.deliveryCode).toBeNull(); // the shop doesn't
-    const paid = await logistics.confirmDropoff(rider, deliveryReference, await dropoffCodeOf(deliveryReference), "req");
+    const paid = await logistics.confirmDropoff(rider, deliveryReference, detail.dropoffCode!, "req");
     expect(paid).toBeTruthy();
     await logistics.setRiderOnline(rider, false, "req");
 
@@ -276,162 +269,5 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     await expect(orders.getMyOrder(stranger, reference)).rejects.toThrow();
     expect(await orders.listMyOrders(stranger)).toHaveLength(0);
     expect((await orders.listMyOrders(customer)).map((o) => o.reference)).toContain(reference);
-  });
-
-  it("cancels orders never paid for after an hour, unless Paystack says they were paid", async () => {
-    const place = async () => {
-      const quote = await orders.quoteOrder(customer, checkout(1), "req");
-      return (await orders.placeOrder(customer, quote.quoteId, checkout(1), "req")).reference;
-    };
-    const abandoned = await place();
-    const paidLate = await place();
-    const fresh = await place();
-    await sql`update commerce.orders set created_at = now() - interval '2 hours' where reference in ${sql([abandoned, paidLate])}`;
-    const late = await intentOf(paidLate);
-    paystack.verify[late.ref] = { id: txId(), status: "success", reference: late.ref, amount: Number(late.amount), currency: "NGN", fees: 3000, paid_at: new Date().toISOString() };
-
-    expect(await orders.expireUnpaidOrders("req")).toBeGreaterThanOrEqual(1);
-    const statusOf = async (ref: string) => (await sql<{ status: string; cancel_reason: string | null }[]>`select status, cancel_reason from commerce.orders where reference = ${ref}`)[0];
-    expect(await statusOf(abandoned)).toEqual({ status: "cancelled", cancel_reason: "Payment not completed in time" });
-    expect((await intentOf(abandoned)).status).toBe("cancelled");
-    expect((await statusOf(paidLate))?.status).toBe("pending"); // paid at the last moment: now waiting for the shop
-    expect((await intentOf(paidLate)).status).toBe("successful");
-    expect((await statusOf(fresh))?.status).toBe("pending");
-    expect((await orders.getMyOrder(customer, abandoned)).stage).toBe("cancelled");
-    expect(await orders.expireUnpaidOrders("req")).toBe(0); // nothing left to do
-  });
-
-  it("refunds the items (not the delivery) when an order comes back undelivered", async () => {
-    const { reference, quote } = await placePaid(customer, 1);
-    await orders.acceptOrder(owner, orgId, reference, 10, "req");
-    const { deliveryReference } = await orders.markOrderReady(owner, orgId, reference, "req");
-    const rider = await makeRider();
-    await logistics.setRiderOnline(rider, true, "req");
-    await logistics.acceptJob(rider, deliveryReference, "req");
-    const detail = await logistics.getOrganizationDelivery(owner, orgId, deliveryReference);
-    await logistics.confirmPickup(rider, deliveryReference, detail.pickupCode!, "req");
-    const owedBefore = BigInt((await payments.getBusinessEarnings(owner, orgId)).owed.amount_minor);
-
-    await logistics.reportMissedDropoff(rider, deliveryReference, { reason: "refused", calls: 1, note: null }, "req");
-    expect((await orders.getMyOrder(customer, reference)).stage).toBe("rider_waiting");
-    await logistics.startReturn(rider, deliveryReference, "req"); // refused: no need to wait
-    expect((await orders.getMyOrder(customer, reference)).stage).toBe("returning");
-    const refundsBefore = paystack.refunds;
-    await logistics.confirmReturn(rider, deliveryReference, detail.pickupCode!, "req");
-    expect(paystack.refunds).toBe(refundsBefore + 1);
-
-    const view = await orders.getMyOrder(customer, reference);
-    expect(view.stage).toBe("cancelled");
-    expect(view.cancelReason).toBe("The receiver refused the package");
-    const [refund] = await sql<{ amount: bigint }[]>`
-      select r.amount_minor as amount from finance.refunds r join finance.payment_intents i on i.id = r.payment_intent_id
-      join commerce.orders o on o.id = i.order_id where o.reference = ${reference}`;
-    expect(refund?.amount).toBe(BigInt(quote.subtotal.amount_minor));
-    // The shop has its goods back, so it isn't owed the item money.
-    expect(BigInt((await payments.getBusinessEarnings(owner, orgId)).owed.amount_minor)).toBe(owedBefore);
-
-    const intent = await intentOf(reference);
-    const processed = JSON.stringify({ event: "refund.processed", data: { id: txId(), transaction_reference: intent.ref, amount: Number(refund!.amount) } });
-    expect((await logistics.handlePaystackWebhook(processed, sign(processed), "req")).status).toBe(200);
-    expect((await intentOf(reference)).status).toBe("partially_refunded");
-    const [unbalanced] = await sql<{ n: number }[]>`
-      select count(*)::int as n from (select journal_id from finance.ledger_entries group by journal_id having sum(amount_minor) <> 0) x`;
-    expect(unbalanced?.n).toBe(0);
-    await logistics.setRiderOnline(rider, false, "req");
-  });
-
-  const deliverOrder = async (reference: string) => {
-    await orders.acceptOrder(owner, orgId, reference, 10, "req");
-    const { deliveryReference } = await orders.markOrderReady(owner, orgId, reference, "req");
-    const rider = await makeRider();
-    await logistics.setRiderOnline(rider, true, "req");
-    await logistics.acceptJob(rider, deliveryReference, "req");
-    const detail = await logistics.getOrganizationDelivery(owner, orgId, deliveryReference);
-    await logistics.confirmPickup(rider, deliveryReference, detail.pickupCode!, "req");
-    await logistics.confirmDropoff(rider, deliveryReference, await dropoffCodeOf(deliveryReference), "req");
-    await logistics.setRiderOnline(rider, false, "req");
-    return { deliveryReference, rider };
-  };
-
-  it("lets the customer rate the shop and rider after delivery, and the business rate the rider", async () => {
-    const reviews = await import("@/modules/reviews/server");
-    const { reference } = await placePaid(customer, 1);
-    expect((await reviews.myOrderRatings(customer, reference)).canRate).toBe(false);
-    await expect(reviews.rateOrder(customer, reference, { shopRating: 5, riderRating: 5, comment: null }, "req")).rejects.toThrow(/once it's delivered/);
-    const { deliveryReference, rider } = await deliverOrder(reference);
-
-    const before = await reviews.myOrderRatings(customer, reference);
-    expect(before).toMatchObject({ shop: null, rider: null, canRate: true });
-    await expect(reviews.rateOrder(customer, reference, { shopRating: 6, riderRating: null, comment: null }, "req")).rejects.toThrow(/1 to 5/);
-    await expect(reviews.rateOrder(customer, reference, { shopRating: null, riderRating: null, comment: null }, "req")).rejects.toThrow(/Tap the stars/);
-    await reviews.rateOrder(customer, reference, { shopRating: 4, riderRating: 5, comment: "  Tasty,   hot  " }, "req");
-    await reviews.rateOrder(customer, reference, { shopRating: 1, riderRating: 1, comment: null }, "req"); // a second try changes nothing
-    expect(await reviews.myOrderRatings(customer, reference)).toMatchObject({ shop: 4, rider: 5 });
-    const stranger = await makeCustomer();
-    await expect(reviews.rateOrder(stranger, reference, { shopRating: 1, riderRating: null, comment: null }, "req")).rejects.toThrow();
-
-    const shopSummary = (await reviews.shopRatings([orgId])).get(orgId);
-    expect(shopSummary?.count).toBeGreaterThanOrEqual(1);
-    const latest = (await reviews.listShopReviews(orgId, 1))[0];
-    expect(latest).toMatchObject({ rating: 4, comment: "Tasty, hot" });
-    expect((await reviews.riderRating(rider.driverId!)).average).toBe(5);
-
-    // The business rates the rider on the same delivery; riders see their average.
-    await reviews.rateBusinessRider(owner, orgId, deliveryReference, { rating: 3, comment: "Late" }, "req");
-    expect((await reviews.businessRiderRating(owner, orgId, deliveryReference)).rating).toBe(3);
-    const mine = await reviews.myRiderRatings(rider);
-    expect(mine.count).toBe(2);
-    expect(mine.average).toBe(4);
-
-    // Staff hide an unfair one: it no longer counts.
-    const [low] = await reviews.listReviewsForStaff(admin, "all");
-    await expect(reviews.listReviewsForStaff(owner, "all")).rejects.toThrow();
-    const late = (await reviews.listReviewsForStaff(admin, "all")).find((r) => r.comment === "Late")!;
-    expect(low).toBeTruthy();
-    await reviews.setReviewHidden(admin, late.id, true, "req");
-    expect((await reviews.riderRating(rider.driverId!)).average).toBe(5);
-    expect((await reviews.listReviewsForStaff(admin, "hidden")).map((r) => r.id)).toContain(late.id);
-  });
-
-  it("sells options with their own price, and refuses sold-out items and closed shops", async () => {
-    const [p] = await sql<{ id: string }[]>`select product_id as id from catalog.product_variants where id = ${variantId}`;
-    const base = { name: "Test Amala", description: null, price: "2500", sizeClass: "small" as const, active: true };
-    await expect(catalog.saveProduct(owner, orgId, p!.id, { ...base, options: "Large 3000" }, "req")).rejects.toThrow(/name, price/);
-    await expect(catalog.saveProduct(owner, orgId, p!.id, { ...base, options: "Large, 3000\nlarge, 3100" }, "req")).rejects.toThrow(/twice/);
-    await catalog.saveProduct(owner, orgId, p!.id, { ...base, options: "Large, 3,000\nWith extra meat: 4000" }, "req");
-    const shop = await catalog.getShop(slug);
-    const product = shop!.products.find((x) => x.id === p!.id)!;
-    expect(product.variantId).toBe(variantId); // the main price keeps its variant
-    expect(product.options.map((o) => [o.name, o.price.amount_minor])).toEqual([["Large", "300000"], ["With extra meat", "400000"]]);
-
-    const large = product.options[0]!.variantId;
-    const quote = await orders.quoteOrder(customer, checkout(1, { items: [{ variantId: large, quantity: 2 }] }), "req");
-    expect(quote.subtotal.amount_minor).toBe("600000");
-    expect(quote.lines[0]?.name).toBe("Test Amala (Large)");
-
-    // Dropping an option stops it being sold.
-    await catalog.saveProduct(owner, orgId, p!.id, { ...base, options: "With extra meat, 4000" }, "req");
-    await expect(orders.quoteOrder(customer, checkout(1, { items: [{ variantId: large, quantity: 1 }] }), "req")).rejects.toThrow(/no longer available/);
-
-    // Sold out: shown, but can't be ordered.
-    await catalog.saveProduct(owner, orgId, p!.id, { ...base, options: "", soldOut: true }, "req");
-    expect((await catalog.getShop(slug))!.products.find((x) => x.id === p!.id)?.soldOut).toBe(true);
-    await expect(orders.quoteOrder(customer, checkout(1), "req")).rejects.toThrow(/sold out/);
-    await catalog.saveProduct(owner, orgId, p!.id, { ...base, options: "", soldOut: false }, "req");
-
-    // Opening hours: closed all day today means no orders now.
-    const today = new Date().toLocaleDateString("en-GB", { timeZone: "Africa/Lagos", weekday: "short" });
-    const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(today);
-    await expect(catalog.saveShopHours(owner, orgId, [{ weekday: 1, opens: "18:00", closes: "08:00" }], "req")).rejects.toThrow(/after opening/);
-    await catalog.saveShopHours(owner, orgId, [{ weekday: (weekday + 1) % 7, opens: "08:00", closes: "20:00" }], "req");
-    const closed = await catalog.getShop(slug);
-    expect(closed?.openNow).toBe(false);
-    expect(closed?.opensNext).toBe("tomorrow at 08:00");
-    await expect(orders.quoteOrder(customer, checkout(1), "req")).rejects.toThrow(/closed right now/);
-    await expect(catalog.saveShopHours(owner, orgId, [], "req")).rejects.toThrow(/at least one day/);
-    const all = [0, 1, 2, 3, 4, 5, 6].map((d) => ({ weekday: d, opens: "00:00", closes: "24:00" }));
-    await catalog.saveShopHours(owner, orgId, all, "req");
-    expect((await catalog.getShop(slug))?.openNow).toBe(true);
-    expect(await catalog.getShopHours(orgId)).toHaveLength(7);
   });
 });
