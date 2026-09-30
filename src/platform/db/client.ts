@@ -81,7 +81,12 @@ export async function withTransaction<T>(ctx: ActorContext, work: (tx: Tx) => Pr
       select
         set_config('app.actor_id', ${ctx.actorId ?? ""}, true),
         set_config('app.actor_type', ${ctx.actorType}, true),
-        set_config('app.request_id', ${ctx.requestId ?? ""}, true)
+        set_config('app.request_id', ${ctx.requestId ?? ""}, true),
+        -- A transaction that stalls (waiting on a lock, or on the app) is ended by
+        -- the database instead of holding a connection, and every page with it, forever.
+        set_config('statement_timeout', '25s', true),
+        set_config('lock_timeout', '10s', true),
+        set_config('idle_in_transaction_session_timeout', '20s', true)
     `;
     return work(tx);
   });
