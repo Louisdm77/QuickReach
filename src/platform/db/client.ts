@@ -50,7 +50,7 @@ export function db(): Sql {
     client = postgres(url, {
       prepare: false,
       // Each serverless instance keeps few connections; the pooler multiplexes them.
-      max: 3,
+      max: Number(process.env.DB_POOL_MAX) || 3,
       idle_timeout: 10,
       max_lifetime: 60 * 10,
       connect_timeout: 10,

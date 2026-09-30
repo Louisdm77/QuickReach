@@ -45,7 +45,9 @@ export async function proxy(request: NextRequest) {
       },
     });
     // Validates the session and refreshes it if needed. Result intentionally unused.
-    await supabase.auth.getClaims();
+    // Never let a slow sign-in service hold every page: after a few seconds, carry on
+    // (pages check the session themselves and send people to sign in if needed).
+    await Promise.race([supabase.auth.getClaims().catch(() => null), new Promise((resolve) => setTimeout(resolve, 4000))]);
   }
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
