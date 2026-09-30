@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { supabaseConnection } from "@/platform/config/connection";
 import { appliedMigration, db, EXPECTED_MIGRATION } from "@/platform/db";
 
 export const dynamic = "force-dynamic";
@@ -32,8 +33,17 @@ export async function GET() {
       .catch(() => [{ error: true }]);
     details = { connections: activity, migration: { applied: await within(6000, appliedMigration()).catch(() => null), expected: EXPECTED_MIGRATION } };
   }
+  // The sign-in service (Supabase Auth): every signed-in page checks it.
+  const { url, anonKey } = supabaseConnection();
+  const authStarted = Date.now();
+  const auth = url && anonKey
+    ? await within(
+        6000,
+        fetch(`${url}/auth/v1/health`, { headers: { apikey: anonKey }, cache: "no-store", signal: AbortSignal.timeout(6000) }).then((r) => (r.ok ? ("ok" as const) : (`http ${r.status}` as const))),
+      ).catch(() => "error" as const)
+    : "not set up";
   return NextResponse.json(
-    { database: ping, tookMs: Date.now() - started, ...details, at: new Date().toISOString() },
+    { database: ping, signIn: auth, signInMs: Date.now() - authStarted, tookMs: Date.now() - started, ...details, at: new Date().toISOString() },
     { status: ping === "ok" ? 200 : 503, headers: { "cache-control": "no-store" } },
   );
 }
