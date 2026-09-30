@@ -67,6 +67,7 @@ Last updated: 28 September 2026, Google and Apple sign-in, new brand mark.
 | Sold out | Businesses tap "Mark as sold out" / "Back in stock" on a product. Customers still see it (greyed, "Sold out", listed last) but can't add it, and checkout refuses it on the server | integration + screen render tests |
 | Product options | A product can have extra choices with their own price, typed one per line on the product form ("Large, 3500"). Customers see "Regular" plus each choice, each with its own Add button; orders name the choice ("Jollof rice (Large)"); the server prices every choice | unit + integration tests, checked in a phone-sized browser |
 | Opening hours | Businesses set their hours on the Products tab (quick choices, tap the days, one opening and closing time); there is no open/close switch any more. Shop cards show "Open now" or "Closed · opens tomorrow at 8:00am", open shops first; the shop page shows the hours; customers can look but not order while closed, and checkout refuses it on the server. Shops already selling started with Mon to Sat, 8am to 8pm | unit + integration tests (also with one database connection), checked in a phone-sized browser |
+| Admin Deliveries: payment label for shop orders | Shop order deliveries used to show "Settled outside the app" because their payment is on the order; they now show the order's payment (Paid online, Refunded, ...) | integration test |
 
 ## Not built yet
 

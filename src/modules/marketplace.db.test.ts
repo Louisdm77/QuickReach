@@ -250,6 +250,8 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect((await orders.markOrderReady(owner, orgId, reference, "req")).deliveryReference).toBe(deliveryReference); // only one rider
     expect((await orders.getMyOrder(customer, reference)).stage).toBe("finding_rider");
     await expect(orders.rejectOrder(owner, orgId, reference, "Changed my mind", "req")).rejects.toThrow(/rider/);
+    // Admin's delivery list shows it as paid online (the order's payment covers the delivery).
+    expect((await logistics.listDeliveriesForOps(admin, "open")).find((x) => x.reference === deliveryReference)?.payment).toBe("paid");
 
     const [d] = await sql<{ fee: bigint; rider_pay: bigint; status: string; payer: string }[]>`
       select fee_minor as fee, rider_pay_minor as rider_pay, status, payer from logistics.deliveries where reference = ${deliveryReference}`;

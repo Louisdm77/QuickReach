@@ -37,7 +37,7 @@ export type OpsDelivery = {
   codesLocked: boolean;
   needsAttention: string | null;
   riderPay: MoneyDto | null;
-  /** none = settled outside the app (no online payment). */
+  /** none = no online payment found (settled outside the app). Shop order deliveries use the order's payment. */
   payment: "none" | "unpaid" | "paid" | "refund_pending" | "refunded" | "refund_failed";
 };
 
@@ -84,8 +84,13 @@ export async function listDeliveriesForOps(actor: Actor, view: "open" | "today")
     left join fleet.drivers dr on dr.id = d.assigned_driver_id
     left join identity.users u on u.id = dr.user_id
     left join logistics.delivery_codes k on k.delivery_id = d.id
+    -- A shop order's delivery is paid as part of the order (one payment for items
+    -- and delivery), so that payment counts for its delivery too.
     left join lateral (
-      select i.id, i.status from finance.payment_intents i where i.delivery_id = d.id
+      select i.id, i.status from finance.payment_intents i
+      where i.delivery_id = d.id
+         or (d.fulfillment_id is not null
+             and i.order_id = (select f.order_id from commerce.fulfillments f where f.id = d.fulfillment_id))
       order by (i.status in ('successful', 'refunded', 'partially_refunded')) desc, i.created_at desc limit 1
     ) pi on true
     where (${scope === "all"} or d.city_id = any(${sql.array(scope === "all" ? [] : scope)}::uuid[]))
