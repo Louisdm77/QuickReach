@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { type Actor, authorize } from "@/modules/access";
 import { coreEnv } from "@/platform/config/env";
-import { db, withTransaction } from "@/platform/db";
+import { db, type Tx, withTransaction } from "@/platform/db";
 import { recordAudit } from "@/platform/events";
 import { ConflictError, NotFoundError, ValidationError } from "@/platform/errors";
 import { type CurrencyCode, type MoneyDto, parseMajor, toDto } from "@/platform/money";
@@ -305,8 +305,8 @@ export async function getShop(slug: string): Promise<Shop | null> {
 export type ShopHours = { weekday: number; opens: string; closes: string }[];
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 
-export async function getShopHours(organizationId: string): Promise<ShopHours> {
-  const rows = await db()<{ weekday: number; opens: string; closes: string }[]>`
+export async function getShopHours(organizationId: string, sql: ReturnType<typeof db> | Tx = db()): Promise<ShopHours> {
+  const rows = await sql<{ weekday: number; opens: string; closes: string }[]>`
     select weekday, to_char(opens_at, 'HH24:MI') as opens, to_char(closes_at, 'HH24:MI') as closes
     from org.shop_hours where organization_id = ${organizationId} order by weekday`;
   return [...rows];
@@ -342,9 +342,9 @@ export function nextOpening(hours: ShopHours, now: Date): string | null {
   return null;
 }
 
-/** Whether a shop is open right now (for checkout). */
-export async function shopOpenNow(organizationId: string): Promise<boolean> {
-  return isOpenAt(await getShopHours(organizationId), new Date());
+/** Whether a shop is open right now (for checkout; pass the transaction when inside one). */
+export async function shopOpenNow(organizationId: string, sql: ReturnType<typeof db> | Tx = db()): Promise<boolean> {
+  return isOpenAt(await getShopHours(organizationId, sql), new Date());
 }
 
 /**

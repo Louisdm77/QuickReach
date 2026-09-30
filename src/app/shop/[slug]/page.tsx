@@ -13,7 +13,8 @@ import { RatingBadge, Stars } from "../../_components/stars";
 import { ShopOrder } from "../_components/shop-order";
 
 export async function generateMetadata({ params }: PageProps<"/shop/[slug]">): Promise<Metadata> {
-  const shop = await getShop((await params).slug);
+  // A problem here must not hold up the page: the page itself reports errors.
+  const shop = await getShop((await params).slug).catch(() => null);
   return { title: shop?.name ?? "Shop" };
 }
 

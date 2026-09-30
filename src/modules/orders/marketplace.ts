@@ -67,7 +67,7 @@ async function loadShop(tx: Tx, slug: string): Promise<ShopRow> {
     where o.slug = ${slug}`;
   if (!shop) throw NotFoundError("shop");
   if (!shop.open) throw new AppError("forbidden", "order.shop_closed", "This shop isn't taking orders right now.");
-  if (!(await shopOpenNow(shop.id))) throw new AppError("forbidden", "order.shop_closed_now", "This shop is closed right now. Check its opening hours and order when it's open.");
+  if (!(await shopOpenNow(shop.id, tx))) throw new AppError("forbidden", "order.shop_closed_now", "This shop is closed right now. Check its opening hours and order when it's open.");
   return shop;
 }
 

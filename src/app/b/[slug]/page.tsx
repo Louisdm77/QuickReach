@@ -8,7 +8,7 @@ import { PublicFrame, VerifiedBadge } from "../../_components/public-frame";
 import { RatingBadge } from "../../_components/stars";
 
 export async function generateMetadata({ params }: PageProps<"/b/[slug]">): Promise<Metadata> {
-  const b = await getPublicBusiness((await params).slug);
+  const b = await getPublicBusiness((await params).slug).catch(() => null);
   return { title: b ? `${b.name} on QuickReach` : "QuickReach", robots: { index: false } };
 }
 

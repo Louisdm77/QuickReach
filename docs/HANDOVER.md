@@ -98,6 +98,11 @@ Other workflow: **"Grant platform admin"** makes an account a QuickReach admin.
 
 ## Migrations so far
 
+When adding a migration, also update `EXPECTED_MIGRATION` in
+`src/platform/db/schema-version.ts` (a test fails otherwise). The admin
+Overview then warns in red if the live database is behind the app.
+
+
 Up to `20260930002200_hours_open_shops.sql` (reviews by businesses, shop hours,
 sold out; default hours for existing shops; rider profile codes removed). The owner has confirmed running the deploy workflow for
 migrations up to 1700. Assume 1800 onward may still need the owner to run the
