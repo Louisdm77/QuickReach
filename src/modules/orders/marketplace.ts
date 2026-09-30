@@ -5,7 +5,7 @@ import { type Actor, authorize } from "@/modules/access";
 import { isOpenAt, nextOpening } from "@/modules/catalog";
 import { readHours } from "@/modules/catalog/server";
 import { assertCanBecome } from "@/modules/identity/server";
-import { confirmChargeByReference, createOrderDelivery, paymentsRequired, priceOrderDelivery, sendRefundAfterCancel } from "@/modules/logistics/server";
+import { confirmChargeByReference, createOrderDelivery, paidOrStillPaying, paymentsRequired, priceOrderDelivery, sendRefundAfterCancel, UNPAID_MINUTES } from "@/modules/logistics/server";
 import { queuePush } from "@/modules/notifications/server";
 import { cancelOpenIntents, createOrderIntent, latestOrderIntent, requestFullRefund, setCheckoutUrl } from "@/modules/payments/server";
 import { coreEnv } from "@/platform/config/env";
@@ -491,6 +491,49 @@ async function pushToShopper(tx: Tx, orderId: string, eventId: string, template:
   if (!o) return;
   const t = text(o.shop);
   await queuePush(tx, { userIds: [o.user_id], template, sourceEventId: eventId, message: { ...t, url: `/orders/${o.reference}` } });
+}
+
+/**
+ * Shop orders never paid for within the payment window are cancelled (Paystack
+ * is asked first, so a last-moment payment is kept). They were never shown to
+ * the shop, so only the customer is told.
+ */
+export async function expireUnpaidOrders(requestId: string, limit = 20, budgetMs = 25_000): Promise<number> {
+  const stopAt = Date.now() + budgetMs; // a time limit, so a slow Paystack can't keep this running
+  const stale = await db()<{ id: string; reference: string; organization_id: string; placed_at: Date; refs: string[] }[]>`
+    select o.id, o.reference, o.organization_id, o.placed_at,
+           coalesce(array_agg(i.provider_reference) filter (where i.status in ('initiated', 'pending') and i.provider_reference is not null), '{}') as refs
+    from commerce.orders o
+    left join finance.payment_intents i on i.order_id = o.id
+    where o.status = 'pending' and o.channel = 'marketplace' and o.placed_at < now() - make_interval(mins => ${UNPAID_MINUTES})
+      and not exists (select 1 from finance.payment_intents p where p.order_id = o.id and p.status in ('successful', 'refunded', 'partially_refunded'))
+    group by o.id
+    order by o.placed_at
+    limit ${limit}`;
+  let cancelled = 0;
+  for (const o of stale) {
+    if (Date.now() > stopAt) break;
+    if (await paidOrStillPaying(o.refs, o.placed_at, requestId)) continue;
+    const done = await withTransaction({ actorId: null, actorType: "system", requestId }, async (tx) => {
+      const [row] = await tx<{ status: string }[]>`select status from commerce.orders where id = ${o.id} for update`;
+      if (row?.status !== "pending") return false;
+      const [paid] = await tx`select 1 from finance.payment_intents where order_id = ${o.id} and status in ('successful', 'refunded', 'partially_refunded')`;
+      if (paid) return false;
+      const why = `Not paid within ${UNPAID_MINUTES} minutes`;
+      await moveOrder(tx, o.id, "cancel", "cancelled", why);
+      await tx`update commerce.orders set cancel_reason = ${why} where id = ${o.id}`;
+      await cancelOpenIntents(tx, null, o.id);
+      await recordAudit(tx, { actorType: "system", actorId: null, organizationId: o.organization_id, action: "order.expired_unpaid", resourceType: "order", resourceId: o.id, reason: why });
+      const eventId = await emitEvent(tx, { type: "order.cancelled", aggregateType: "order", aggregateId: o.id, organizationId: o.organization_id, payload: { reference: o.reference, by: "system", reason: "unpaid" } });
+      await pushToShopper(tx, o.id, eventId, "order.expired", (shop) => ({
+        title: `Order ${o.reference} cancelled`,
+        body: `Your order from ${shop} wasn't paid for within an hour, so it was cancelled. You can order again any time.`,
+      }));
+      return true;
+    });
+    if (done) cancelled++;
+  }
+  return cancelled;
 }
 
 /** The business can't do the order: cancel it and refund the customer in full. */

@@ -67,7 +67,7 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
       {d.status === "pending" && d.payment.status === "unpaid" && (
         <Card className="flex flex-col gap-3 border-primary/50">
           <p className="text-lg font-bold">Pay {format(fromDto(d.fee))} to send a rider</p>
-          <p className="text-sm text-fg-muted">Pay by card, bank transfer or USSD on Paystack&apos;s secure page. A rider is sent as soon as the payment is confirmed.</p>
+          <p className="text-sm text-fg-muted">Pay by card, bank transfer or USSD on Paystack&apos;s secure page. A rider is sent as soon as the payment is confirmed. Deliveries not paid within an hour are cancelled automatically.</p>
           {query.payment === "retry" && <Alert tone="warning">We couldn&apos;t open the payment page. Please try again.</Alert>}
           {query.payment === "return" && paymentCheck !== "paid" && (
             <Alert tone="info">{paymentCheck === "failed" ? "The payment didn't go through. You can try again." : "We haven't received the payment yet. If you've paid, this page updates in a minute."}</Alert>

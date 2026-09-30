@@ -24,3 +24,17 @@ export async function putSettingOnce<T>(key: string, value: T): Promise<T> {
   await sql`insert into platform.settings (key, value) values (${key}, ${sql.json(value as JSONValue)}) on conflict (key) do nothing`;
   return (await getSetting<T>(key)) ?? value;
 }
+
+/**
+ * For background jobs that should run at most once every `seconds`, whichever
+ * server asks first: true for exactly one caller per interval. The last run's
+ * time is kept in the settings table (one small atomic query).
+ */
+export async function claimInterval(key: string, seconds: number): Promise<boolean> {
+  const rows = await db()`
+    insert into platform.settings (key, value) values (${key}, to_jsonb(now()))
+    on conflict (key) do update set value = to_jsonb(now()), updated_at = now()
+      where (platform.settings.value #>> '{}')::timestamptz < now() - make_interval(secs => ${seconds})
+    returning key`;
+  return rows.length > 0;
+}

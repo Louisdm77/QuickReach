@@ -69,6 +69,7 @@ Last updated: 28 September 2026, Google and Apple sign-in, new brand mark.
 | Opening hours | Businesses set their hours on the Products tab (quick choices, tap the days, one opening and closing time); there is no open/close switch any more. Shop cards show "Open now" or "Closed · opens tomorrow at 8:00am", open shops first; the shop page shows the hours; customers can look but not order while closed, and checkout refuses it on the server. Shops already selling started with Mon to Sat, 8am to 8pm | unit + integration tests (also with one database connection), checked in a phone-sized browser |
 | Admin Deliveries: payment label for shop orders | Shop order deliveries used to show "Settled outside the app" because their payment is on the order; they now show the order's payment (Paid online, Refunded, ...) | integration test |
 | Several branches per shop | When a shop has more than one branch, the customer chooses which branch makes their order at checkout (the price is worked out from that branch); the order, its preparation and the rider pickup all use it. The business sees "Branch: ..." on each order. Shops with one branch need no choice. The shop card and page still show the first branch's area | integration tests, also with one database connection; checked in a phone-sized browser |
+| Unpaid items cancelled after an hour | Shop orders, business deliveries and personal sends not paid within an hour are cancelled automatically and the customer or business gets a phone notification; the pay screens say so. Paystack is asked first about every payment page that was opened: a last-moment payment is recorded, not lost, and if Paystack can't be reached nothing is cancelled. Runs in the background after busy pages load, at most every 5 minutes, with a time limit | integration tests with a stand-in Paystack, also with one database connection |
 
 ## Not built yet
 
@@ -81,8 +82,6 @@ Nothing below exists in working form. It is planned in the later phases.
 - Tracking while the rider's phone screen is off (needs the mobile app); failed-delivery and return flow (riders call QuickReach for now); photo proof; 
 - WhatsApp messages from the app (texts and phone notifications only). Support staff are not yet notified on their phone about new conversations (the Support tab count shows them).
 - Shop extras still missing: stock counts, different times per day, overnight hours, pay on delivery and reviews.
-- Unpaid customer orders are not cancelled automatically when the payment page expires (they stay "Waiting for payment" and never reach the shop).
-- Unpaid deliveries are not yet cancelled automatically after the payment page expires (they wait until the business pays or cancels).
 - Operations center live deliveries list, live map, orders and exceptions.
 - The outbox worker and scheduled jobs.
 - A commercial map tile provider (the free OpenStreetMap tiles are for light pilot use only).

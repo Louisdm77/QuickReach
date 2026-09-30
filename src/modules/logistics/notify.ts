@@ -63,13 +63,14 @@ export async function notifyPickedUp(tx: Tx, deliveryId: string, sourceEventId: 
   if (d) await queueSms(tx, { template: "delivery.customer_picked_up", phone: d.phone, organizationId: d.organization_id, sourceEventId, variables: { deliveryId } });
 }
 
-export type DeliveryStage = "assigned" | "picked_up" | "delivered" | "cancelled";
+export type DeliveryStage = "assigned" | "picked_up" | "delivered" | "cancelled" | "expired";
 
 const STAGE_TEXT: Record<DeliveryStage, { title: string; body: (who: string) => string }> = {
   assigned: { title: "A rider is coming", body: (who) => `${who} is heading to collect the package.` },
   picked_up: { title: "On the way", body: (who) => `${who} has the package and is on the way.` },
   delivered: { title: "Delivered", body: () => "The package has been delivered." },
   cancelled: { title: "Delivery cancelled", body: () => "This delivery was cancelled. Open QuickReach for details." },
+  expired: { title: "Delivery cancelled", body: () => "It wasn't paid for within an hour, so it was cancelled. Request it again when you're ready." },
 };
 
 /**

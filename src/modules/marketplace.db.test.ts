@@ -12,6 +12,8 @@ const url = process.env.TEST_DATABASE_URL;
 const SECRET = "sk_test_quickreach_marketplace_test";
 
 const paystack = { refunds: 0 };
+/** What the stand-in Paystack answers when asked about a payment: a charge, or "down". */
+const verifyAnswers = new Map<string, Record<string, unknown> | "down">();
 const txId = () => Date.now() * 1000 + Math.floor(Math.random() * 1000);
 const fakeFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
   const u = String(input);
@@ -19,6 +21,12 @@ const fakeFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit
   if (u.endsWith("/transaction/initialize")) {
     const body = JSON.parse(String(init?.body)) as { reference: string };
     return json({ authorization_url: `https://checkout.paystack.com/${body.reference}` });
+  }
+  if (u.includes("/transaction/verify/")) {
+    const answer = verifyAnswers.get(decodeURIComponent(u.split("/transaction/verify/")[1] ?? ""));
+    if (answer === "down") return new Response("unavailable", { status: 503 });
+    if (answer) return json(answer);
+    return new Response(JSON.stringify({ status: false, message: "Transaction reference not found" }), { status: 404 });
   }
   if (u.endsWith("/refund")) {
     paystack.refunds++;
@@ -367,5 +375,30 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     const delivery = await logistics.getOrganizationDelivery(owner, orgId, deliveryReference);
     expect(delivery.branchName).toBe("Dugbe");
     expect(delivery.stops.find((x) => x.kind === "pickup")?.line1).toBe("1 Dugbe Road");
+  });
+
+  it("cancels orders never paid for after an hour, but keeps a last-minute payment", async () => {
+    const age = (reference: string) => sql`update commerce.orders set placed_at = now() - interval '2 hours' where reference = ${reference}`;
+    const place = async () => {
+      const input = checkout(1, { branchId: (await catalog.getShop(slug))!.branches[0]!.id });
+      const quote = await orders.quoteOrder(customer, input, "req");
+      return (await orders.placeOrder(customer, quote.quoteId, input, "req")).reference;
+    };
+    const unpaid = await place();
+    const paidLate = await place();
+    const paystackDown = await place();
+    const recent = await place();
+    for (const r of [unpaid, paidLate, paystackDown]) await age(r);
+    const late = await intentOf(paidLate);
+    verifyAnswers.set(late.ref, { id: txId(), status: "success", reference: late.ref, amount: Number(late.amount), currency: "NGN", fees: 3000, paid_at: new Date().toISOString() });
+    verifyAnswers.set((await intentOf(paystackDown)).ref, "down");
+
+    expect(await orders.expireUnpaidOrders("req")).toBeGreaterThanOrEqual(1);
+    expect((await orders.getMyOrder(customer, unpaid)).stage).toBe("cancelled");
+    expect((await orders.getMyOrder(customer, unpaid)).cancelReason).toMatch(/Not paid within 60 minutes/);
+    expect((await intentOf(unpaid)).status).toBe("cancelled");
+    expect((await orders.getMyOrder(customer, paidLate)).stage).toBe("awaiting_shop"); // the late payment was recorded, not lost
+    expect((await orders.getMyOrder(customer, paystackDown)).stage).toBe("awaiting_payment"); // can't check: wait
+    expect((await orders.getMyOrder(customer, recent)).stage).toBe("awaiting_payment"); // still inside the hour
   });
 });

@@ -95,6 +95,17 @@ order deliveries; it now uses the order's payment.
    fingerprint. It's stored on the quote (pickup_branch_id), so the order,
    fulfilment and delivery use it. getShop returns branches; OrderView and the
    quote carry branchName. Shop card/page still show the first branch's area.
+   Checkout hides an old total and shows a reminder when the branch changes.
+3 (1 Oct list). Unpaid clean-up, written fresh: orders.expireUnpaidOrders and
+   logistics.expireUnpaidDeliveries (logistics/unpaid.ts). One query to find
+   items older than UNPAID_MINUTES (60) with no successful payment; for each,
+   paidOrStillPaying asks Paystack WITHOUT holding a database connection
+   (400/404 = never opened; network error = don't cancel); then one short
+   transaction per item. Triggered from sendTextsSoon's after(), throttled by
+   platform/settings claimInterval("tidy.unpaid", 300), 20 items and 25s max.
+Known flaky test (local only, passes on CI): notifications.db.test "queues a
+   text for the customer and free online riders" sometimes fails when run in
+   the full local suite; it passes alone and on CI's fresh database.
 9b. Product options: extra catalog.product_variants per product (the main price
    stays the variant named 'Default', shown as "Regular"). Product form has an
    "Other sizes or choices" box, one "Name, price" per line (parseOptionLines);

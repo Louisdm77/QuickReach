@@ -180,4 +180,14 @@ describe.skipIf(!url)("sending a package (database)", () => {
       vi.stubEnv("PAYSTACK_SECRET_KEY", SECRET);
     }
   });
+
+  it("cancels sends never paid for after an hour", async () => {
+    const quote = await logistics.quotePersonalDelivery(sender, send(), "req");
+    const { reference } = await logistics.createPersonalDelivery(sender, quote.quoteId, send(), "req");
+    const recent = await logistics.createPersonalDelivery(sender, (await logistics.quotePersonalDelivery(sender, send(), "req")).quoteId, send(), "req");
+    await sql`update logistics.deliveries set created_at = now() - interval '2 hours' where reference = ${reference}`;
+    expect(await logistics.expireUnpaidDeliveries("req")).toBeGreaterThanOrEqual(1);
+    expect((await logistics.getMySend(sender, reference)).status).toBe("cancelled");
+    expect((await logistics.getMySend(sender, recent.reference)).status).toBe("pending"); // still inside the hour
+  });
 });

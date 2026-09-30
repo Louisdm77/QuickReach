@@ -70,6 +70,7 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
               </Alert>
             )}
             <ActionButton action={paySendAgainAction} hidden={{ reference: d.reference }} label="Pay now" pendingLabel="Opening payment page..." />
+            <p className="text-sm text-fg-muted">If it isn&apos;t paid within an hour, it&apos;s cancelled automatically.</p>
           </div>
         )}
         {d.payment.status === "refund_pending" && <Alert tone="info">Your refund is on its way. It can take a few days to reach your account.</Alert>}
