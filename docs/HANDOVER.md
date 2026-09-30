@@ -16,6 +16,15 @@ it's you" step stopped working after that day's changes. The code was restored
 to 5359772 in a new commit (history kept: the 30 Sept work is in commits
 32e1c8e to 76c1658 and can be brought back piece by piece).
 
+Later on 30 Sept, ratings/reviews and choosing a rider were ported alone onto
+the 29 Sept code (commit "Bring back ratings and reviews, and choosing a rider").
+The owner said the app hung again soon after, so it was reverted too. Open
+question: the hang may not be caused by any feature (each fresh deploy works
+at first, then hangs later, which points at stale database connections on
+Vercel; see the 30 Sept commits "Fresh database connections after an idle
+pause"). If the 29 Sept code also starts hanging after some time, that is
+the cause.
+
 The two database migrations from 30 Sept were KEPT, because they are already
 applied to the live database and deployed migrations are never removed:
 `20260930002100_reviews_and_shop_extras.sql` and
@@ -26,15 +35,9 @@ safe (nothing new to apply).
 
 Rolled back (to redo carefully, one at a time, checking the live site after
 each): returns after a failed delivery, tidy-up of unpaid items, delivery code
-privacy changes, fuller default admin tabs, send screen blank fix, shop
-options/sold out/opening hours, shop QR poster, sender sees both codes, steady
-nav, error screen and health page changes. Avoid re-adding the 30 Sept changes
-to src/proxy.ts, identity/session.ts (sign-in timeouts), the app shell and
-loading/error files until the hang is understood: they were the likely cause.
-
-Brought back on 30 Sept (evening), ported onto the 29 Sept code: ratings and
-reviews, and choosing a rider. Unanswered rider requests are reopened by
-sendTextsSoon (no housekeeping module).
+privacy changes, fuller default admin tabs, send screen blank fix, ratings and
+reviews, shop options/sold out/opening hours, shop QR poster, choosing a rider,
+sender sees both codes, steady nav, error screen and health page changes.
 
 ## The owner and how to work with them
 

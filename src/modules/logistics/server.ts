@@ -54,7 +54,6 @@ export {
   sendRefundAfterCancel,
   startDeliveryCheckout,
 } from "./delivery-payment";
-export { type AvailableRider, expireRiderRequests, REQUEST_RIDER_MINUTES, requestRider, type RiderRequest, ridersToChoose } from "./rider-choice";
 export { createOrderDelivery, type OrderDeliveryInput } from "./order-deliveries";
 export { type OrderDeliveryPrice, priceOrderDelivery } from "./requests";
 export {

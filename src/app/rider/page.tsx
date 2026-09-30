@@ -7,14 +7,12 @@ import { getActor, requireSession } from "@/modules/identity/server";
 import { getRiderDashboard, HANDED_BACK_HIDDEN_MIN } from "@/modules/logistics/server";
 import { pushPublicKey } from "@/modules/notifications/server";
 import { getRiderEarnings } from "@/modules/payments/server";
-import { myRiderRatings } from "@/modules/reviews/server";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, buttonClasses, Card } from "@/ui";
 import { DocumentUpload } from "./_components/document-upload";
 import { RiderWork } from "./_components/rider-work";
 import { PushToggle } from "../_components/push-toggle";
-import { RatingBadge, Stars } from "../_components/stars";
 import { sendTextsSoon } from "../_lib/send-texts";
 
 export const metadata: Metadata = { title: "Rider" };
@@ -26,7 +24,7 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
   if (!profile || profile.status === "offboarded") redirect("/rider/apply");
   const actor = profile.status === "active" ? await getActor() : null;
   const [dashboard, earnings] = actor ? await Promise.all([getRiderDashboard(actor), getRiderEarnings(actor)]) : [null, null];
-  const [pushKey, ratings] = actor ? await Promise.all([pushPublicKey().catch(() => null), myRiderRatings(actor).catch(() => null)]) : [null, null];
+  const pushKey = actor ? await pushPublicKey().catch(() => null) : null;
   const justDelivered = typeof query.delivered === "string" ? earnings?.completed.find((c) => c.reference === query.delivered) : undefined;
   const vehicle = profile.vehicle;
   const documents = await myDocuments(session.userId);
@@ -97,29 +95,6 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
         </Link>
       )}
       {dashboard && <RiderWork dashboard={dashboard} />}
-
-      {ratings && (
-        <section className="flex flex-col gap-2 rounded-[var(--radius-lg)] border border-border bg-bg p-4" aria-labelledby="rating-h">
-          <div className="flex items-center justify-between gap-3">
-            <h2 id="rating-h" className="font-bold">
-              Your rating
-            </h2>
-            <RatingBadge average={ratings.average} count={ratings.count} />
-          </div>
-          {ratings.count === 0 ? (
-            <p className="text-sm text-fg-muted">No ratings yet. Customers and businesses rate you after each delivery.</p>
-          ) : (
-            <ul className="flex flex-col gap-2 text-sm">
-              {ratings.recent.slice(0, 5).map((r, i) => (
-                <li key={i} className="flex flex-col gap-0.5 border-t border-border pt-2">
-                  <Stars rating={r.rating} />
-                  {r.comment && <span>{r.comment}</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
 
       {profile.status === "active" && (
         <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-4">

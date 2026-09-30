@@ -117,8 +117,6 @@ export type OpenJob = {
   /** What the rider earns (their share of the fee). */
   pay: MoneyDto;
   waitingSince: Date;
-  /** The sender chose this rider: the job is kept for them until this time. */
-  requestedUntil: Date | null;
 };
 
 export type RiderJob = {
@@ -160,11 +158,9 @@ export async function getRiderDashboard(actor: Actor): Promise<RiderDashboard> {
 }
 
 async function listOpenJobs(rider: RiderRow): Promise<OpenJob[]> {
-  const rows = await db()<{ reference: string; business: string; pickup_area: string | null; pickup_line1: string; pickup_landmark: string | null; dropoff_area: string | null; size_class: string; priority: string; distance_m: number | null; fee: bigint; currency: string; since: Date; requested_until: Date | null }[]>`
+  const rows = await db()<{ reference: string; business: string; pickup_area: string | null; pickup_line1: string; pickup_landmark: string | null; dropoff_area: string | null; size_class: string; priority: string; distance_m: number | null; fee: bigint; currency: string; since: Date }[]>`
     select d.reference, case when o.slug = 'personal-sends' then p.contact_name || ' (personal send)' else o.display_name end as business, p.area as pickup_area, p.line1 as pickup_line1, p.landmark as pickup_landmark,
-           x.area as dropoff_area, d.size_class, d.priority, q.distance_m, coalesce(d.rider_pay_minor, 0) as fee, d.currency, d.status_changed_at as since,
-           (select mine.offer_expires_at from logistics.delivery_assignments mine where mine.delivery_id = d.id and mine.driver_id = ${rider.id}
-              and mine.status = 'offered' and mine.offer_expires_at > now() limit 1) as requested_until
+           x.area as dropoff_area, d.size_class, d.priority, q.distance_m, coalesce(d.rider_pay_minor, 0) as fee, d.currency, d.status_changed_at as since
     from logistics.deliveries d
     join org.organizations o on o.id = d.organization_id
     join logistics.delivery_stops p on p.delivery_id = d.id and p.kind = 'pickup'
@@ -178,13 +174,7 @@ async function listOpenJobs(rider: RiderRow): Promise<OpenJob[]> {
         select 1 from logistics.delivery_assignments a
         where a.delivery_id = d.id and a.driver_id = ${rider.id}
           and (a.status = 'declined' or (a.status = 'released' and a.ended_at > now() - make_interval(mins => ${HANDED_BACK_HIDDEN_MIN}))))
-      -- Kept for another rider the sender chose (for a few minutes).
-      and not exists (
-        select 1 from logistics.delivery_assignments o
-        where o.delivery_id = d.id and o.status = 'offered' and o.offer_expires_at > now() and o.driver_id <> ${rider.id})
-    order by exists (select 1 from logistics.delivery_assignments mine where mine.delivery_id = d.id and mine.driver_id = ${rider.id}
-                     and mine.status = 'offered' and mine.offer_expires_at > now()) desc,
-             d.priority = 'express' desc, d.status_changed_at
+    order by d.priority = 'express' desc, d.status_changed_at
     limit 20`;
   return rows.map((r) => ({
     reference: r.reference,
@@ -197,7 +187,6 @@ async function listOpenJobs(rider: RiderRow): Promise<OpenJob[]> {
     tripKm: km(r.distance_m),
     pay: { amount_minor: r.fee.toString(), currency: r.currency as CurrencyCode },
     waitingSince: r.since,
-    requestedUntil: r.requested_until,
   }));
 }
 
@@ -258,10 +247,6 @@ export async function acceptJob(actor: Actor, reference: string, requestId: stri
       select count(*)::int as active from logistics.deliveries where assigned_driver_id = ${driverId} and status in ${tx(ACTIVE)}`;
     if (active >= MAX_ACTIVE_JOBS) throw ConflictError("rider.busy", "Finish your current job before taking another.");
     if (d.status !== "searching_for_driver") throw ConflictError("job.taken", "Sorry, another rider has already taken this job.");
-    const [reserved] = await tx<{ driver_id: string }[]>`
-      select driver_id from logistics.delivery_assignments
-      where delivery_id = ${d.id} and status = 'offered' and offer_expires_at > now() for update`;
-    if (reserved && reserved.driver_id !== driverId) throw ConflictError("job.reserved", "The sender chose another rider for this job. It comes back to everyone in a few minutes if they don't take it.");
     const [details] = await tx<{ city_id: string; required_vehicle_type: string | null }[]>`
       select city_id, required_vehicle_type from logistics.deliveries where id = ${d.id}`;
     if (details!.city_id !== rider.city_id || (details!.required_vehicle_type && details!.required_vehicle_type !== rider.vehicle_type)) {
@@ -270,19 +255,12 @@ export async function acceptJob(actor: Actor, reference: string, requestId: stri
 
     const [decision] = await tx<{ id: string }[]>`
       insert into logistics.dispatch_decisions (delivery_id, strategy, strategy_version, candidates, chosen_driver_id, outcome)
-      values (${d.id}, ${reserved ? "chosen_by_sender" : "rider_claims_open_job"}, 1, ${tx.json([{ driverId, reason: reserved ? "chosen by the sender" : "first rider to accept" }])}, ${driverId}, 'offered')
+      values (${d.id}, 'rider_claims_open_job', 1, ${tx.json([{ driverId, reason: "first rider to accept" }])}, ${driverId}, 'offered')
       returning id`;
-    if (reserved) {
-      // The rider the sender chose says yes.
-      await tx`
-        update logistics.delivery_assignments set status = 'accepted', responded_at = now(), vehicle_id = ${rider.vehicle_id}, dispatch_decision_id = ${decision!.id}
-        where delivery_id = ${d.id} and driver_id = ${driverId} and status = 'offered'`;
-    } else {
-      await tx`
-        insert into logistics.delivery_assignments
-          (delivery_id, organization_id, driver_id, vehicle_id, status, offered_at, offer_expires_at, responded_at, dispatch_decision_id)
-        values (${d.id}, ${d.organization_id}, ${driverId}, ${rider.vehicle_id}, 'accepted', now(), now() + interval '1 minute', now(), ${decision!.id})`;
-    }
+    await tx`
+      insert into logistics.delivery_assignments
+        (delivery_id, organization_id, driver_id, vehicle_id, status, offered_at, offer_expires_at, responded_at, dispatch_decision_id)
+      values (${d.id}, ${d.organization_id}, ${driverId}, ${rider.vehicle_id}, 'accepted', now(), now() + interval '1 minute', now(), ${decision!.id})`;
     await transition(tx, d.id, "assign", { status: "assigned", assignedDriverId: driverId, assignedVehicleId: rider.vehicle_id });
 
     await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.accepted", resourceType: "delivery", resourceId: d.id, after: { driverId } });
@@ -394,16 +372,6 @@ export async function declineJob(actor: Actor, reference: string, requestId: str
   await withTransaction({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
     const d = await lockDelivery(tx, reference);
     if (d.status !== "searching_for_driver") return; // already taken or gone: nothing to hide
-    // Saying no to a job the sender chose you for opens it to everyone straight away.
-    const asked = await tx`
-      update logistics.delivery_assignments set status = 'declined', responded_at = now()
-      where delivery_id = ${d.id} and driver_id = ${driverId} and status = 'offered' returning id`;
-    if (asked.length > 0) {
-      const eventId = await emitEvent(tx, { type: "delivery.rider_request_declined", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
-      await alertFreeRiders(tx, d.id, eventId);
-      await pushDeliveryStage(tx, d.id, "request_expired", eventId);
-      return;
-    }
     const [already] = await tx`
       select 1 from logistics.delivery_assignments where delivery_id = ${d.id} and driver_id = ${driverId} and status in ('declined', 'released')`;
     if (already) return;

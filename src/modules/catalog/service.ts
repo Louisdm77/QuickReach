@@ -142,14 +142,14 @@ export async function finishProductImageUpload(actor: Actor, organizationId: str
 
 // --------------------------------------------------------------- storefront
 
-export type ShopSummary = { id: string; slug: string; name: string; kind: string; area: string | null; city: string; cityId: string; productCount: number; imageUrl: string | null };
+export type ShopSummary = { slug: string; name: string; kind: string; area: string | null; city: string; cityId: string; productCount: number; imageUrl: string | null };
 
 /** Verified businesses with an open shop and at least one product, in cities taking deliveries. */
 export async function listShops(cityId: string | null, search: string | null): Promise<ShopSummary[]> {
   const sql = db();
   const q = search?.trim() ? `%${search.trim().slice(0, 60)}%` : null;
-  const rows = await sql<{ id: string; slug: string; name: string; kind: string; area: string | null; city: string; city_id: string; n: number; image: string | null }[]>`
-    select o.id, o.slug::text as slug, o.display_name as name, t.name as kind, a.area, c.name as city, c.id as city_id,
+  const rows = await sql<{ slug: string; name: string; kind: string; area: string | null; city: string; city_id: string; n: number; image: string | null }[]>`
+    select o.slug::text as slug, o.display_name as name, t.name as kind, a.area, c.name as city, c.id as city_id,
            (select count(*)::int from catalog.products p where p.organization_id = o.id and p.status = 'active') as n,
            (select i.storage_path from catalog.product_images i join catalog.products p on p.id = i.product_id
              where p.organization_id = o.id and p.status = 'active' order by p.created_at limit 1) as image
@@ -166,7 +166,7 @@ export async function listShops(cityId: string | null, search: string | null): P
       and exists (select 1 from catalog.products p where p.organization_id = o.id and p.status = 'active')
     order by o.display_name
     limit 100`;
-  return rows.map((r) => ({ id: r.id, slug: r.slug, name: r.name, kind: r.kind, area: r.area, city: r.city, cityId: r.city_id, productCount: r.n, imageUrl: productImageUrl(r.image) }));
+  return rows.map((r) => ({ slug: r.slug, name: r.name, kind: r.kind, area: r.area, city: r.city, cityId: r.city_id, productCount: r.n, imageUrl: productImageUrl(r.image) }));
 }
 
 export type Shop = {
