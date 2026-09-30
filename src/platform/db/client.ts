@@ -19,6 +19,15 @@ export type Sql = postgres.Sql<{ bigint: bigint }>;
 export type Tx = postgres.TransactionSql<{ bigint: bigint }>;
 
 let client: Sql | undefined;
+/** When this server instance last sent a query (or asked for the client). */
+let lastUsed = 0;
+/**
+ * Longer than idle_timeout below: a pool unused for this long should already
+ * have closed its connections. If it hasn't, the instance was paused (Vercel
+ * freezes idle functions, so timers don't run) and the connections it still
+ * holds may be dead without knowing it; a query on one would wait for minutes.
+ */
+const STALE_AFTER_MS = 20_000;
 
 /**
  * Supabase's pooler serves both modes on one host: port 5432 = session mode
@@ -41,6 +50,13 @@ export function toServerlessPoolerUrl(raw: string): { url: string; switched: boo
 }
 
 export function db(): Sql {
+  const now = Date.now();
+  if (client && now - lastUsed > STALE_AFTER_MS) {
+    // Start a fresh pool. The old one is left alone: anything still holding it
+    // keeps working, and its connections close by themselves once idle.
+    client = undefined;
+  }
+  lastUsed = now;
   if (!client) {
     const { url, switched } = toServerlessPoolerUrl(coreEnv().DATABASE_URL);
     if (switched) {
@@ -59,6 +75,10 @@ export function db(): Sql {
       types: { bigint: postgres.BigInt },
       transform: { undefined: null },
       connection: { application_name: "quickreach-web" },
+      // Called for every query sent: keeps the pool counted as in use.
+      debug: () => {
+        lastUsed = Date.now();
+      },
     });
   }
   return client;

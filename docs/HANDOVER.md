@@ -115,6 +115,9 @@ applies what is missing).
   database and sign-in service answer, the database connections, whether the
   migrations are current, and `pageErrors`: the last errors phones reported
   from the "Something went wrong" screen (cleaned of emails and numbers).
+- `/api/diag` times the customer home page's database steps and lists what
+  each database connection is doing (query shapes only). WebFetch caches a URL
+  for a while, so a repeat check may show an old answer.
 - An error screen with a "Reference" came from the server (Vercel logs have
   it). One without a reference happened in the browser; the page reloads
   itself once (usually a phone holding an old copy of the app after a deploy).
