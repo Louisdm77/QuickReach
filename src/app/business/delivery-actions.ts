@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getActor } from "@/modules/identity/server";
 import { deliveryRequestSchema, type QuoteView } from "@/modules/logistics";
-import { cancelDelivery, createDeliveryRequest, quoteDelivery, startDeliveryCheckout } from "@/modules/logistics/server";
+import { cancelDelivery, createDeliveryRequest, quoteDelivery, requestRider, startDeliveryCheckout } from "@/modules/logistics/server";
 import { logger } from "@/platform/logging";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText, formValues, zodFieldErrors } from "../_lib/form-state";
@@ -116,4 +116,19 @@ export async function payForDeliveryAction(organizationId: string, _prev: FormSt
     return errorToFormState(error, { operation: "start_checkout" });
   }
   redirect(url as Route);
+}
+
+/** Ask one of the free riders to take this delivery (business deliveries and shop orders). */
+export async function requestBusinessRiderAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await getActor();
+  if (!actor) return { error: "Please sign in again." };
+  const reference = formText(form, "reference");
+  try {
+    await requestRider(actor, reference, formText(form, "driverId"), await currentRequestId(), { organizationId });
+  } catch (error) {
+    return errorToFormState(error, { operation: "request_rider_business" });
+  }
+  sendTextsSoon(); // tells the rider
+  revalidatePath(`/business/${slug}/deliveries/${reference}`);
+  return { ok: true };
 }

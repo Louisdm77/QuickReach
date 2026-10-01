@@ -142,6 +142,10 @@ describe.skipIf(!url)("sending a package (database)", () => {
     await logistics.setRiderOnline(rider, true, "req");
     const job = (await logistics.getRiderDashboard(rider)).openJobs.find((j) => j.reference === reference);
     expect(job?.businessName).toBe("Ade Sender (personal send)");
+    // The sender can see free riders and ask this one; nobody else can for this send.
+    expect((await logistics.ridersToChoose(sender, reference)).riders.map((r) => r.driverId)).toContain(driver!.id);
+    await logistics.requestRider(sender, reference, driver!.id, "req");
+    expect((await logistics.getRiderDashboard(rider)).openJobs.find((j) => j.reference === reference)?.requestedUntil).toBeInstanceOf(Date);
     await logistics.acceptJob(rider, reference, "req");
     await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
     await logistics.confirmDropoff(rider, reference, detail.dropoffCode!, "req");

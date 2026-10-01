@@ -516,4 +516,50 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await expect(payments.getMoneyReport(owner)).rejects.toThrow();
     await expect(logistics.getRiderHistory(owner)).rejects.toThrow();
   });
+
+  it("lets the business choose a rider: the job is kept for them, and opens again if they say no or don't answer", async () => {
+    await sql`update fleet.driver_availability set state = 'offline'`; // riders left online by earlier tests
+    const a = await makeRider();
+    const b = await makeRider();
+    for (const r of [a, b]) await logistics.setRiderOnline(r, true, "req");
+    const reference = await newDelivery();
+    const first = await logistics.ridersToChoose(owner, reference, { organizationId: orgId });
+    expect(first.riders.map((r) => r.driverId)).toEqual(expect.arrayContaining([a.driverId, b.driverId]));
+    expect(first.request).toBeNull();
+    const stranger: Actor = { ...owner, userId: crypto.randomUUID(), memberships: [] };
+    await expect(logistics.requestRider(stranger, reference, a.driverId!, "req", { organizationId: orgId })).rejects.toThrow();
+
+    // Ask A: kept for A; B can't see or take it.
+    await logistics.requestRider(owner, reference, a.driverId!, "req", { organizationId: orgId });
+    expect((await logistics.ridersToChoose(owner, reference, { organizationId: orgId })).request?.state).toBe("waiting");
+    expect((await logistics.getRiderDashboard(a)).openJobs.find((j) => j.reference === reference)?.requestedUntil).toBeInstanceOf(Date);
+    expect((await logistics.getRiderDashboard(b)).openJobs.map((j) => j.reference)).not.toContain(reference);
+    await expect(logistics.acceptJob(b, reference, "req")).rejects.toThrow(/asked another rider/);
+
+    // A says no: open to everyone at once, and A isn't offered again.
+    await logistics.declineJob(a, reference, "req");
+    const after = await logistics.ridersToChoose(owner, reference, { organizationId: orgId });
+    expect(after.request?.state).toBe("declined");
+    expect(after.riders.map((r) => r.driverId)).not.toContain(a.driverId);
+    expect((await logistics.getRiderDashboard(b)).openJobs.map((j) => j.reference)).toContain(reference);
+
+    // Ask B, who doesn't answer in time: the request runs out by itself.
+    await logistics.requestRider(owner, reference, b.driverId!, "req", { organizationId: orgId });
+    await sql`update logistics.delivery_assignments x set offer_expires_at = now() - interval '1 second', offered_at = now() - interval '2 seconds'
+              from logistics.deliveries d where d.id = x.delivery_id and d.reference = ${reference} and x.status = 'offered'`;
+    expect((await logistics.ridersToChoose(owner, reference, { organizationId: orgId })).request?.state).toBe("ran_out");
+
+    // A new rider is asked and accepts.
+    const c = await makeRider();
+    await logistics.setRiderOnline(c, true, "req");
+    await logistics.requestRider(owner, reference, c.driverId!, "req", { organizationId: orgId });
+    await logistics.acceptJob(c, reference, "req");
+    expect((await logistics.getOrganizationDelivery(owner, orgId, reference)).status).toBe("assigned");
+    const open = await sql<{ n: number }[]>`
+      select count(*)::int as n from logistics.delivery_assignments x join logistics.deliveries d on d.id = x.delivery_id
+      where d.reference = ${reference} and x.status = 'offered'`;
+    expect(open[0]?.n).toBe(0); // no request left hanging
+    expect((await logistics.ridersToChoose(owner, reference, { organizationId: orgId })).riders).toEqual([]);
+    for (const r of [a, b]) await logistics.setRiderOnline(r, false, "req"); // c is now on the job
+  });
 });

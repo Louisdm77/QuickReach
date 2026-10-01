@@ -103,6 +103,13 @@ order deliveries; it now uses the order's payment.
    (400/404 = never opened; network error = don't cancel); then one short
    transaction per item. Triggered from sendTextsSoon's after(), throttled by
    platform/settings claimInterval("tidy.unpaid", 300), 20 items and 25s max.
+5 (1 Oct list). Choosing a rider, written fresh WITHOUT ratings (it never reads
+   engagement.reviews): logistics/rider-choice.ts. A request is a
+   delivery_assignments row 'offered' with offer_expires_at (5 min); it runs
+   out lazily (every query checks offer_expires_at > now()), so no background
+   job. acceptJob refuses others while held and closes all 'offered' rows;
+   declineJob by the chosen rider reopens the job (alertFreeRiders) and
+   notifies the booker (stage request_declined). Max 5 requests per delivery.
 Known flaky test (local only, passes on CI): notifications.db.test "queues a
    text for the customer and free online riders" sometimes fails when run in
    the full local suite; it passes alone and on CI's fresh database.

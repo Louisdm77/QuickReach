@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { confirmSendPayment, getMySend } from "@/modules/logistics/server";
+import { confirmSendPayment, getMySend, REQUEST_RIDER_MINUTES, ridersToChoose } from "@/modules/logistics/server";
 import { coreEnv } from "@/platform/config/env";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
@@ -11,8 +11,9 @@ import { Alert, buttonClasses, deliveryStatusLabel } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../_components/action-button";
 import { customerOrGate } from "../../_components/customer-gate";
 import { CodeBox, RiderCard, TrackingHeadline, TrackingMap, TrackingPanel, TrackingSteps } from "../../_components/tracking-parts";
+import { RiderPicker } from "../../_components/rider-picker";
 import { sendTextsSoon } from "../../_lib/send-texts";
-import { cancelSendAction, paySendAgainAction } from "../actions";
+import { cancelSendAction, paySendAgainAction, requestSendRiderAction } from "../actions";
 
 export const metadata: Metadata = { title: "Your package" };
 
@@ -31,6 +32,8 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
     throw error;
   });
   const done = ["delivered", "cancelled", "returned", "dispute_resolved"].includes(d.status);
+  // Choosing a rider is an extra: if it can't load, the page still shows.
+  const choice = d.status === "searching_for_driver" ? await ridersToChoose(actor, reference).catch(() => null) : null;
   const trackingUrl = `${coreEnv().APP_URL}/t/${d.trackingToken}`;
   const dropoff = d.stops.find((s) => s.kind === "dropoff");
   // The receiver may not have QuickReach, so the sender passes their code on.
@@ -88,6 +91,7 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
             <p className="text-sm text-fg-muted">Finding a rider near you. This page updates by itself.</p>
           ))
         )}
+        {choice && <RiderPicker riders={choice.riders} request={choice.request} reference={d.reference} action={requestSendRiderAction} minutes={REQUEST_RIDER_MINUTES} />}
 
         {d.status !== "pending" && d.pickupCode && <CodeBox label="Pickup code" hint="Give it to the rider when you hand over the package" code={d.pickupCode} tone="plain" />}
         {d.status !== "pending" && d.dropoffCode && (
