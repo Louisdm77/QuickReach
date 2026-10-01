@@ -9,13 +9,18 @@ import {
   arriveAtPickup,
   confirmDropoff,
   confirmPickup,
+  confirmReturn,
   declineJob,
+
   RELEASE_REASONS,
   releaseJob,
   type ReleaseReason,
+  reportCantDeliver,
   reportRiderPosition,
   setRiderOnline,
+  startReturn,
 } from "@/modules/logistics/server";
+import { MISSED_REASONS } from "@/modules/logistics";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText } from "../_lib/form-state";
 import { sendTextsSoon } from "../_lib/send-texts";
@@ -75,6 +80,31 @@ export async function confirmDropoffAction(_prev: FormState, form: FormData): Pr
   });
   // The job card disappears once it's done, so show the result on the page itself.
   if (result.ok) redirect(`/rider?delivered=${encodeURIComponent(ref)}` as Route);
+  return result;
+}
+
+/** At the drop-off but can't hand it over: tells the sender (or shop and customer) at once. */
+export async function reportCantDeliverAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const reason = formText(form, "reason");
+  if (!(reason in MISSED_REASONS)) return { fieldErrors: { reason: "Choose what happened." } };
+  const calls = Number.parseInt(formText(form, "calls") || "0", 10);
+  sendTextsSoon(); // tells the sender, shop or customer
+  return run("rider_cant_deliver", (actor, rid) => reportCantDeliver(actor, reference(form), { reason, calls, note: formText(form, "note") || null }, rid));
+}
+
+/** After waiting: take the package back. */
+export async function startReturnAction(_prev: FormState, form: FormData): Promise<FormState> {
+  sendTextsSoon(); // tells the sender or shop it's coming back
+  return run("rider_start_return", (actor, rid) => startReturn(actor, reference(form), rid));
+}
+
+/** Back where it was collected: the sender or shop gives the pickup code again. */
+export async function confirmReturnAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const code = readCode(form);
+  if (!code) return { fieldErrors: { code: "Enter the 4-digit pickup code." } };
+  sendTextsSoon(); // tells everyone it's back
+  const result = await run("rider_confirm_return", (actor, rid) => confirmReturn(actor, reference(form), code, rid));
+  if (result.ok) redirect("/rider?returned=1");
   return result;
 }
 

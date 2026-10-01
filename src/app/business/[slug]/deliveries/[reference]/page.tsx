@@ -88,11 +88,26 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
         </Alert>
       )}
 
+      {d.missed && d.status === "failed" && (
+        <Alert tone="warning" title="The rider can't reach your customer">
+          {d.missed.reason}. Please call {d.recipientName} and ask them to come out. If nobody comes in about 10 minutes, the rider brings the package back to you.
+        </Alert>
+      )}
+      {d.missed && d.status === "returning" && (
+        <Alert tone="warning" title="Coming back to you">
+          It couldn&apos;t be delivered ({d.missed.reason.toLowerCase()}). When the rider arrives, take the package back and give them your pickup code. The delivery fee
+          isn&apos;t refunded, because the rider made the trip.
+        </Alert>
+      )}
+      {d.missed && d.status === "returned" && <Alert tone="info" title="Returned to you">It couldn&apos;t be delivered: {d.missed.reason.toLowerCase()}.</Alert>}
+
       {d.pickupCode && (
         <Card className="flex flex-col gap-1">
           <p className="text-sm text-fg-muted">Pickup code</p>
           <p className="font-mono text-3xl font-bold tracking-widest">{d.pickupCode}</p>
-          <p className="text-xs text-fg-muted">Give it to the rider when you hand over the package.</p>
+          <p className="text-xs text-fg-muted">
+            {d.status === "failed" || d.status === "returning" ? "Give it to the rider when they bring the package back." : "Give it to the rider when you hand over the package."}
+          </p>
         </Card>
       )}
 

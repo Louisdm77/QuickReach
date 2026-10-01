@@ -41,6 +41,11 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
     <>
       {pushKey && <PushToggle publicKey={pushKey} variant="banner" reason="Hear about new jobs near you straight away, even when QuickReach is closed." />}
       {query.applied && <Alert tone="success" title="Application sent">Next, upload your documents below.</Alert>}
+      {query.returned && (
+        <Alert tone="success" title="Package returned">
+          Thanks for bringing it back. You&apos;re paid for this job as usual.
+        </Alert>
+      )}
       {query.handed_back && (
         <Alert tone="info" title="Job handed back">
           It&apos;s back on the job list, and other riders have been told, so another rider can take it. It won&apos;t show for you for {HANDED_BACK_HIDDEN_MIN} minutes.

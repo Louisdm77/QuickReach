@@ -562,4 +562,55 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     expect((await logistics.ridersToChoose(owner, reference, { organizationId: orgId })).riders).toEqual([]);
     for (const r of [a, b]) await logistics.setRiderOnline(r, false, "req"); // c is now on the job
   });
+
+  it("brings a package back when the receiver can't be reached, and pays the rider", async () => {
+    await sql`update fleet.driver_availability set state = 'offline'`;
+    const rider = await makeRider();
+    await logistics.setRiderOnline(rider, true, "req");
+    const reference = await newDelivery();
+    await logistics.acceptJob(rider, reference, "req");
+    const { pickupCode, trackingToken } = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    await expect(logistics.reportCantDeliver(rider, reference, { reason: "recipient_unreachable", calls: 2, note: null }, "req")).rejects.toThrow(/once you have the package/);
+    await logistics.confirmPickup(rider, reference, pickupCode!, "req");
+
+    await expect(logistics.reportCantDeliver(rider, reference, { reason: "recipient_unreachable", calls: 1, note: null }, "req")).rejects.toThrow(/at least twice/);
+    await expect(logistics.reportCantDeliver(rider, reference, { reason: "other", calls: 0, note: " " }, "req")).rejects.toThrow(/what happened/);
+    await logistics.reportCantDeliver(rider, reference, { reason: "recipient_unreachable", calls: 3, note: null }, "req");
+    await logistics.reportCantDeliver(rider, reference, { reason: "recipient_unreachable", calls: 3, note: null }, "req"); // pressed twice: no harm
+    const waiting = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    expect(waiting.status).toBe("failed");
+    expect(waiting.missed?.reason).toMatch(/isn't answering/);
+    expect(waiting.pickupCode).toBe(pickupCode); // needed again for the return
+    expect((await logistics.getTrackingView(trackingToken))?.riderPhone).toBeTruthy(); // the receiver can call the rider
+    const job = (await logistics.getRiderDashboard(rider)).activeJob;
+    expect(job?.missed?.canReturnNow).toBe(false);
+    await expect(logistics.startReturn(rider, reference, "req")).rejects.toThrow(/wait/);
+
+    // Ten minutes later nobody came: take it back, then hand it over with the pickup code.
+    await sql`update logistics.delivery_failures f set occurred_at = now() - interval '11 minutes' from logistics.deliveries d where d.id = f.delivery_id and d.reference = ${reference}`;
+    await logistics.startReturn(rider, reference, "req");
+    expect((await logistics.getOrganizationDelivery(owner, orgId, reference)).status).toBe("returning");
+    await expect(logistics.confirmReturn(rider, reference, pickupCode === "1234" ? "4321" : "1234", "req")).rejects.toThrow();
+    await logistics.confirmReturn(rider, reference, pickupCode!, "req");
+    const back = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    expect(back.status).toBe("returned");
+    expect(back.missed).not.toBeNull();
+    const [earned] = await sql<{ n: number }[]>`
+      select count(*)::int as n from finance.ledger_journals j where j.reference_type = 'delivery' and j.reference_id = ${back.id} and j.kind = 'rider_earning'`;
+    expect(earned?.n).toBe(1); // paid for the trip
+    expect((await logistics.getRiderDashboard(rider)).activeJob).toBeNull(); // free for the next job
+    await logistics.setRiderOnline(rider, false, "req");
+  });
+
+  it("delivers after all if the receiver turns up while the rider waits", async () => {
+    const rider = await makeRider();
+    await logistics.setRiderOnline(rider, true, "req");
+    const reference = await newDelivery();
+    await logistics.acceptJob(rider, reference, "req");
+    await logistics.confirmPickup(rider, reference, (await logistics.getOrganizationDelivery(owner, orgId, reference)).pickupCode!, "req");
+    await logistics.reportCantDeliver(rider, reference, { reason: "recipient_unavailable", calls: 0, note: null }, "req");
+    await logistics.confirmDropoff(rider, reference, await dropoffCodeOf(reference), "req");
+    expect((await logistics.getOrganizationDelivery(owner, orgId, reference)).status).toBe("delivered");
+    await logistics.setRiderOnline(rider, false, "req");
+  });
 });

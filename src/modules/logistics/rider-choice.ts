@@ -66,7 +66,7 @@ async function freeRiders(sql: Sql | Tx, d: Booking): Promise<AvailableRider[]> 
       and (${d.required_vehicle_type}::text is null or v.type = ${d.required_vehicle_type})
       -- not on a job now
       and not exists (select 1 from logistics.deliveries j where j.assigned_driver_id = dr.id
-                      and j.status in ('assigned', 'at_pickup', 'picked_up', 'in_transit'))
+                      and j.status in ('assigned', 'at_pickup', 'picked_up', 'in_transit', 'failed', 'returning'))
       -- hasn't said no to (or handed back) this job, and isn't being asked about it right now
       and not exists (select 1 from logistics.delivery_assignments x where x.delivery_id = ${d.id} and x.driver_id = dr.id
                       and (x.status in ('declined', 'released') or (x.status = 'offered' and x.offer_expires_at > now())))

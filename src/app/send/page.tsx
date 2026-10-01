@@ -9,7 +9,7 @@ import { customerOrGate } from "../_components/customer-gate";
 export const metadata: Metadata = { title: "Send a package" };
 
 const when = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" });
-const LIVE = ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit"];
+const LIVE = ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning"];
 
 /** Send a package to someone, and see the ones already sent. */
 export default async function SendPage() {

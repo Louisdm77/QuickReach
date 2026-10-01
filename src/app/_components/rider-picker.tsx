@@ -2,7 +2,7 @@ import type { AvailableRider, RiderRequest } from "@/modules/logistics";
 import type { FormState } from "../_lib/form-state";
 import { ActionButton } from "./action-button";
 
-const TIME = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" });
+const TIME = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Africa/Lagos" });
 
 /**
  * While a delivery is looking for a rider: the free riders nearby, each with an

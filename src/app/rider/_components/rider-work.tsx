@@ -1,15 +1,27 @@
-import { SIZE_OPTIONS } from "@/modules/logistics";
+import { MISSED_REASONS, SIZE_OPTIONS } from "@/modules/logistics";
 import { RELEASE_REASONS, type RiderDashboard, type RiderJob } from "@/modules/logistics/server";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, buttonClasses, Card, DeliveryStatusBadge, MapView } from "@/ui";
-import { acceptJobAction, arriveAtPickupAction, confirmDropoffAction, confirmPickupAction, declineJobAction, releaseJobAction, setOnlineAction } from "../job-actions";
+import {
+  acceptJobAction,
+  arriveAtPickupAction,
+  confirmDropoffAction,
+  confirmPickupAction,
+  confirmReturnAction,
+  declineJobAction,
+  releaseJobAction,
+  reportCantDeliverAction,
+  setOnlineAction,
+  startReturnAction,
+} from "../job-actions";
 import { ActionButton, AutoRefresh } from "../../_components/action-button";
 import { EmptyBox } from "../../_components/illustrations";
-import { CodeForm, ReleaseForm } from "./job-forms";
+import { CantDeliverForm, CodeForm, ReleaseForm } from "./job-forms";
 import { LocationReporter } from "./location-reporter";
 
-const TIME = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" });
+const missedReasons = Object.entries(MISSED_REASONS).map(([value, label]) => ({ value, label }));
+const TIME = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Africa/Lagos" });
 
 const sizeLabel = (size: string) => SIZE_OPTIONS.find((o) => o.value === size)?.label ?? size;
 const minutesAgo = (d: Date) => Math.max(0, Math.round((Date.now() - d.getTime()) / 60_000));
@@ -146,6 +158,7 @@ function StopCard({ title, stop, showNote }: { title: string; stop: RiderJob["pi
 }
 
 function ActiveJob({ job }: { job: RiderJob }) {
+  if (job.status === "returning") return <ReturningJob job={job} />;
   const collecting = job.status === "assigned" || job.status === "at_pickup";
   const locked = job.codeAttemptsLeft <= 0;
   return (
@@ -225,8 +238,75 @@ function ActiveJob({ job }: { job: RiderJob }) {
               />
             </Card>
           )}
-          <p className="text-sm text-fg-muted">Can&apos;t reach the customer? Call them, then call the business. If you still can&apos;t deliver, call QuickReach before leaving.</p>
+          {job.status === "failed" && job.missed ? (
+            <WaitingForReceiver job={job} />
+          ) : (
+            <>
+              <p className="text-sm text-fg-muted">Can&apos;t reach the customer? Call them at least twice first.</p>
+              <CantDeliverForm action={reportCantDeliverAction} reference={job.reference} reasons={missedReasons} />
+            </>
+          )}
         </>
+      )}
+    </section>
+  );
+}
+
+/** The receiver didn't come: wait (they can still give the delivery code above), then take it back. */
+function WaitingForReceiver({ job }: { job: RiderJob }) {
+  const missed = job.missed!;
+  return (
+    <Card className="flex flex-col gap-3 border-warning">
+      <p className="font-bold">Waiting for the receiver</p>
+      <p className="text-sm text-fg-muted">
+        {missed.reason}. We&apos;ve told the sender. If the receiver comes, take their delivery code above as usual.
+      </p>
+      {missed.canReturnNow ? (
+        <ActionButton action={startReturnAction} hidden={{ reference: job.reference }} label="Take the package back" pendingLabel="Saving..." variant="secondary" />
+      ) : (
+        <p className="text-sm font-bold">You can take it back from {TIME.format(missed.returnAt)} if nobody comes.</p>
+      )}
+    </Card>
+  );
+}
+
+/** Bringing an undelivered package back to where it was collected. */
+function ReturningJob({ job }: { job: RiderJob }) {
+  const locked = job.codeAttemptsLeft <= 0;
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="current-job">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="current-job" className="font-semibold">
+          Current job {job.reference}
+        </h2>
+        <DeliveryStatusBadge status={job.status} />
+      </div>
+      <p className="text-lg font-bold">Take the package back</p>
+      <p className="text-sm text-fg-muted">
+        It couldn&apos;t be delivered ({job.missed?.reason.toLowerCase() ?? "nobody to receive it"}). Bring it back to where you collected it. You&apos;re
+        paid {format(fromDto(job.pay))} once it&apos;s back.
+      </p>
+      <StopCard title="Return to" stop={job.pickup} />
+      <MapView
+        center={{ latitude: job.pickup.latitude, longitude: job.pickup.longitude }}
+        markers={[{ latitude: job.pickup.latitude, longitude: job.pickup.longitude, label: "Pickup", tone: "pickup" }]}
+        label="Map of where to take the package back"
+        className="h-48"
+      />
+      {locked ? (
+        <Alert tone="danger" title="Job locked">
+          Too many wrong codes. Keep the package safe and call QuickReach.
+        </Alert>
+      ) : (
+        <Card>
+          <CodeForm
+            action={confirmReturnAction}
+            reference={job.reference}
+            label="Pickup code"
+            hint="Hand the package back and ask for the same 4-digit pickup code they gave you before."
+            button="Confirm it's back"
+          />
+        </Card>
       )}
     </section>
   );

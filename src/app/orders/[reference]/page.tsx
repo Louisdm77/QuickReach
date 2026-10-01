@@ -70,6 +70,16 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
             <p className="text-sm text-fg-muted">Orders not paid within an hour are cancelled automatically.</p>
           </>
         )}
+        {order.stage === "rider_waiting" && (
+          <Alert tone="warning" title="Your rider is at your address">
+            They couldn&apos;t reach you. Call them now from your tracking link, or the order goes back to the shop in a few minutes.
+          </Alert>
+        )}
+        {order.stage === "returning" && (
+          <Alert tone="warning" title="Going back to the shop">
+            Your rider couldn&apos;t reach you, so the order is going back to the shop. You&apos;ll get the item money back; the delivery fee isn&apos;t refunded.
+          </Alert>
+        )}
         {order.stage === "awaiting_shop" && <p className="text-sm text-fg-muted">We&apos;ve told {order.shopName}. You&apos;ll see here when they accept.</p>}
         {order.deliveryCode && <CodeBox label="Your delivery code" hint="Give it to the rider only once you have your order" code={order.deliveryCode} />}
         {order.trackingToken && ["rider_to_shop", "on_the_way"].includes(order.stage) && (

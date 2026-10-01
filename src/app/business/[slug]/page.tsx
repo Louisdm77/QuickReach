@@ -16,7 +16,7 @@ import { PushToggle } from "../../_components/push-toggle";
 export const metadata: Metadata = { title: "Deliveries" };
 
 const when = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", timeZone: "Africa/Lagos" });
-const ACTIVE = ["pending", "searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit"];
+const ACTIVE = ["pending", "searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning"];
 
 export default async function BusinessHome({ params, searchParams }: PageProps<"/business/[slug]">) {
   const { slug } = await params;

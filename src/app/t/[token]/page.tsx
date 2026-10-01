@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getTrackingView } from "@/modules/logistics/server";
-import { deliveryStatusLabel, Logo, type MapMarker } from "@/ui";
+import { Alert, deliveryStatusLabel, Logo, type MapMarker } from "@/ui";
 import { AutoRefresh } from "../../_components/action-button";
 import { CodeBox, RiderCard, TrackingHeadline, TrackingMap, TrackingPanel, TrackingSteps } from "../../_components/tracking-parts";
 
@@ -20,7 +20,7 @@ const HEADLINE: Partial<Record<string, string>> = {
   in_transit: "Your package is on its way",
   delivered: "Delivered",
   cancelled: "This delivery was cancelled",
-  failed: "The rider couldn't complete the delivery",
+  failed: "Your rider is at your address",
   returning: "Your package is being returned to the seller",
   returned: "Your package was returned to the seller",
 };
@@ -61,8 +61,15 @@ export default async function TrackingPage({ params }: PageProps<"/t/[token]">) 
                 <RiderCard
                   name={t.rider.firstName}
                   vehicle={t.rider.vehicle}
+                  phone={t.riderPhone}
                   note={t.riderPosition ? `Location updated ${time.format(t.riderPosition.updatedAt)}` : "Live location not available right now"}
                 />
+              )}
+              {t.status === "failed" && (
+                <Alert tone="warning" title="Your rider couldn't reach you">
+                  They&apos;re at the drop-off with your package. Call them now{t.riderPhone ? " (tap the green phone button)" : ""}, or the package goes
+                  back to the sender in a few minutes.
+                </Alert>
               )}
               {t.status === "delivered" && t.deliveredAt && (
                 <div className="rounded-[var(--radius-lg)] bg-primary-soft p-5 text-center font-display text-xl font-extrabold">Delivered at {time.format(t.deliveredAt)}. Enjoy!</div>

@@ -17,7 +17,8 @@ const MIN_REPORT_INTERVAL_S = 8;
 /** A position older than this is not shown as "live". */
 export const LIVE_POSITION_MAX_AGE_MIN = 10;
 
-const ON_THE_JOB: readonly DeliveryStatus[] = ["assigned", "at_pickup", "picked_up", "in_transit"];
+// "failed": the rider is at the drop-off waiting for the receiver.
+const ON_THE_JOB: readonly DeliveryStatus[] = ["assigned", "at_pickup", "picked_up", "in_transit", "failed"];
 
 export type PositionReport = { latitude: number; longitude: number; accuracyM: number | null; headingDeg: number | null; speedKmh: number | null; recordedAt: Date };
 
@@ -84,6 +85,8 @@ export type TrackingView = {
    * (the receiver) until the package is delivered. The pickup code never is.
    */
   deliveryCode: string | null;
+  /** Only while the rider is at the drop-off and couldn't reach the receiver: so the receiver can call them. */
+  riderPhone: string | null;
 };
 
 /**
@@ -111,11 +114,12 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
     x_lat: number;
     x_lng: number;
     code: string | null;
+    rider_phone: string | null;
   }[]>`
     select d.id, d.status, case when o.slug = 'personal-sends' then p.contact_name else o.display_name end as business, d.created_at, d.delivered_at, d.status_changed_at,
            u.display_name as rider_name, nullif(concat_ws(' ', v.color, v.make, v.model), '') as vehicle,
            extensions.st_y(p.point) as p_lat, extensions.st_x(p.point) as p_lng,
-           x.area, x.line1, extensions.st_y(x.point) as x_lat, extensions.st_x(x.point) as x_lng, k.dropoff_code as code
+           x.area, x.line1, extensions.st_y(x.point) as x_lat, extensions.st_x(x.point) as x_lng, k.dropoff_code as code, dr.contact_phone_e164 as rider_phone
     from logistics.deliveries d
     left join logistics.delivery_codes k on k.delivery_id = d.id
     join org.organizations o on o.id = d.organization_id
@@ -139,6 +143,7 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
     pickup: { latitude: d.p_lat, longitude: d.p_lng },
     dropoff: { area: d.area ?? d.line1, latitude: d.x_lat, longitude: d.x_lng },
     archived,
-    deliveryCode: ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit"].includes(d.status) ? d.code : null,
+    deliveryCode: ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit", "failed"].includes(d.status) ? d.code : null,
+    riderPhone: d.status === "failed" ? d.rider_phone : null,
   };
 }

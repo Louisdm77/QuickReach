@@ -110,6 +110,14 @@ order deliveries; it now uses the order's payment.
    job. acceptJob refuses others while held and closes all 'offered' rows;
    declineJob by the chosen rider reopens the job (alertFreeRiders) and
    notifies the booker (stage request_declined). Max 5 requests per delivery.
+3 (1 Oct, second list). Failed deliveries and returns, written fresh:
+   logistics/missed.ts (reasons, RETURN_WAIT_MINUTES=10, none for refused or
+   unsafe), rider-jobs.ts reportCantDeliver / startReturn / confirmReturn (each
+   one transaction; the refund is sent to Paystack after it commits).
+   confirmDropoff works from "failed" (retry then deliver). "failed" and
+   "returning" count as the rider's active job everywhere. Shop orders:
+   order-deliveries.onOrderReturned cancels the order and payments.
+   requestItemsRefund refunds the item money only (refund key :items).
 Known flaky test (local only, passes on CI): notifications.db.test "queues a
    text for the customer and free online riders" sometimes fails when run in
    the full local suite; it passes alone and on CI's fresh database.

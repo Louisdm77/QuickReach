@@ -93,7 +93,26 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
         )}
         {choice && <RiderPicker riders={choice.riders} request={choice.request} reference={d.reference} action={requestSendRiderAction} minutes={REQUEST_RIDER_MINUTES} />}
 
-        {d.status !== "pending" && d.pickupCode && <CodeBox label="Pickup code" hint="Give it to the rider when you hand over the package" code={d.pickupCode} tone="plain" />}
+        {d.missed && d.status === "failed" && (
+          <Alert tone="warning" title="The rider is at the drop-off">
+            {d.missed.reason}. Please call {d.recipientName} and ask them to come out. If nobody comes in about 10 minutes, the rider brings the package back to you.
+          </Alert>
+        )}
+        {d.missed && d.status === "returning" && (
+          <Alert tone="warning" title="Coming back to you">
+            It couldn&apos;t be delivered ({d.missed.reason.toLowerCase()}). When the rider arrives, take the package and give them your pickup code below. The delivery fee
+            isn&apos;t refunded, because the rider made the trip.
+          </Alert>
+        )}
+        {d.missed && d.status === "returned" && <Alert tone="info" title="Returned to you">It couldn&apos;t be delivered: {d.missed.reason.toLowerCase()}. You can send it again any time.</Alert>}
+        {d.status !== "pending" && d.pickupCode && (
+          <CodeBox
+            label="Pickup code"
+            hint={d.status === "failed" || d.status === "returning" ? "Give it to the rider when they bring the package back" : "Give it to the rider when you hand over the package"}
+            code={d.pickupCode}
+            tone="plain"
+          />
+        )}
         {d.status !== "pending" && d.dropoffCode && (
           <CodeBox
             label={`${d.recipientName}'s delivery code`}
@@ -148,6 +167,9 @@ const HEADLINE: Partial<Record<string, string>> = {
   at_pickup: "The rider is at the pickup",
   picked_up: "Your rider has the package",
   in_transit: "Your rider has the package",
+  failed: "The rider can't reach the receiver",
+  returning: "Coming back to you",
+  returned: "Returned to you",
   delivered: "Delivered",
   cancelled: "Cancelled",
 };

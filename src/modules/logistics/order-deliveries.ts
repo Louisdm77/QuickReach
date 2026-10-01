@@ -1,6 +1,6 @@
 import "server-only";
 import { businessUserIds, queuePush, queueSms } from "@/modules/notifications/server";
-import { recordOrderFulfilled, requestFullRefund } from "@/modules/payments/server";
+import { recordOrderFulfilled, requestFullRefund, requestItemsRefund } from "@/modules/payments/server";
 import type { Tx } from "@/platform/db";
 import { emitEvent } from "@/platform/events";
 import { referenceCode } from "@/platform/ids";
@@ -15,7 +15,8 @@ import { transition } from "./transitions";
  * and goes straight to riders (it was paid for with the order). From then on
  * the order follows its delivery: collected -> handed off, delivered ->
  * fulfilled (and the item money becomes the business's), cancelled before
- * pickup -> order cancelled and refunded in full.
+ * pickup -> order cancelled and refunded in full, brought back undelivered ->
+ * order cancelled and the item money refunded (the delivery fee is kept).
  */
 export type OrderDeliveryInput = {
   orderId: string;
@@ -107,6 +108,19 @@ export async function onOrderDelivered(tx: Tx, deliveryId: string): Promise<void
   await moveOrder(tx, link.orderId, "fulfil", "fulfilled");
   await recordOrderFulfilled(tx, { orderId: link.orderId, organizationId: link.organizationId, currency: link.currency });
   await emitEvent(tx, { type: "order.fulfilled", aggregateType: "order", aggregateId: link.orderId, organizationId: link.organizationId });
+}
+
+/**
+ * The rider brought the order back to the shop undelivered: the order is
+ * cancelled, the shop isn't owed the items, and the customer gets the item
+ * money back. The delivery fee isn't refunded, because the rider made the trip.
+ */
+export async function onOrderReturned(tx: Tx, deliveryId: string, by: string, reason: string) {
+  const link = await linkOf(tx, deliveryId);
+  if (!link) return null;
+  if (["pending", "confirmed", "preparing", "ready"].includes(link.orderStatus)) await moveOrder(tx, link.orderId, "cancel", "cancelled", `Couldn't be delivered: ${reason}`);
+  await emitEvent(tx, { type: "order.returned", aggregateType: "order", aggregateId: link.orderId, organizationId: link.organizationId, payload: { reason } });
+  return requestItemsRefund(tx, { orderId: link.orderId, requestedBy: by, reason: `Returned undelivered: ${reason}` });
 }
 
 /** The order's delivery was cancelled before pickup: cancel the order and refund the customer in full. */

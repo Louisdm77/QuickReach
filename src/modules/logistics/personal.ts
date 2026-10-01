@@ -301,7 +301,7 @@ export async function countMyLiveSends(actor: Actor): Promise<number> {
   if (!actor.customerId) return 0;
   const [row] = await db()<{ n: number }[]>`
     select count(*)::int as n from logistics.deliveries d join logistics.delivery_requests r on r.id = d.delivery_request_id
-    where r.sender_customer_id = ${actor.customerId} and d.status in ('pending', 'searching_for_driver', 'assigned', 'at_pickup', 'picked_up', 'in_transit')
+    where r.sender_customer_id = ${actor.customerId} and d.status in ('pending', 'searching_for_driver', 'assigned', 'at_pickup', 'picked_up', 'in_transit', 'failed', 'returning')
       and d.created_at > now() - interval '3 days'`;
   return row?.n ?? 0;
 }

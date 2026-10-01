@@ -401,4 +401,45 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect((await orders.getMyOrder(customer, paystackDown)).stage).toBe("awaiting_payment"); // can't check: wait
     expect((await orders.getMyOrder(customer, recent)).stage).toBe("awaiting_payment"); // still inside the hour
   });
+
+  it("refunds the items (not the delivery) when an order comes back undelivered", async () => {
+    const input = checkout(2, { branchId: (await catalog.getShop(slug))!.branches[0]!.id });
+    const quote = await orders.quoteOrder(customer, input, "req");
+    const { reference } = await orders.placeOrder(customer, quote.quoteId, input, "req");
+    await pay(reference);
+    await orders.acceptOrder(owner, orgId, reference, 10, "req");
+    const { deliveryReference } = await orders.markOrderReady(owner, orgId, reference, "req");
+    const rider = await makeRider();
+    await logistics.setRiderOnline(rider, true, "req");
+    await logistics.acceptJob(rider, deliveryReference, "req");
+    const { pickupCode } = await logistics.getOrganizationDelivery(owner, orgId, deliveryReference);
+    await logistics.confirmPickup(rider, deliveryReference, pickupCode!, "req");
+
+    await logistics.reportCantDeliver(rider, deliveryReference, { reason: "refused", calls: 0, note: null }, "req");
+    expect((await orders.getMyOrder(customer, reference)).stage).toBe("rider_waiting");
+    expect((await orders.getMyOrder(customer, reference)).deliveryCode).toBeTruthy(); // the customer can still take it
+    await logistics.startReturn(rider, deliveryReference, "req"); // refused: no wait
+    expect((await orders.getMyOrder(customer, reference)).stage).toBe("returning");
+
+    const before = paystack.refunds;
+    await logistics.confirmReturn(rider, deliveryReference, pickupCode!, "req");
+    expect(paystack.refunds).toBe(before + 1);
+    const view = await orders.getMyOrder(customer, reference);
+    expect(view.stage).toBe("cancelled");
+    expect(view.cancelReason).toMatch(/refused/);
+    const [refund] = await sql<{ amount: bigint }[]>`
+      select r.amount_minor as amount from finance.refunds r join finance.payment_intents i on i.id = r.payment_intent_id
+      join commerce.orders o on o.id = i.order_id where o.reference = ${reference}`;
+    expect(refund?.amount).toBe(BigInt(quote.subtotal.amount_minor)); // the items only, not the delivery
+
+    // Paystack finishes the refund: the payment is partly refunded and the books still balance.
+    const intent = await intentOf(reference);
+    const processed = JSON.stringify({ event: "refund.processed", data: { id: txId(), transaction_reference: intent.ref, amount: Number(refund!.amount) } });
+    expect((await logistics.handlePaystackWebhook(processed, sign(processed), "req")).status).toBe(200);
+    expect((await intentOf(reference)).status).toBe("partially_refunded");
+    const [unbalanced] = await sql<{ n: number }[]>`
+      select count(*)::int as n from (select journal_id from finance.ledger_entries group by journal_id having sum(amount_minor) <> 0) x`;
+    expect(unbalanced?.n).toBe(0);
+    await logistics.setRiderOnline(rider, false, "req");
+  });
 });

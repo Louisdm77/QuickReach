@@ -38,7 +38,7 @@ export async function alertFreeRiders(tx: Tx, deliveryId: string, sourceEventId:
     join fleet.driver_availability a on a.driver_id = dr.id and a.state = 'online'
     where dr.status = 'active' and dr.home_city_id = ${d.city_id} and dr.contact_phone_e164 is not null
       and not exists (select 1 from logistics.deliveries j where j.assigned_driver_id = dr.id
-                      and j.status in ('assigned', 'at_pickup', 'picked_up', 'in_transit'))
+                      and j.status in ('assigned', 'at_pickup', 'picked_up', 'in_transit', 'failed', 'returning'))
       and not exists (select 1 from engagement.notifications n where n.recipient_user_id = dr.user_id
                       and n.template_code = 'rider.new_job' and n.created_at > now() - make_interval(mins => ${RIDER_ALERT_GAP_MIN}))
       and not exists (select 1 from logistics.delivery_assignments a where a.delivery_id = ${deliveryId} and a.driver_id = dr.id
@@ -63,13 +63,16 @@ export async function notifyPickedUp(tx: Tx, deliveryId: string, sourceEventId: 
   if (d) await queueSms(tx, { template: "delivery.customer_picked_up", phone: d.phone, organizationId: d.organization_id, sourceEventId, variables: { deliveryId } });
 }
 
-export type DeliveryStage = "assigned" | "picked_up" | "delivered" | "cancelled" | "expired" | "request_declined";
+export type DeliveryStage = "assigned" | "picked_up" | "delivered" | "cancelled" | "expired" | "request_declined" | "missed" | "returning" | "returned";
 
 const STAGE_TEXT: Record<DeliveryStage, { title: string; body: (who: string) => string }> = {
   assigned: { title: "A rider is coming", body: (who) => `${who} is heading to collect the package.` },
   picked_up: { title: "On the way", body: (who) => `${who} has the package and is on the way.` },
   delivered: { title: "Delivered", body: () => "The package has been delivered." },
   cancelled: { title: "Delivery cancelled", body: () => "This delivery was cancelled. Open QuickReach for details." },
+  missed: { title: "Couldn't reach the receiver", body: (who) => `${who} is at the drop-off but couldn't reach the receiver. Please call them now. If nobody comes in about 10 minutes, the package comes back to you.` },
+  returning: { title: "Coming back to you", body: (who) => `${who} couldn't deliver it and is bringing the package back. Give them your pickup code when they arrive.` },
+  returned: { title: "Package returned", body: () => "The rider brought the package back to you." },
   request_declined: { title: "The rider you chose can't take it", body: () => "The job is now open to every rider nearby. You can also choose another rider." },
   expired: { title: "Delivery cancelled", body: () => "It wasn't paid for within an hour, so it was cancelled. Request it again when you're ready." },
 };
@@ -103,12 +106,26 @@ export async function pushDeliveryStage(tx: Tx, deliveryId: string, stage: Deliv
   const template = `delivery.${stage}`;
   // For shop orders the business chose the rider, so a rider saying no is news for the business.
   if (d.order_ref && d.order_user && stage !== "request_declined") {
-    const body = stage === "assigned" ? `${who} is heading to the shop for your order.` : stage === "picked_up" ? `${who} has your order and is on the way.` : stage === "delivered" ? "Your order has been delivered. Enjoy!" : text.body(who);
-    await queuePush(tx, { userIds: [d.order_user], template, sourceEventId, message: { title: `Order ${d.order_ref}: ${text.title.toLowerCase()}`, body, url: `/orders/${d.order_ref}` } });
-    if (stage === "delivered") {
+    const forCustomer: Partial<Record<DeliveryStage, [string, string]>> = {
+      assigned: [text.title, `${who} is heading to the shop for your order.`],
+      picked_up: [text.title, `${who} has your order and is on the way.`],
+      delivered: [text.title, "Your order has been delivered. Enjoy!"],
+      missed: ["Your rider is at your address", `${who} couldn't reach you. Call them now from your order page, or the order goes back to the shop.`],
+      returning: ["Couldn't be delivered", "Your rider couldn't reach you, so the order is going back to the shop. You'll get the item money back."],
+      returned: ["Refund on its way", "Your order went back to the shop and was cancelled. We're refunding the item money; the delivery fee isn't refunded."],
+    };
+    const [title, body] = forCustomer[stage] ?? [text.title, text.body(who)];
+    await queuePush(tx, { userIds: [d.order_user], template, sourceEventId, message: { title: `Order ${d.order_ref}: ${title.toLowerCase()}`, body, url: `/orders/${d.order_ref}` } });
+    const forShop: Partial<Record<DeliveryStage, [string, string]>> = {
+      delivered: [`Order ${d.order_ref} delivered`, "The customer has their order."],
+      returning: [`Order ${d.order_ref} is coming back`, "The rider couldn't reach the customer. Take the order back and give the rider your pickup code."],
+      returned: [`Order ${d.order_ref} returned`, "The order is back with you and was cancelled. The customer gets the item money back."],
+    };
+    const shop = forShop[stage];
+    if (shop) {
       await queuePush(tx, {
         userIds: await businessUserIds(tx, d.organization_id), template, sourceEventId, organizationId: d.organization_id,
-        message: { title: `Order ${d.order_ref} delivered`, body: "The customer has their order.", url: `/business/${d.org_slug}/orders` },
+        message: { title: shop[0], body: shop[1], url: `/business/${d.org_slug}/orders` },
       });
     }
     return;
