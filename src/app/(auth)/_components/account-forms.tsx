@@ -49,21 +49,6 @@ export function SignUpForm({ role }: { role: string }) {
       <Field label="Confirm password" name="confirmPassword" type="password" autoComplete="new-password" required error={state.fieldErrors?.confirmPassword} />
       <SubmitButton pendingLabel="Creating account...">Create account</SubmitButton>
       <p className="text-sm text-fg-muted">
-        By creating an account you agree to our{" "}
-        <Link href="/terms" className="text-primary underline-offset-4 hover:underline">
-          Terms of use
-        </Link>
-        ,{" "}
-        <Link href="/privacy" className="text-primary underline-offset-4 hover:underline">
-          Privacy notice
-        </Link>{" "}
-        and{" "}
-        <Link href="/refunds" className="text-primary underline-offset-4 hover:underline">
-          Refund policy
-        </Link>
-        .
-      </p>
-      <p className="text-sm text-fg-muted">
         Already have an account?{" "}
         <Link href="/sign-in" className="text-primary underline-offset-4 hover:underline">
           Sign in

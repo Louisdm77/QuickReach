@@ -4,7 +4,6 @@ import { getSession } from "@/modules/identity/server";
 import { buttonClasses } from "@/ui";
 import { Logo } from "./_components/app-shell";
 import { RiderWithParcel, ShoppingBag } from "./_components/illustrations";
-import { LegalLinks } from "./_components/legal-page";
 
 export default async function LandingPage() {
   if (await getSession()) redirect("/home");
@@ -79,9 +78,6 @@ export default async function LandingPage() {
           </Link>
         </div>
       </main>
-      <footer className="mx-auto w-full max-w-5xl px-4 pb-8">
-        <LegalLinks />
-      </footer>
     </div>
   );
 }
