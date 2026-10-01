@@ -134,6 +134,11 @@ Server region (1 Oct): the Supabase project is in West EU (Ireland). Vercel
    freezes since 29 Sept, including on code already confirmed working.
    vercel.json now sets "regions": ["dub1"] (Dublin, next to the database).
    Hobby plan allows one region. Do not move it back to the US.
+Android app (1 Oct, branch android-app, NOT merged): owner picked it while
+   waiting for the region test. Site-side prep only (manifest, assetlinks
+   route, proxy skips /.well-known); the package is made by the owner on
+   PWABuilder, see docs/ANDROID.md. Merge only after the owner confirms the
+   Dublin region change held up for a day.
 Known flaky test (local only, passes on CI): notifications.db.test "queues a
    text for the customer and free online riders" sometimes fails when run in
    the full local suite; it passes alone and on CI's fresh database.
