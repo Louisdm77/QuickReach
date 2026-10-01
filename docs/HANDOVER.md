@@ -121,6 +121,11 @@ order deliveries; it now uses the order's payment.
 2 (1 Oct, third list). Menu bar stays put: CSS only, overscroll-behavior-y:
    none on html and body (globals.css). The app frame itself was NOT changed
    (the 30 Sept version moved scrolling into an inner box; not repeated).
+Connection fix (idle-release.ts, commit a4f0ea6) was shipped on 1 Oct and
+   REVERTED the same day: the owner reported the app not loading after it.
+   Code is back to b7887fb (= the confirmed menu-bar version d4fcbc4). The
+   cause of the hangs is still unknown; when it happens, get the Supabase
+   pg_stat_activity result (state, count, longest) while it is frozen.
 Known flaky test (local only, passes on CI): notifications.db.test "queues a
    text for the customer and free online riders" sometimes fails when run in
    the full local suite; it passes alone and on CI's fresh database.
