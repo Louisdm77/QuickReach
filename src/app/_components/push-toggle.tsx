@@ -123,7 +123,7 @@ export function PushToggle({ publicKey, variant, reason }: { publicKey: string; 
       {state === "install" && <p className="text-sm">{INSTALL_HELP}</p>}
       {state === "denied" && (
         <p className="text-sm">
-          Notifications are blocked for QuickReach on this device. Allow them in your browser&apos;s site settings (tap the icon beside the web address), then come back.
+          Notifications are blocked for Deliverr on this device. Allow them in your browser&apos;s site settings (tap the icon beside the web address), then come back.
         </p>
       )}
       {problem && <p className="text-sm text-danger">{problem}</p>}
@@ -145,7 +145,7 @@ export function PushToggle({ publicKey, variant, reason }: { publicKey: string; 
   );
 }
 
-const INSTALL_HELP = "On iPhone, first add QuickReach to your Home Screen (tap Share, then \"Add to Home Screen\"), open it from there, and turn notifications on.";
+const INSTALL_HELP = "On iPhone, first add Deliverr to your Home Screen (tap Share, then \"Add to Home Screen\"), open it from there, and turn notifications on.";
 
 function BellIcon() {
   return (

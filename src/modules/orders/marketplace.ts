@@ -24,7 +24,7 @@ import type { CheckoutInput } from "./validation";
  *   checkout (server-priced) -> pay online -> business accepts (or rejects,
  *   refund) -> business marks ready -> a rider is sent -> delivered.
  *
- * QuickReach passes the full item price to the business and keeps the
+ * Deliverr passes the full item price to the business and keeps the
  * delivery fee (shared with the rider as usual). Prices, totals and payment
  * status always come from the server.
  */
@@ -547,7 +547,7 @@ export async function rejectOrder(actor: Actor, organizationId: string, referenc
     const o = await lockShopOrder(tx, organizationId, reference);
     if (o.status === "cancelled") return null;
     if (!["pending", "confirmed", "preparing"].includes(o.status)) {
-      throw ConflictError("order.cannot_reject", "A rider is already on this order. Call QuickReach if something is wrong.");
+      throw ConflictError("order.cannot_reject", "A rider is already on this order. Call Deliverr if something is wrong.");
     }
     await moveOrder(tx, o.id, "cancel", "cancelled", why);
     await tx`update commerce.orders set cancel_reason = ${why} where id = ${o.id}`;

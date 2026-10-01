@@ -46,7 +46,7 @@ export default async function OpsMoneyPage() {
       </dl>
 
       <Card className="flex flex-col gap-3">
-        <h2 className="font-semibold">What QuickReach kept each day (last 14 days)</h2>
+        <h2 className="font-semibold">What Deliverr kept each day (last 14 days)</h2>
         <KeptChart days={report.days.slice(0, 14).reverse()} currency={c} />
       </Card>
 
@@ -229,7 +229,7 @@ function KeptChart({ days, currency }: { days: DayFigures[]; currency: CurrencyC
   const fmt = (v: bigint) => format(money(v, currency), "en-NG", { hideZeroMinor: true });
   if (max <= 0n) return <p className="text-sm text-fg-muted">Nothing earned in these days yet. Completed deliveries will show here.</p>;
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-48 w-full" role="img" aria-label="Column chart of what QuickReach kept each day. The table below has the numbers.">
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-48 w-full" role="img" aria-label="Column chart of what Deliverr kept each day. The table below has the numbers.">
       <line x1="0" x2={W} y1={H - bottom} y2={H - bottom} className="stroke-border" strokeWidth="1" />
       {days.map((d, i) => {
         const h = d.kept > 0n ? Math.max(2, Number((d.kept * BigInt(Math.round(plotH * 100))) / max) / 100) : 0;

@@ -75,7 +75,7 @@ async function orderSplit(tx: Tx, orderId: string): Promise<{ items: bigint; del
 
 /**
  * The order has been delivered: the item money now belongs to the business
- * (QuickReach passes it on in full). Safe to call twice.
+ * (Deliverr passes it on in full). Safe to call twice.
  */
 export async function recordOrderFulfilled(tx: Tx, input: { orderId: string; organizationId: string; currency: string }): Promise<void> {
   const { items } = await orderSplit(tx, input.orderId);

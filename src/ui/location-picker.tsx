@@ -158,7 +158,7 @@ export function LocationPicker({
       <legend className="px-1 text-sm font-medium">{legend}</legend>
       <p className="text-sm text-fg-muted">
         {intro}
-        {area ? " The green circle is the area QuickReach delivers to." : ""}
+        {area ? " The green circle is the area Deliverr delivers to." : ""}
       </p>
       {gpsFirst && (
         <Button type="button" variant="accent" onClick={locateWithGps}>

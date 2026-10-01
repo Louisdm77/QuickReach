@@ -1,4 +1,4 @@
-/* QuickReach service worker: shows phone notifications and opens the right page when one is tapped. */
+/* Deliverr service worker: shows phone notifications and opens the right page when one is tapped. */
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
@@ -9,7 +9,7 @@ self.addEventListener("push", (event) => {
   } catch {
     data = { body: event.data ? event.data.text() : "" };
   }
-  const title = typeof data.title === "string" && data.title ? data.title : "QuickReach";
+  const title = typeof data.title === "string" && data.title ? data.title : "Deliverr";
   const options = {
     body: typeof data.body === "string" ? data.body : "",
     icon: "/icons/icon-192.png",
@@ -28,7 +28,7 @@ self.addEventListener("notificationclick", (event) => {
   let target = new URL("/home", self.location.origin);
   try {
     const wanted = new URL(event.notification.data && event.notification.data.url ? event.notification.data.url : "/home", self.location.origin);
-    if (wanted.origin === self.location.origin) target = wanted; // only ever open QuickReach pages
+    if (wanted.origin === self.location.origin) target = wanted; // only ever open Deliverr pages
   } catch {
     /* keep /home */
   }

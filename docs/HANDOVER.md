@@ -139,6 +139,17 @@ Android app (1 Oct, branch android-app, NOT merged): owner picked it while
    route, proxy skips /.well-known); the package is made by the owner on
    PWABuilder, see docs/ANDROID.md. Merge only after the owner confirms the
    Dublin region change held up for a day.
+Rename (1 Oct, branch rename-deliverr, built on android-app, NOT merged):
+   the owner renamed the app "Deliverr" and asked for a lightning bolt instead
+   of the motion lines in the logo. Every on-screen "QuickReach" is now
+   "Deliverr" (wordmark: "Deliver" + green "r"); icons, favicon and Apple icon
+   redrawn; Android package id ng.deliverr.app. Left as they are on purpose:
+   internal labels (logger service "quickreach", db application_name, test
+   database names, the repo name) and the web address
+   quickreach-three.vercel.app until a domain is bought. The database still
+   names a user with no name "QuickReach user" (set by deployed migrations; a
+   new migration can change it, rarely seen because sign-up needs a name).
+   Owner to change: Paystack business name, SMS sender id when set up.
 Known flaky test (local only, passes on CI): notifications.db.test "queues a
    text for the customer and free online riders" sometimes fails when run in
    the full local suite; it passes alone and on CI's fresh database.

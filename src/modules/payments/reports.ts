@@ -6,7 +6,7 @@ import { type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money
 
 /**
  * The admin's money view: what came in, what went to riders and businesses,
- * what QuickReach kept, fees and refunds, per day and in total. Figures come
+ * what Deliverr kept, fees and refunds, per day and in total. Figures come
  * from deliveries (fees are earned when a delivery is completed), customers'
  * orders (item money is the business's once delivered) and from recorded
  * payments, refunds and payouts. All days are Lagos calendar days.
@@ -37,7 +37,7 @@ export type MoneyReport = {
   to: string;
   owedToRiders: MoneyDto;
   owedToBusinesses: MoneyDto;
-  /** Paid by customers for orders not delivered yet: not QuickReach's, not the business's yet. */
+  /** Paid by customers for orders not delivered yet: not Deliverr's, not the business's yet. */
   heldForOrders: MoneyDto;
   refundsPending: MoneyDto;
   payouts: { at: Date; to: string; kind: "rider" | "business"; amount: MoneyDto; note: string | null; recordedBy: string | null }[];

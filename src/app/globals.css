@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * QuickReach design tokens. Components use these tokens, never raw colours.
+ * Deliverr design tokens. Components use these tokens, never raw colours.
  * The app is always light (the owner's choice). Look: rich green, taxi yellow, warm
  * cream page; white cards ("bg") on a cream page ("surface"); very round corners.
  */
@@ -29,7 +29,7 @@
 }
 
 :root {
-  /* QuickReach is always light, whatever the phone is set to. */
+  /* Deliverr is always light, whatever the phone is set to. */
   color-scheme: light;
 }
 

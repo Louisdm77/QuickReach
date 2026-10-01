@@ -57,7 +57,7 @@ export function RiderWork({ dashboard }: { dashboard: RiderDashboard }) {
           </p>
         )}
         {!cityOpen && !online ? (
-          <p className="text-sm text-fg-muted">QuickReach deliveries have not opened in your city yet.</p>
+          <p className="text-sm text-fg-muted">Deliverr deliveries have not opened in your city yet.</p>
         ) : (
           !activeJob && (
             <ActionButton
@@ -194,7 +194,7 @@ function ActiveJob({ job }: { job: RiderJob }) {
           )}
           {locked ? (
             <Alert tone="danger" title="Job locked">
-              Too many wrong codes. Call QuickReach to continue.
+              Too many wrong codes. Call Deliverr to continue.
             </Alert>
           ) : (
             <Card>
@@ -225,7 +225,7 @@ function ActiveJob({ job }: { job: RiderJob }) {
           />
           {locked ? (
             <Alert tone="danger" title="Job locked">
-              Too many wrong codes. Keep the package safe and call QuickReach.
+              Too many wrong codes. Keep the package safe and call Deliverr.
             </Alert>
           ) : (
             <Card>
@@ -295,7 +295,7 @@ function ReturningJob({ job }: { job: RiderJob }) {
       />
       {locked ? (
         <Alert tone="danger" title="Job locked">
-          Too many wrong codes. Keep the package safe and call QuickReach.
+          Too many wrong codes. Keep the package safe and call Deliverr.
         </Alert>
       ) : (
         <Card>

@@ -39,7 +39,7 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
 
   return (
     <>
-      {pushKey && <PushToggle publicKey={pushKey} variant="banner" reason="Hear about new jobs near you straight away, even when QuickReach is closed." />}
+      {pushKey && <PushToggle publicKey={pushKey} variant="banner" reason="Hear about new jobs near you straight away, even when Deliverr is closed." />}
       {query.applied && <Alert tone="success" title="Application sent">Next, upload your documents below.</Alert>}
       {query.returned && (
         <Alert tone="success" title="Package returned">
@@ -59,7 +59,7 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
             <h1 className="text-xl font-bold">{missing > 0 ? "Upload your documents" : "We're checking your documents"}</h1>
             <ol className="flex flex-col gap-2 text-sm">
               <Step n={1}>Upload the documents below (a clear photo of each is fine).</Step>
-              <Step n={2}>QuickReach checks them and may call you on {profile.phone ? formatPhoneNational(profile.phone) : "your number"}.</Step>
+              <Step n={2}>Deliverr checks them and may call you on {profile.phone ? formatPhoneNational(profile.phone) : "your number"}.</Step>
               <Step n={3}>Once approved, you go online here and take jobs.</Step>
             </ol>
           </Card>
@@ -77,7 +77,7 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
           </Link>
         </Alert>
       )}
-      {profile.status === "suspended" && <Alert tone="danger" title="Suspended">Your rider account is paused. Call QuickReach.</Alert>}
+      {profile.status === "suspended" && <Alert tone="danger" title="Suspended">Your rider account is paused. Call Deliverr.</Alert>}
 
       {justDelivered && (
         <Card className="flex flex-col items-center gap-1 border-success/50 bg-success/5 text-center">

@@ -23,7 +23,7 @@ export default async function NewSendPage() {
       </PageTitle>
       {!paymentsRequired() && <Alert tone="warning">Online payment isn&apos;t switched on yet, so packages can&apos;t be sent. Please try again later.</Alert>}
       {open.length === 0 ? (
-        <Alert tone="info">QuickReach isn&apos;t delivering in any city yet. Please check back soon.</Alert>
+        <Alert tone="info">Deliverr isn&apos;t delivering in any city yet. Please check back soon.</Alert>
       ) : (
         <SendForm
           area={open[0]!.deliveryArea}

@@ -34,12 +34,12 @@ export async function queueSms(
 
 async function render(template: string, v: Record<string, string>): Promise<string | null> {
   const sql = db();
-  if (template === "rider.requested") return `QuickReach: a customer chose you for a delivery near ${v.area ?? "you"}. Open your rider page within 5 minutes to accept it.`;
-  if (template === "rider.new_job") return `QuickReach: a new delivery job is waiting near ${v.area ?? "you"}. Open your rider page to accept it.`;
+  if (template === "rider.requested") return `Deliverr: a customer chose you for a delivery near ${v.area ?? "you"}. Open your rider page within 5 minutes to accept it.`;
+  if (template === "rider.new_job") return `Deliverr: a new delivery job is waiting near ${v.area ?? "you"}. Open your rider page to accept it.`;
   if (template === "order.vendor_new") {
     const [o] = await sql<{ reference: string; status: string }[]>`select reference, status from commerce.orders where id = ${v.orderId ?? ""}`;
     if (!o || o.status !== "pending") return null;
-    return `QuickReach: new order ${o.reference}. Open your Orders tab to accept it.`;
+    return `Deliverr: new order ${o.reference}. Open your Orders tab to accept it.`;
   }
   const [d] = await sql<{ business: string; token: string; code: string | null; status: string; sender: string | null }[]>`
     select o.display_name as business, d.tracking_token as token, c.dropoff_code as code, d.status,
@@ -51,11 +51,11 @@ async function render(template: string, v: Record<string, string>): Promise<stri
   if (!d || d.status === "cancelled") return null; // nothing to announce any more
   const link = `${coreEnv().APP_URL}/t/${d.token}`;
   if (template === "delivery.customer_on_the_way" && d.sender) {
-    return `QuickReach: ${d.sender} sent you a package. Track it: ${link} When you receive it, give the rider this code: ${d.code}`;
+    return `Deliverr: ${d.sender} sent you a package. Track it: ${link} When you receive it, give the rider this code: ${d.code}`;
   }
-  if (template === "delivery.customer_picked_up" && d.sender) return `QuickReach: the rider has the package from ${d.sender} and is on the way. Track it: ${link}`;
+  if (template === "delivery.customer_picked_up" && d.sender) return `Deliverr: the rider has the package from ${d.sender} and is on the way. Track it: ${link}`;
   if (template === "delivery.customer_on_the_way") {
-    return `${d.business}: your order is being delivered by QuickReach. Track it: ${link} When you receive it, give the rider this code: ${d.code}`;
+    return `${d.business}: your order is being delivered by Deliverr. Track it: ${link} When you receive it, give the rider this code: ${d.code}`;
   }
   if (template === "delivery.customer_picked_up") return `${d.business}: your rider has your package and is on the way. Track it: ${link}`;
   return null;

@@ -10,7 +10,7 @@ import { PLATFORM_BANK, postJournal, RIDER_PAY_EXPENSE, riderEarningsAccount } f
 /**
  * Rider pay. A completed delivery credits the rider's "earnings owed"
  * account; a payout debits it. The balance of that account is what
- * QuickReach owes the rider, always derived from the ledger.
+ * Deliverr owes the rider, always derived from the ledger.
  */
 
 /** Called inside the delivery's own transaction when it is completed. */
@@ -163,7 +163,7 @@ export async function listRiderBalances(actor: Actor): Promise<RiderBalance[]> {
 }
 
 /**
- * Record money QuickReach paid a rider outside the app (bank transfer during
+ * Record money Deliverr paid a rider outside the app (bank transfer during
  * the pilot). Needs payout approval rights and a fresh second factor.
  */
 export async function recordManualRiderPayout(actor: Actor, driverId: string, amountMinor: bigint, note: string, requestId: string): Promise<void> {
@@ -181,7 +181,7 @@ export async function recordManualRiderPayout(actor: Actor, driverId: string, am
     // Lock the rider's balance so two admins can't pay the same money twice.
     const owed = await owedTo(tx, driverId, currency, true);
     if (amountMinor > owed) {
-      throw ConflictError("payout.more_than_owed", "That is more than QuickReach owes this rider. Refresh the page and check the amount.");
+      throw ConflictError("payout.more_than_owed", "That is more than Deliverr owes this rider. Refresh the page and check the amount.");
     }
     const amount = money(amountMinor, currency);
     const [payout] = await tx<{ id: string }[]>`

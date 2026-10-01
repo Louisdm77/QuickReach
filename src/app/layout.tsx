@@ -18,7 +18,7 @@ const display = localFont({
 });
 
 export const metadata: Metadata = {
-  title: { default: "QuickReach", template: "%s · QuickReach" },
+  title: { default: "Deliverr", template: "%s · Deliverr" },
   description: "Commerce, fulfillment and delivery infrastructure for businesses.",
 };
 

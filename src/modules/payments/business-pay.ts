@@ -9,7 +9,7 @@ import { businessSalesAccount } from "./intents";
 import { PLATFORM_BANK, postJournal } from "./ledger";
 
 /**
- * Money owed to businesses for items customers bought through QuickReach.
+ * Money owed to businesses for items customers bought through Deliverr.
  * An order's item money becomes the business's when the order is delivered;
  * payouts (bank transfers during the pilot) take it out again.
  */
@@ -129,7 +129,7 @@ export async function recordManualBusinessPayout(actor: Actor, organizationId: s
   await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const currency = await currencyOf(tx, organizationId);
     const owed = await owedToBusiness(tx, organizationId, currency, true);
-    if (amountMinor > owed) throw ConflictError("payout.more_than_owed", "That is more than QuickReach owes this business. Refresh the page and check the amount.");
+    if (amountMinor > owed) throw ConflictError("payout.more_than_owed", "That is more than Deliverr owes this business. Refresh the page and check the amount.");
     const [payout] = await tx<{ id: string }[]>`
       insert into finance.payouts (recipient_type, organization_id, currency, amount_minor, provider, idempotency_key, status, completed_at, note, recorded_by)
       values ('organization', ${organizationId}, ${currency}, ${amountMinor}, 'manual', ${`manual:${randomUUID()}`}, 'paid', now(), ${memo}, ${actor.userId})

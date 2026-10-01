@@ -11,7 +11,7 @@ import { NewTicketForm } from "./help-forms";
 
 const TOPICS = Object.entries(SUPPORT_TOPICS).map(([value, label]) => ({ value, label }));
 
-/** Help and support: ways to reach QuickReach, a message form, and your conversations. */
+/** Help and support: ways to reach Deliverr, a message form, and your conversations. */
 export default async function HelpPage() {
   const session = await requireSession("/help");
   const [contact, tickets] = await Promise.all([getSupportContact(), listMyTickets(session.userId)]);
@@ -26,7 +26,7 @@ export default async function HelpPage() {
       <PageTitle sub="We're here to help with orders, deliveries, payments and your account.">Help and support</PageTitle>
 
       {ways.length > 0 && (
-        <section className="flex flex-col gap-2" aria-label="Contact QuickReach">
+        <section className="flex flex-col gap-2" aria-label="Contact Deliverr">
           <div className={`grid gap-2 ${ways.length === 3 ? "sm:grid-cols-3" : ways.length === 2 ? "sm:grid-cols-2" : ""}`}>
             {ways.map((w) => (
               <a key={w.label} href={w.href} className="flex items-center gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4" {...(w.href.startsWith("https") ? { target: "_blank", rel: "noopener noreferrer" } : {})}>

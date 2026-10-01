@@ -153,7 +153,7 @@ async function systemUser(tx: Tx, intentId: string): Promise<string> {
 
 async function sendRefund(refund: NonNullable<Awaited<ReturnType<typeof requestFullRefund>>>, requestId: string): Promise<void> {
   try {
-    const r = await createRefund({ reference: refund.reference, amountMinor: refund.amountMinor, merchantNote: "QuickReach delivery cancelled" });
+    const r = await createRefund({ reference: refund.reference, amountMinor: refund.amountMinor, merchantNote: "Deliverr delivery cancelled" });
     await withTransaction({ actorId: null, actorType: "system", requestId }, (tx) => markRefundSent(tx, refund.refundId, String(r.id)));
   } catch (error) {
     log.error({ err: error, refundId: refund.refundId }, "refund request to Paystack failed");

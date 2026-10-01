@@ -125,7 +125,7 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
               target="_blank"
               rel="noopener noreferrer"
               href={`https://wa.me/${dropoff.contactPhone.replace("+", "")}?text=${encodeURIComponent(
-                `Hello ${d.recipientName}, your order from ${business.name} is on its way with QuickReach. Follow it here, and you'll see your delivery code to give the rider: ${trackingUrl}`,
+                `Hello ${d.recipientName}, your order from ${business.name} is on its way with Deliverr. Follow it here, and you'll see your delivery code to give the rider: ${trackingUrl}`,
               )}`}
             >
               Send the tracking link on WhatsApp
@@ -214,7 +214,7 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
           <span className="tabular-nums">{format(fromDto(d.fee))}</span>
         </p>
         {d.payment.status === "not_required" && (
-          <p className="text-xs text-fg-muted">During the pilot no payment is taken in the app; QuickReach will settle delivery fees with you separately.</p>
+          <p className="text-xs text-fg-muted">During the pilot no payment is taken in the app; Deliverr will settle delivery fees with you separately.</p>
         )}
         </div>
       </details>

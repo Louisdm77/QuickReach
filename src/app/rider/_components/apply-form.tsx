@@ -41,7 +41,7 @@ export function RiderApplyForm({ cities, vehicleTypes }: { cities: CityOption[];
       </div>
       <SubmitButton pendingLabel="Submitting...">Submit application</SubmitButton>
       <p className="text-sm text-fg-muted">
-        Next, QuickReach will contact you to check your ID, rider&apos;s permit and vehicle papers in person.
+        Next, Deliverr will contact you to check your ID, rider&apos;s permit and vehicle papers in person.
       </p>
     </form>
   );

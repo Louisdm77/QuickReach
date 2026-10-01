@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Business pay" };
 
 const date = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", timeZone: "Africa/Lagos" });
 
-/** Item money from customers' orders that QuickReach owes each business. */
+/** Item money from customers' orders that Deliverr owes each business. */
 export default async function OpsBusinessPayPage() {
   const actor = await getActor();
   if (!actor) return null;
@@ -30,7 +30,7 @@ export default async function OpsBusinessPayPage() {
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-bold">Business pay</h1>
         <p className="text-sm text-fg-muted">
-          When a customer&apos;s order is delivered, the price of the items belongs to the business (QuickReach keeps only the delivery fee). Businesses
+          When a customer&apos;s order is delivered, the price of the items belongs to the business (Deliverr keeps only the delivery fee). Businesses
           withdraw it to their own bank account themselves, in the app (Money tab), through Paystack. Nothing to do here unless you paid someone outside
           the app.
         </p>

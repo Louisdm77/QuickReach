@@ -71,7 +71,7 @@ export async function countPushDevices(userId: string): Promise<number> {
 async function contactForPush(): Promise<string> {
   const support = await getSetting<{ email?: string | null }>("support.contact");
   if (support?.email) return `mailto:${support.email}`;
-  return coreEnv().APP_URL.startsWith("https://") ? coreEnv().APP_URL : "mailto:support@quickreach.ng";
+  return coreEnv().APP_URL.startsWith("https://") ? coreEnv().APP_URL : "mailto:support@deliverr.ng";
 }
 
 /** Sends queued phone notifications to every browser each person turned them on in. */

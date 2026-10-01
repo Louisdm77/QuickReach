@@ -46,7 +46,7 @@ async function searchPhoton(query: string, near: Circle): Promise<PlaceResult[]>
   const d = (near.radiusKm * 1.5) / 111;
   const bbox = [near.longitude - d, near.latitude - d, near.longitude + d, near.latitude + d].map((n) => n.toFixed(4)).join(",");
   const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=6&lang=en&lat=${near.latitude}&lon=${near.longitude}&bbox=${bbox}`;
-  const res = await fetch(url, { headers: { "user-agent": "QuickReach (delivery app; address search)" }, signal: AbortSignal.timeout(TIMEOUT_MS), next: { revalidate: 86_400 } });
+  const res = await fetch(url, { headers: { "user-agent": "Deliverr (delivery app; address search)" }, signal: AbortSignal.timeout(TIMEOUT_MS), next: { revalidate: 86_400 } });
   if (!res.ok) throw new Error(`photon responded ${res.status}`);
   const body = (await res.json()) as { features?: PhotonFeature[] };
   return (body.features ?? []).map((f) => {

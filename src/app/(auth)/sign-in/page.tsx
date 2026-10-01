@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Sign in" };
 const NOTICES: Record<string, { tone: "success" | "danger" | "info"; text: string }> = {
   signed_out: { tone: "info", text: "You have signed out." },
   link_invalid: { tone: "danger", text: "That link is invalid or has expired. Please request a new one." },
-  account_unavailable: { tone: "danger", text: "This account is not available. Contact QuickReach support." },
+  account_unavailable: { tone: "danger", text: "This account is not available. Contact Deliverr support." },
   confirmed: { tone: "success", text: "Your email is confirmed. Sign in to continue." },
   social_failed: { tone: "danger", text: "That didn't work. Please try again, or use your email and password." },
 };
@@ -25,7 +25,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   const notice = key ? NOTICES[key] : undefined;
 
   return (
-    <AuthShell title="Sign in" subtitle="Welcome back to QuickReach.">
+    <AuthShell title="Sign in" subtitle="Welcome back to Deliverr.">
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
       <SocialButtons next={next} />
       <SignInForm next={next} />

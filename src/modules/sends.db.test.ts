@@ -122,7 +122,7 @@ describe.skipIf(!url)("sending a package (database)", () => {
     expect(detail.status).toBe("searching_for_driver");
     expect(detail.payment.status).toBe("paid");
     expect(detail.pickupCode).toMatch(/^\d{4}$/);
-    // The receiver may not have QuickReach: the sender gets their code to pass on.
+    // The receiver may not have Deliverr: the sender gets their code to pass on.
     expect(detail.dropoffCode).toMatch(/^\d{4}$/);
     expect(detail.dropoffCode).not.toBe(detail.pickupCode);
     const [text] = await sql<{ n: number }[]>`

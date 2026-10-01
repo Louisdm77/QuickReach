@@ -47,7 +47,7 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
           </div>
           <span className={`mt-1.5 h-3 w-3 shrink-0 rounded-full ${open ? "bg-success" : "bg-border"}`} aria-hidden />
         </div>
-        {business.status !== "active" && <Alert tone="info">Customers see your shop once QuickReach has verified your business.</Alert>}
+        {business.status !== "active" && <Alert tone="info">Customers see your shop once Deliverr has verified your business.</Alert>}
         <details className="rounded-[var(--radius-md)] border border-border bg-bg p-3" open={!listed}>
           <summary className="cursor-pointer font-semibold text-primary">{listed ? "Change opening hours" : "Set opening hours"}</summary>
           <div className="mt-3">

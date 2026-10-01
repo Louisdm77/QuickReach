@@ -9,7 +9,7 @@ import type { RiderApplicationInput, VehicleType } from "./validation";
 
 /**
  * Rider applications and their review. A rider can only go online once a
- * QuickReach staff member has approved them.
+ * Deliverr staff member has approved them.
  */
 
 /** Vehicle types switched on for new riders (feature flags "fleet.vehicle.<type>"). */
@@ -52,7 +52,7 @@ export async function applyAsRider(userId: string, input: RiderApplicationInput,
     const [city] = await tx`
       select 1 from geo.cities c join geo.regions r on r.id = c.region_id join geo.countries co on co.code = r.country_code
       where c.id = ${input.cityId} and co.is_active`;
-    if (!city) throw ValidationError("rider.city_unavailable", "QuickReach isn't taking riders in that city yet.");
+    if (!city) throw ValidationError("rider.city_unavailable", "Deliverr isn't taking riders in that city yet.");
 
     const [existing] = await tx<{ id: string; status: string }[]>`select id, status from fleet.drivers where user_id = ${userId} for update`;
     if (existing && existing.status !== "rejected") {
@@ -65,7 +65,7 @@ export async function applyAsRider(userId: string, input: RiderApplicationInput,
       left join fleet.drivers d on d.id = dv.driver_id
       where v.plate_number = ${input.plateNumber}`;
     if (plateOwner && plateOwner.driver_user !== userId) {
-      throw ConflictError("rider.plate_in_use", "That plate number is already registered to another rider. Contact QuickReach if this is your vehicle.");
+      throw ConflictError("rider.plate_in_use", "That plate number is already registered to another rider. Contact Deliverr if this is your vehicle.");
     }
 
     let driverId: string;

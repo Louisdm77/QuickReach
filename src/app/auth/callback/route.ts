@@ -4,7 +4,7 @@ import { logger } from "@/platform/logging";
 import { supabaseServer } from "@/platform/supabase";
 
 /**
- * Landing point for links in QuickReach emails (confirm address, reset password)
+ * Landing point for links in Deliverr emails (confirm address, reset password)
  * and for "Continue with Google / Apple".
  * Exchanges the one-time code for a session, then continues to a same-site page only.
  */

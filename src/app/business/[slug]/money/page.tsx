@@ -21,7 +21,7 @@ const STATUS: Record<string, string> = {
   refunded: "Refunded",
 };
 
-/** What customers paid for the business's items, and what QuickReach has sent them. */
+/** What customers paid for the business's items, and what Deliverr has sent them. */
 export default async function BusinessMoneyPage({ params }: PageProps<"/business/[slug]/money">) {
   const { slug } = await params;
   const actor = await getActor();
@@ -43,7 +43,7 @@ export default async function BusinessMoneyPage({ params }: PageProps<"/business
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-bold">Money</h1>
         <p className="text-fg-muted">
-          When customers order from your shop, you get the full price of your items. QuickReach keeps only the delivery fee. Once an order is delivered, the
+          When customers order from your shop, you get the full price of your items. Deliverr keeps only the delivery fee. Once an order is delivered, the
           money is in your balance and you can withdraw it to your bank.
         </p>
       </div>

@@ -22,7 +22,7 @@ export default async function SendPage() {
       {sends.some((s) => LIVE.includes(s.status)) && <AutoRefresh seconds={10} />}
       <Card className="flex flex-col gap-3 border-2 border-primary">
         <h1 className="text-2xl font-bold">Send a package</h1>
-        <p className="text-fg-muted">A QuickReach rider collects it from you and takes it to anyone in town. You see the price first and pay online.</p>
+        <p className="text-fg-muted">A Deliverr rider collects it from you and takes it to anyone in town. You see the price first and pay online.</p>
         <Link href="/send/new" className={buttonClasses("primary", true)}>
           Send a package
         </Link>

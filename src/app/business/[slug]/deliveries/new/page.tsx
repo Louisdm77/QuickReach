@@ -28,9 +28,9 @@ export default async function NewDeliveryPage({ params }: PageProps<"/business/[
         Request a delivery
       </PageTitle>
       {business.status !== "active" && business.status !== "pending_verification" ? (
-        <Alert tone="info">This business can&apos;t request deliveries. Contact QuickReach.</Alert>
+        <Alert tone="info">This business can&apos;t request deliveries. Contact Deliverr.</Alert>
       ) : !business.usesLogistics ? (
-        <Alert tone="info">Deliveries are not switched on for this business. Contact QuickReach.</Alert>
+        <Alert tone="info">Deliveries are not switched on for this business. Contact Deliverr.</Alert>
       ) : (
         <DeliveryRequestForm organizationId={business.id} slug={slug} branches={business.branches.map((b) => ({ id: b.id, name: b.name, latitude: b.latitude, longitude: b.longitude, area: areaOf(b.cityId) }))} />
       )}

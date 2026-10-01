@@ -8,18 +8,18 @@ import { PageTitle } from "../../_components/app-shell";
 import { WrongAccount } from "../../_components/wrong-account";
 import { RiderApplyForm } from "../_components/apply-form";
 
-export const metadata: Metadata = { title: "Ride with QuickReach" };
+export const metadata: Metadata = { title: "Ride with Deliverr" };
 
 export default async function RiderApplyPage() {
   const session = await requireSession("/rider/apply");
   const role = await getAccountRole(db(), session.userId);
-  if (role && role !== "rider") return <WrongAccount role={role} wanted="ride with QuickReach" />;
+  if (role && role !== "rider") return <WrongAccount role={role} wanted="ride with Deliverr" />;
   const profile = await getMyRiderProfile(session.userId);
   if (profile && profile.status !== "rejected") redirect("/rider");
   const [cities, vehicleTypes] = await Promise.all([listCities(), enabledVehicleTypes()]);
   return (
     <>
-      <PageTitle sub="Apply here. We'll call you to check your ID and motorcycle papers, then you can start taking jobs.">Ride with QuickReach</PageTitle>
+      <PageTitle sub="Apply here. We'll call you to check your ID and motorcycle papers, then you can start taking jobs.">Ride with Deliverr</PageTitle>
       <RiderApplyForm cities={cities} vehicleTypes={vehicleTypes} />
     </>
   );

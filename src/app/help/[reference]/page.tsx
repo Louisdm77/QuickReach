@@ -12,7 +12,7 @@ import { ReplyForm } from "../help-forms";
 
 export const metadata: Metadata = { title: "Conversation" };
 
-/** One conversation with QuickReach support. */
+/** One conversation with Deliverr support. */
 export default async function TicketPage({ params, searchParams }: PageProps<"/help/[reference]">) {
   const { reference } = await params;
   const { sent } = await searchParams;

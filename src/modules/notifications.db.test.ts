@@ -104,7 +104,7 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
 
   it("sends the tracking link and delivery code, and retries when the provider fails", async () => {
     vi.stubEnv("TERMII_API_KEY", "test-key");
-    vi.stubEnv("TERMII_SENDER_ID", "QuickReach");
+    vi.stubEnv("TERMII_SENDER_ID", "Deliverr");
     const sent: { to: string; sms: string }[] = [];
     let fail = true;
     vi.stubGlobal("fetch", vi.fn(async (_u: string, init?: RequestInit) => {
@@ -142,7 +142,7 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
     const reference = await book();
     await logistics.cancelDelivery(owner, orgId, reference, "req");
     vi.stubEnv("TERMII_API_KEY", "test-key");
-    vi.stubEnv("TERMII_SENDER_ID", "QuickReach");
+    vi.stubEnv("TERMII_SENDER_ID", "Deliverr");
     const spy = vi.fn(async () => new Response(JSON.stringify({ message_id: "x" }), { status: 200 }));
     vi.stubGlobal("fetch", spy);
     await notifications.sendQueuedSms(100);

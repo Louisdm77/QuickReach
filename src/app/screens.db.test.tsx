@@ -150,7 +150,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     await as(riderId);
     const [city] = await sql<{ id: string }[]>`select id from geo.cities where slug = 'ibadan'`;
     const { default: RiderApply } = await import("./rider/apply/page");
-    expect(await render(RiderApply())).toContain("Ride with QuickReach");
+    expect(await render(RiderApply())).toContain("Ride with Deliverr");
     const { applyAsRider } = await import("@/modules/fleet/server");
     await applyAsRider(riderId, { phone: "+2348030002222", cityId: city!.id, vehicleType: "motorcycle", plateNumber: `SCR-${riderId.slice(0, 5).toUpperCase()}`, make: null, model: null, color: "Red" }, "req_screens");
     await as(riderId);
@@ -196,9 +196,9 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     expect(await render(CityPage({ params: Promise.resolve({ slug: "ibadan" }) } as never))).toContain("500");
 
     const { default: RiderApply } = await import("./rider/apply/page");
-    expect(await render(RiderApply())).toContain("This is a QuickReach admin account");
+    expect(await render(RiderApply())).toContain("This is a Deliverr admin account");
     const { default: Account } = await import("./account/page");
-    expect(await render(Account({ searchParams: Promise.resolve({}) } as never))).toContain("QuickReach admin");
+    expect(await render(Account({ searchParams: Promise.resolve({}) } as never))).toContain("Deliverr admin");
   });
 
   it("the business requests a delivery and sees its progress", async () => {
@@ -456,7 +456,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const { default: Ticket } = await import("./help/[reference]/page");
     const convo = await render(Ticket({ params: Promise.resolve({ reference }), searchParams: Promise.resolve({}) } as never));
     expect(convo).toContain("It&#x27;s on the way now.");
-    expect(convo).toContain("QuickReach replied");
+    expect(convo).toContain("Deliverr replied");
     const { default: Account } = await import("./account/page");
     const account = await render(Account({ searchParams: Promise.resolve({}) } as never));
     expect(account).toContain("Phone notifications");

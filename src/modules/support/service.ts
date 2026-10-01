@@ -12,7 +12,7 @@ import { SUPPORT_TOPICS, type SupportTopic } from "./topics";
 /**
  * Help and support.
  *
- * Anyone signed in can write to QuickReach. Each conversation is a ticket
+ * Anyone signed in can write to Deliverr. Each conversation is a ticket
  * (engagement.support_tickets) with its messages; staff answer from the admin
  * inbox, and the person gets a phone notification when they do. The phone,
  * WhatsApp and email shown on the help page are kept in platform.settings and
@@ -111,7 +111,7 @@ async function linkReference(tx: Tx, userId: string, raw: string | null): Promis
   return none;
 }
 
-/** Start a conversation with QuickReach support. */
+/** Start a conversation with Deliverr support. */
 export async function openTicket(
   userId: string,
   input: { topic: string; message: string; reference: string | null },
@@ -150,7 +150,7 @@ function ticketColumns(sql: ReturnType<typeof db> | Tx) {
     (select max(m.created_at) from engagement.support_messages m where m.ticket_id = t.id and m.author_role = 'agent' and not m.is_internal) as last_agent_at,
     (select max(m.created_at) from engagement.support_messages m where m.ticket_id = t.id and m.author_role = 'requester') as last_requester_at,
     u.display_name as name, u.email::text as email, u.phone_e164 as phone,
-    case when exists (select 1 from identity.platform_role_grants p where p.user_id = u.id and p.revoked_at is null) then 'QuickReach staff'
+    case when exists (select 1 from identity.platform_role_grants p where p.user_id = u.id and p.revoked_at is null) then 'Deliverr staff'
          when exists (select 1 from fleet.drivers d where d.user_id = u.id) then 'Rider'
          when exists (select 1 from org.organization_members m where m.user_id = u.id and m.status = 'active') then 'Business'
          else 'Customer' end as role,
@@ -181,7 +181,7 @@ async function messagesOf(ticketId: string, viewerId: string, forStaff: boolean)
   return rows.map((m) => ({
     id: m.id,
     from: m.author_role === "system" ? "system" : forStaff ? (m.author_role === "agent" ? "you" : "support") : m.author_user_id === viewerId && m.author_role === "requester" ? "you" : "support",
-    authorName: m.author_role === "agent" ? (m.name ? `${m.name} (QuickReach)` : "QuickReach support") : m.name,
+    authorName: m.author_role === "agent" ? (m.name ? `${m.name} (Deliverr)` : "Deliverr support") : m.name,
     body: m.body,
     at: m.created_at,
   }));
@@ -287,7 +287,7 @@ export async function replyAsAgent(actor: Actor, reference: string, message: str
     const eventId = await emitEvent(tx, { type: "support.agent_replied", aggregateType: "support_ticket", aggregateId: t.id, organizationId: null, payload: { reference: t.reference } });
     await queuePush(tx, {
       userIds: [t.requester_user_id], template: "support.reply", sourceEventId: eventId,
-      message: { title: "QuickReach support replied", body: body.length > 120 ? `${body.slice(0, 117)}...` : body, url: `/help/${t.reference}` },
+      message: { title: "Deliverr support replied", body: body.length > 120 ? `${body.slice(0, 117)}...` : body, url: `/help/${t.reference}` },
     });
   });
 }

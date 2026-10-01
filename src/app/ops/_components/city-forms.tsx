@@ -88,7 +88,7 @@ export function PricesForm({ action, current, next }: { action: Action; current:
         inputMode="decimal"
         defaultValue={v.riderShare ?? "80"}
         error={e?.riderShare}
-        hint="QuickReach keeps the rest. Applies to deliveries booked from now on."
+        hint="Deliverr keeps the rest. Applies to deliveries booked from now on."
       />
       <input type="hidden" name="bulky" value="" />
       <p className="text-sm text-fg-muted">

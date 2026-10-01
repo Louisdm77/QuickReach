@@ -1,5 +1,5 @@
 /**
- * QuickReach's own simple line drawings (no photos needed). They take the
+ * Deliverr's own simple line drawings (no photos needed). They take the
  * current text colour, so they work on yellow, green and in dark mode.
  */
 type Props = { className?: string };

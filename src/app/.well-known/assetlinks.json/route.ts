@@ -1,5 +1,5 @@
 /**
- * Digital Asset Links: proves to Android that the QuickReach app and this site
+ * Digital Asset Links: proves to Android that the Deliverr app and this site
  * belong together, so the app opens the site full screen with no browser bar.
  * Without a matching fingerprint the app still works, but shows an address bar.
  *
@@ -9,7 +9,7 @@
  *   2. Google Play's app signing key's, from Play Console > Test and release >
  *      App integrity (Play re-signs the app with its own key).
  */
-const ANDROID_PACKAGE = "ng.quickreach.app";
+const ANDROID_PACKAGE = "ng.deliverr.app";
 const ANDROID_FINGERPRINTS: readonly string[] = [];
 
 export function GET() {

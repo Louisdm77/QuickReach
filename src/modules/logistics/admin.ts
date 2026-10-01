@@ -170,7 +170,7 @@ export async function opsCancelDelivery(actor: Actor, reference: string, reason:
     await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.cancelled_by_admin", resourceType: "delivery", resourceId: d.id, reason: why, before: { status: d.status } });
     const eventId = await emitEvent(tx, { type: "delivery.cancelled", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, by: "admin" } });
     await pushDeliveryStage(tx, d.id, "cancelled", eventId);
-    return settleOnCancel(tx, d.id, actor.userId, `Cancelled by QuickReach: ${why}`);
+    return settleOnCancel(tx, d.id, actor.userId, `Cancelled by Deliverr: ${why}`);
   });
   await sendRefundAfterCancel(refund, requestId);
 }

@@ -140,7 +140,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
         )}
       </div>
 
-      {!city && <p className="text-fg-muted">QuickReach isn&apos;t delivering in any city yet. Please check back soon.</p>}
+      {!city && <p className="text-fg-muted">Deliverr isn&apos;t delivering in any city yet. Please check back soon.</p>}
       {city && shops.length === 0 && (
         <div className="flex flex-col items-center gap-2 rounded-[var(--radius-lg)] border border-dashed border-border bg-bg p-8 text-center text-fg-muted">
           <EmptyBox />

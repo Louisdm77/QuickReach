@@ -12,8 +12,8 @@ import { type AccountKey, PLATFORM_BANK, postJournal, riderEarningsAccount } fro
 
 /**
  * Riders and businesses taking their money out: they save a bank account
- * (the bank tells us the name on it), then withdraw what QuickReach owes them.
- * A withdrawal is a Paystack transfer from QuickReach's Paystack balance.
+ * (the bank tells us the name on it), then withdraw what Deliverr owes them.
+ * A withdrawal is a Paystack transfer from Deliverr's Paystack balance.
  *
  * The amount leaves their balance when the withdrawal starts (so it can't be
  * withdrawn twice); if Paystack reports the transfer failed or was reversed,
@@ -59,7 +59,7 @@ function authorizeOwner(actor: Actor, owner: PayoutOwner): void {
 const ownedBy = (sql: ReturnType<typeof db> | Tx, owner: PayoutOwner) =>
   owner.kind === "driver" ? sql`driver_id = ${owner.driverId}` : sql`organization_id = ${owner.organizationId}`;
 
-/** What QuickReach owes this rider or business right now (optionally locking the balance). */
+/** What Deliverr owes this rider or business right now (optionally locking the balance). */
 async function balanceOf(sql: ReturnType<typeof db> | Tx, info: OwnerRow, lock: boolean): Promise<bigint> {
   const a = info.account;
   const rows = lock
@@ -253,7 +253,7 @@ export async function withdraw(actor: Actor, owner: PayoutOwner, amountMinor: bi
 
   // Outside the transaction: never hold database locks while waiting on the internet.
   try {
-    const t = await initiateTransfer({ amountMinor, currency: prepared.currency, recipientCode: prepared.recipient, reference: prepared.reference, reason: "QuickReach earnings" });
+    const t = await initiateTransfer({ amountMinor, currency: prepared.currency, recipientCode: prepared.recipient, reference: prepared.reference, reason: "Deliverr earnings" });
     return await withTransaction({ actorId: null, actorType: "system", requestId }, async (tx) => {
       await tx`update finance.payouts set provider_transfer_code = ${t.transferCode} where id = ${prepared.payoutId}`;
       if (t.status === "success") {

@@ -15,7 +15,7 @@ const STATUS: Record<string, [string, string]> = {
 };
 
 /**
- * "Your balance": what QuickReach owes, the bank account, withdrawing, and
+ * "Your balance": what Deliverr owes, the bank account, withdrawing, and
  * past payments. Used by riders (Earnings) and businesses (Money).
  */
 export async function loadPayoutPanel(actor: Actor, owner: PayoutOwner) {
@@ -52,7 +52,7 @@ export function PayoutPanel({
         </div>
 
         {!enabled ? (
-          <p className="text-sm text-fg-muted">Withdrawing to your bank isn&apos;t switched on yet. QuickReach pays you by bank transfer in the meantime.</p>
+          <p className="text-sm text-fg-muted">Withdrawing to your bank isn&apos;t switched on yet. Deliverr pays you by bank transfer in the meantime.</p>
         ) : (
           <>
             {account ? (
@@ -92,7 +92,7 @@ export function PayoutPanel({
                   <span className="font-medium">{day.format(w.at)}</span>
                   <span className={STATUS[w.status]?.[1] ?? "text-fg-muted"}>{STATUS[w.status]?.[0] ?? w.status}</span>
                   {w.to && <span className="text-fg-muted">To {w.to}</span>}
-                  {w.note && <span className="text-fg-muted">Bank transfer by QuickReach: {w.note}</span>}
+                  {w.note && <span className="text-fg-muted">Bank transfer by Deliverr: {w.note}</span>}
                 </span>
                 <span className="font-bold tabular-nums">{format(fromDto(w.amount))}</span>
               </li>

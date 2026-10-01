@@ -65,7 +65,7 @@ export default async function LandingPage() {
           <Link href="/sign-up?as=business" className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-5">
             <span className="flex flex-col">
               <span className="font-bold">Have a business?</span>
-              <span className="text-sm text-fg-muted">Get riders for your orders and sell in the QuickReach shop.</span>
+              <span className="text-sm text-fg-muted">Get riders for your orders and sell in the Deliverr shop.</span>
             </span>
             <span className="font-bold text-primary">Start →</span>
           </Link>

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Actor } from "@/modules/access";
 
 /**
- * Help and support: conversations between people and QuickReach staff, and
+ * Help and support: conversations between people and Deliverr staff, and
  * the contact details on the Help page. Skipped without TEST_DATABASE_URL.
  */
 const url = process.env.TEST_DATABASE_URL;
@@ -93,8 +93,8 @@ describe.skipIf(!url)("help and support (database)", () => {
   it("keeps the contact details staff set, checked", async () => {
     await expect(support.saveSupportContact(nobody(otherId), { phone: "", whatsapp: "", email: "", hours: "" }, "req")).rejects.toThrow();
     await expect(support.saveSupportContact(staff, { phone: "123", whatsapp: "", email: "bad", hours: "" }, "req")).rejects.toThrow(/highlighted/);
-    await support.saveSupportContact(staff, { phone: "0803 123 4567", whatsapp: "08031234567", email: "Help@QuickReach.ng", hours: "Mon to Sat, 8am to 8pm" }, "req");
-    expect(await support.getSupportContact()).toEqual({ phone: "+2348031234567", whatsapp: "+2348031234567", email: "help@quickreach.ng", hours: "Mon to Sat, 8am to 8pm" });
+    await support.saveSupportContact(staff, { phone: "0803 123 4567", whatsapp: "08031234567", email: "Help@Deliverr.ng", hours: "Mon to Sat, 8am to 8pm" }, "req");
+    expect(await support.getSupportContact()).toEqual({ phone: "+2348031234567", whatsapp: "+2348031234567", email: "help@deliverr.ng", hours: "Mon to Sat, 8am to 8pm" });
     await support.saveSupportContact(staff, { phone: "", whatsapp: "", email: "", hours: "" }, "req");
     expect(await support.getSupportContact()).toEqual({ phone: null, whatsapp: null, email: null, hours: null });
   });

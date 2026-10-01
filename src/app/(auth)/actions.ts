@@ -146,8 +146,8 @@ export async function startTotpEnrollmentAction(_prev: EnrollmentState): Promise
   const { data, error } = await supabase.auth.mfa.enroll({
     factorType: "totp",
     // Supabase requires a unique name per factor, so include the time.
-    friendlyName: `QuickReach ${new Date().toISOString().slice(0, 16).replace("T", " ")}`,
-    issuer: "QuickReach",
+    friendlyName: `Deliverr ${new Date().toISOString().slice(0, 16).replace("T", " ")}`,
+    issuer: "Deliverr",
   });
   if (error || !data) {
     log.warn({ operation: "mfa_enroll", code: error?.code }, "mfa enroll failed");
