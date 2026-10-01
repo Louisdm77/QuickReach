@@ -121,6 +121,11 @@ order deliveries; it now uses the order's payment.
 2 (1 Oct, third list). Menu bar stays put: CSS only, overscroll-behavior-y:
    none on html and body (globals.css). The app frame itself was NOT changed
    (the 30 Sept version moved scrolling into an inner box; not repeated).
+Legal pages (1 Oct, owner agreed): public /terms, /privacy, /refunds
+   (src/app/_components/legal-page.tsx frame, LegalLinks). Plain-words DRAFTS
+   matching the app's real rules, marked "being reviewed by a lawyer", with
+   [company name] and [privacy email] placeholders. Linked from the landing
+   page footer and under "Create account" on sign-up.
 Known flaky test (local only, passes on CI): notifications.db.test "queues a
    text for the customer and free online riders" sometimes fails when run in
    the full local suite; it passes alone and on CI's fresh database.
@@ -230,6 +235,8 @@ applies what is missing).
 - Set the support phone, WhatsApp, email and hours in Admin, Support.
 - Support staff get no phone alert for new support conversations yet (only
   the Support tab count).
+- Legal pages are drafts: a Nigerian lawyer must review /terms, /privacy and
+  /refunds; fill in the registered company name and a privacy contact email.
 - Before real customers: SMS provider, email service, Paystack live mode,
   Google Maps keys, legal and tax advice (see STATUS.md).
 - Android app (later, not started): options explained to the owner on
