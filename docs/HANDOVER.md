@@ -118,6 +118,9 @@ order deliveries; it now uses the order's payment.
    "returning" count as the rider's active job everywhere. Shop orders:
    order-deliveries.onOrderReturned cancels the order and payments.
    requestItemsRefund refunds the item money only (refund key :items).
+2 (1 Oct, third list). Menu bar stays put: CSS only, overscroll-behavior-y:
+   none on html and body (globals.css). The app frame itself was NOT changed
+   (the 30 Sept version moved scrolling into an inner box; not repeated).
 Known flaky test (local only, passes on CI): notifications.db.test "queues a
    text for the customer and free online riders" sometimes fails when run in
    the full local suite; it passes alone and on CI's fresh database.

@@ -54,6 +54,17 @@
   --color-chart-1: var(--qr-chart-1);
 }
 
+/*
+ * No "bounce" when pulling past the top or bottom of a page. On phones (above
+ * all iPhones) the bounce stretches the whole page and drags the top bar and
+ * the bottom tab bar with it; without it they stay put. Scrolling itself is
+ * unchanged.
+ */
+html,
+body {
+  overscroll-behavior-y: none;
+}
+
 body {
   font-family: var(--font-body), system-ui, sans-serif;
   font-feature-settings: "tnum" 1;
