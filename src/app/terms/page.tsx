@@ -20,7 +20,7 @@ export default function TermsPage() {
         <h2>Your account</h2>
         <ul>
           <li>Each account is one type: customer, business or rider. Give true details and keep your password private.</li>
-          <li>You are responsible for what happens on your account. Tell us through Help if you think someone else has used it.</li>
+          <li>You are responsible for what happens on your account. Contact us if you think someone else has used it.</li>
           <li>Businesses and riders are checked by QuickReach before they can sell or take jobs. We can pause or close an account that breaks these terms.</li>
         </ul>
       </section>
@@ -59,7 +59,7 @@ export default function TermsPage() {
       <section>
         <h2>Problems and our responsibility</h2>
         <p>
-          If something goes wrong, tell us through <Link href="/help" className="font-semibold text-primary">Help</Link> and we will look into it fairly.
+          If something goes wrong, contact us (details below) and we will look into it fairly.
           We are not responsible for delays or losses caused by things outside our control, such as road closures, weather or wrong details given to us.
           Nothing in these terms takes away rights you have under Nigerian consumer protection law.
         </p>

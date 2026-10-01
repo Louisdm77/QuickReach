@@ -124,8 +124,10 @@ order deliveries; it now uses the order's payment.
 Legal pages (1 Oct, owner agreed): public /terms, /privacy, /refunds
    (src/app/_components/legal-page.tsx frame, LegalLinks). Plain-words DRAFTS
    matching the app's real rules, marked "being reviewed by a lawyer", with
-   [company name] and [privacy email] placeholders. Linked from the landing
-   page footer and under "Create account" on sign-up.
+   a [company name] placeholder. Linked from the landing page footer and
+   under "Create account" on sign-up. Owner found the text too large: now
+   text-sm, compact. Each page ends with a "Contact us" block from the
+   support.contact setting (Admin, Support), shown to signed-out visitors too.
 Known flaky test (local only, passes on CI): notifications.db.test "queues a
    text for the customer and free online riders" sometimes fails when run in
    the full local suite; it passes alone and on CI's fresh database.
@@ -236,7 +238,8 @@ applies what is missing).
 - Support staff get no phone alert for new support conversations yet (only
   the Support tab count).
 - Legal pages are drafts: a Nigerian lawyer must review /terms, /privacy and
-  /refunds; fill in the registered company name and a privacy contact email.
+  /refunds; fill in the registered company name. The contact block uses the support
+  details from Admin, Support (owner to fill those in).
 - Before real customers: SMS provider, email service, Paystack live mode,
   Google Maps keys, legal and tax advice (see STATUS.md).
 - Android app (later, not started): options explained to the owner on
