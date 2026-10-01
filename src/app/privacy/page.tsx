@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { LegalPage } from "../_components/legal-page";
 
 export const metadata: Metadata = { title: "Privacy notice" };
@@ -59,7 +60,14 @@ export default function PrivacyPage() {
         <h2>Your rights</h2>
         <p>
           You can ask to see the information we hold about you, correct it, delete it, or object to how we use it. Some records (such as payments) we may
-          need to keep by law. To do any of this, contact us using the details below. You can also complain to the Nigeria Data Protection Commission.
+          need to keep by law. You can also complain to the Nigeria Data Protection Commission.
+        </p>
+      </section>
+      <section>
+        <h2>Contact us</h2>
+        <p>
+          Open <Link href="/help" className="font-semibold text-primary">Help</Link> in the app and send us a message. [A privacy contact email will be
+          added.]
         </p>
       </section>
     </LegalPage>

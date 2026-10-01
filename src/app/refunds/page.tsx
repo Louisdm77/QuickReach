@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { LegalPage } from "../_components/legal-page";
 
 export const metadata: Metadata = { title: "Refund policy" };
@@ -26,8 +27,8 @@ export default function RefundsPage() {
       <section>
         <h2>Once it is delivered</h2>
         <p>
-          After the receiver gives the rider their delivery code, the delivery is complete. If something is wrong with what arrived, contact us (details below)
-          as soon as you can, with your order or send reference. We look at each case and, where it is fair, arrange a full or part refund with the shop.
+          After the receiver gives the rider their delivery code, the delivery is complete. If something is wrong with what arrived, tell us through Help in
+          the app as soon as you can. We look at each case and, where it is fair, arrange a full or part refund with the shop.
         </p>
       </section>
       <section>
@@ -39,6 +40,12 @@ export default function RefundsPage() {
         <p>
           Refunds go back to the card or account you paid with, through our payment partner Paystack. We start the refund straight away; your bank usually
           shows it within a few working days, depending on the bank. You can see the refund status on the order or send in the app.
+        </p>
+      </section>
+      <section>
+        <h2>Questions</h2>
+        <p>
+          Open <Link href="/help" className="font-semibold text-primary">Help</Link> in the app and send us a message with your order or send reference.
         </p>
       </section>
     </LegalPage>
