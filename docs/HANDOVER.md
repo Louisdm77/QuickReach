@@ -126,6 +126,14 @@ Connection fix (idle-release.ts, commit a4f0ea6) was shipped on 1 Oct and
    Code is back to b7887fb (= the confirmed menu-bar version d4fcbc4). The
    cause of the hangs is still unknown; when it happens, get the Supabase
    pg_stat_activity result (state, count, longest) while it is frozen.
+Server region (1 Oct): the Supabase project is in West EU (Ireland). Vercel
+   functions ran in the default Washington, D.C. (iad1), and Supabase had an
+   open incident from 29 Sept, "Intermittent latency in Eastern US", hitting
+   clients connecting from the Eastern US whatever the project region (its API
+   gateway, used for sign-in checks, was also degraded). That matches the
+   freezes since 29 Sept, including on code already confirmed working.
+   vercel.json now sets "regions": ["dub1"] (Dublin, next to the database).
+   Hobby plan allows one region. Do not move it back to the US.
 Known flaky test (local only, passes on CI): notifications.db.test "queues a
    text for the customer and free online riders" sometimes fails when run in
    the full local suite; it passes alone and on CI's fresh database.

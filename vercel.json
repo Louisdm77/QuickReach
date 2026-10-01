@@ -4,5 +4,8 @@
     "deploymentEnabled": {
       "dependabot/**": false
     }
-  }
+  },
+  "regions": [
+    "dub1"
+  ]
 }
