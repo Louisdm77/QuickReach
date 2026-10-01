@@ -121,24 +121,6 @@ order deliveries; it now uses the order's payment.
 2 (1 Oct, third list). Menu bar stays put: CSS only, overscroll-behavior-y:
    none on html and body (globals.css). The app frame itself was NOT changed
    (the 30 Sept version moved scrolling into an inner box; not repeated).
-Legal pages (/terms, /privacy, /refunds, commits af0541a and ccec96b) were
-   shipped on 1 Oct, then REVERTED the same day: the owner reported the whole
-   app not loading (admin tabs not switching) right after the deploy, and
-   "works" after the revert. The pages were text only, so the likely cause is
-   the deploy itself, not their code (see "App hangs after deploys" below).
-   Bring them back after the connection fix has been confirmed.
-App hangs after deploys (likely cause, 1 Oct): Vercel suspends a function as
-   soon as it responds, so postgres.js's idle timers never fire and the
-   connections stay open on the Supabase pooler; after a deploy all old
-   functions are suspended for good and leak their connections (Vercel blog
-   "The real serverless compute to database connection problem, solved").
-   Matches every hang so far (ratings twice, legal pages): each came right
-   after a deploy and cleared later. Fix: src/platform/db/idle-release.ts,
-   called by db() when VERCEL is set: every database use keeps the function
-   awake (waitUntil) for idle_timeout + 10 s so idle connections close first.
-   Not proven yet: if a hang comes back, run in Supabase SQL editor:
-   select state, count(*), max(now() - state_change) from pg_stat_activity
-   where datname = current_database() group by state;
 Known flaky test (local only, passes on CI): notifications.db.test "queues a
    text for the customer and free online riders" sometimes fails when run in
    the full local suite; it passes alone and on CI's fresh database.

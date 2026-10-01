@@ -1,9 +1,7 @@
 import "server-only";
-import { getDeadline, waitUntil } from "@vercel/functions";
 import postgres from "postgres";
 import { coreEnv } from "../config/env";
 import { logger } from "../logging";
-import { idleRelease } from "./idle-release";
 
 /**
  * Server-side Postgres access.
@@ -21,15 +19,6 @@ export type Sql = postgres.Sql<{ bigint: bigint }>;
 export type Tx = postgres.TransactionSql<{ bigint: bigint }>;
 
 let client: Sql | undefined;
-
-/** Seconds an unused connection stays open before the pool closes it. */
-const IDLE_SECONDS = 10;
-/**
- * On Vercel, every use of the database keeps the function awake until idle
- * connections have closed (see idle-release.ts). The extra 10 seconds cover
- * queries that are still running when the wait starts.
- */
-const touched = process.env.VERCEL ? idleRelease((IDLE_SECONDS + 10) * 1000, { waitUntil, deadline: getDeadline, now: Date.now }) : () => {};
 
 /**
  * Supabase's pooler serves both modes on one host: port 5432 = session mode
@@ -52,7 +41,6 @@ export function toServerlessPoolerUrl(raw: string): { url: string; switched: boo
 }
 
 export function db(): Sql {
-  touched();
   if (!client) {
     const { url, switched } = toServerlessPoolerUrl(coreEnv().DATABASE_URL);
     if (switched) {
@@ -63,7 +51,7 @@ export function db(): Sql {
       prepare: false,
       // Each serverless instance keeps few connections; the pooler multiplexes them.
       max: 3,
-      idle_timeout: IDLE_SECONDS,
+      idle_timeout: 10,
       max_lifetime: 60 * 10,
       connect_timeout: 10,
       ssl: local ? false : "require",
