@@ -1,12 +1,72 @@
 # Handover notes
 
-Read this first when picking up QuickReach in a new session. It records what
+Read this first when picking up Deliverr (formerly QuickReach) in a new session. It records what
 lives only in past conversations: who the owner is, how they like to work,
 decisions already made, and what is still open. What is built (and what is
 not) is in [STATUS.md](STATUS.md); the rules are in
 [CONSTITUTION.md](CONSTITUTION.md).
 
-Last updated: 29 September 2026.
+Last updated: 2 October 2026.
+
+## Where things stand (2 October 2026): start here
+
+The app is now called **Deliverr** (renamed from QuickReach on 1 Oct; the repo,
+web address and internal labels still say quickreach). Live site:
+https://quickreach-three.vercel.app. The owner may continue from a different
+Claude account: everything needed is in this repository, not in a chat.
+
+Live and confirmed by the owner (in the order shipped): send-form step fix,
+admin tabs with counts, delivery code only for the receiver, personal-send
+code sharing, sold out, product options, opening hours, admin payment label,
+several branches chosen at checkout, unpaid items cancelled after an hour,
+choosing a rider, failed deliveries and returns, menu bars stay put.
+
+Live, not yet confirmed by the owner:
+- Servers moved to Dublin (vercel.json regions dub1), next to the Supabase
+  database (West EU, Ireland). This is the fix for the freezes of 29 Sept to
+  1 Oct (Supabase incident for clients in the Eastern US, where Vercel ran by
+  default). The owner was asked to use the app through a full day; ask them
+  whether it froze again. If it did: get the pg_stat_activity result while it
+  is frozen (query further down) before changing any code.
+- The Deliverr name, bolt logo and icons; Android link file and manifest.
+
+Reverted, to bring back: Terms, Privacy and Refund pages (commits af0541a and
+ccec96b; they were text only and not the cause of the freeze). Google Play
+needs a privacy policy link, so bring them back once the app is stable, with
+the name Deliverr, small text and the support contact block.
+Reverted, do not bring back as is: the idle-connection change (a4f0ea6).
+On hold: ratings and reviews.
+
+Android app: the owner built the package on PWABuilder (package id
+ng.deliverr.app). The .apk installed on one phone; two others said "problem
+parsing the package" (likely the .aab was opened, a damaged download, or an
+old Android version; not yet resolved). STILL NEEDED: the SHA-256 fingerprint
+from the owner's signing-key-info.txt, added to ANDROID_FINGERPRINTS in
+src/app/.well-known/assetlinks.json/route.ts, so the app opens without an
+address bar; later Google Play's own fingerprint too. Steps: docs/ANDROID.md.
+iPhone: "Add to Home Screen" for now; a store app needs the hybrid
+(Capacitor) route, not started.
+
+Test day: the owner will test every feature with three friends (admin,
+customer, business, rider). The first attempt failed because of the freeze.
+A 52-step list was given to the owner in chat; it follows STATUS.md.
+
+Name checks still open: Nigerian trademark search for "Deliverr" (a US
+company used the name; CAC shows no Nigerian business with it), CAC
+registration (also needed for Paystack live mode), a domain.
+
+Next features, the owner picks one at a time by number (renumber from 1 each
+time you show the list): email service, SMS provider, Paystack live mode,
+Google Maps key and paid map tiles, sign-in rate limits, admin phone alert
+for new support messages, admin live map and list, photo proof of delivery,
+pay on delivery, delivery zones, shop QR poster, stock counts, different
+hours per day and overnight hours, automatic payouts, phone-number sign-in,
+WhatsApp messages, ratings (on hold), live updates in place of constant
+refreshing, and a load test.
+
+Lessons from 1 Oct: check status.supabase.com and vercel-status.com before
+treating a freeze as a code bug; several deploys in one day made it harder
+to tell what helped; reverting working code did not fix an outage.
 
 ## Rollback on 30 September 2026 (read this)
 
