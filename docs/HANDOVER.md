@@ -30,10 +30,11 @@ Live, not yet confirmed by the owner:
   is frozen (query further down) before changing any code.
 - The Deliverr name, bolt logo and icons; Android link file and manifest.
 
-Reverted, to bring back: Terms, Privacy and Refund pages (commits af0541a and
-ccec96b; they were text only and not the cause of the freeze). Google Play
-needs a privacy policy link, so bring them back once the app is stable, with
-the name Deliverr, small text and the support contact block.
+Terms, Privacy and Refund pages are back (3 Oct, owner agreed): /terms,
+/privacy, /refunds with the Deliverr name, small text and the support contact
+block; linked from the landing footer and the sign-up form. Still drafts: a
+lawyer must review them and the registered company name must be filled in.
+/privacy is the privacy policy link for Google Play.
 Reverted, do not bring back as is: the idle-connection change (a4f0ea6).
 On hold: ratings and reviews.
 
