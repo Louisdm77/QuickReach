@@ -56,6 +56,18 @@ Name checks still open: Nigerian trademark search for "Deliverr" (a US
 company used the name; CAC shows no Nigerian business with it), CAC
 registration (also needed for Paystack live mode), a domain.
 
+Automatic rider matching (3 Oct, owner's idea, refined together; live, not
+yet confirmed by the owner): src/modules/logistics/auto-dispatch.ts. Owner
+agreed to: nearest to the PICKUP, 3 riders at once, 30 seconds to answer,
+open to all riders when nobody nearby takes it, the sender may choose a rider
+after 1 minute, and the same for shop orders, business deliveries and sends.
+No migration: offers are delivery_assignments rows with a
+dispatch_decision_id; "open to everyone" is a dispatch_decisions row with
+outcome no_candidates decided since the delivery's status_changed_at. There
+is no background worker: advanceDispatch() runs from getRiderDashboard and
+ridersToChoose (page refreshes). A rider needs the rider page open with
+location on to be offered jobs first; others only see jobs once open to all.
+
 Next features, the owner picks one at a time by number (renumber from 1 each
 time you show the list): email service, SMS provider, Paystack live mode,
 Google Maps key and paid map tiles, sign-in rate limits, admin phone alert

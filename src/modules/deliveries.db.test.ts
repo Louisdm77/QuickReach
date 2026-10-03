@@ -183,6 +183,16 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const q = await logistics.quoteDelivery(owner, orgId, request(), "req");
     return (await logistics.createDeliveryRequest(owner, orgId, q.quoteId, request(), "req")).reference;
   };
+  /** As if the delivery had been looking for a rider for over a minute. */
+  const aMinuteLater = (reference: string) => sql`update logistics.deliveries set status_changed_at = now() - interval '61 seconds' where reference = ${reference}`;
+  /** Puts an online rider on the map, this many metres north of the pickup (the Bodija branch). */
+  const standNear = (rider: Actor, metresNorth: number) =>
+    logistics.reportRiderPosition(rider, { latitude: BODIJA.latitude + metresNorth / 111_000, longitude: BODIJA.longitude, accuracyM: 10, headingDeg: null, speedKmh: null, recordedAt: new Date() });
+  /** The offers for this job run out now, unanswered. */
+  const offersRunOut = (reference: string) => sql`
+    update logistics.delivery_assignments x set offer_expires_at = x.offered_at + interval '1 millisecond'
+    from logistics.deliveries d where d.id = x.delivery_id and d.reference = ${reference} and x.status = 'offered'`;
+  const offerOf = async (rider: Actor, reference: string) => (await logistics.getRiderDashboard(rider)).openJobs.find((j) => j.reference === reference)?.offer;
 
   it("only approved, online riders see and take jobs", async () => {
     const pending = await makeRider(false);
@@ -485,6 +495,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
   });
 
   it("keeps a rider history and adds up the money per day", async () => {
+    await sql`update fleet.driver_availability set state = 'offline'`; // riders left online by earlier tests
     const rider = await makeRider();
     await logistics.setRiderOnline(rider, true, "req");
     const kept = await newDelivery();
@@ -523,7 +534,14 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const b = await makeRider();
     for (const r of [a, b]) await logistics.setRiderOnline(r, true, "req");
     const reference = await newDelivery();
+    // For the first minute the app looks by itself: nobody to choose yet.
+    const early = await logistics.ridersToChoose(owner, reference, { organizationId: orgId });
+    expect(early.canChoose).toBe(false);
+    expect(early.riders).toEqual([]);
+    await expect(logistics.requestRider(owner, reference, a.driverId!, "req", { organizationId: orgId })).rejects.toThrow(/in a moment/);
+    await aMinuteLater(reference);
     const first = await logistics.ridersToChoose(owner, reference, { organizationId: orgId });
+    expect(first.canChoose).toBe(true);
     expect(first.riders.map((r) => r.driverId)).toEqual(expect.arrayContaining([a.driverId, b.driverId]));
     expect(first.request).toBeNull();
     const stranger: Actor = { ...owner, userId: crypto.randomUUID(), memberships: [] };
@@ -534,7 +552,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     expect((await logistics.ridersToChoose(owner, reference, { organizationId: orgId })).request?.state).toBe("waiting");
     expect((await logistics.getRiderDashboard(a)).openJobs.find((j) => j.reference === reference)?.requestedUntil).toBeInstanceOf(Date);
     expect((await logistics.getRiderDashboard(b)).openJobs.map((j) => j.reference)).not.toContain(reference);
-    await expect(logistics.acceptJob(b, reference, "req")).rejects.toThrow(/asked another rider/);
+    await expect(logistics.acceptJob(b, reference, "req")).rejects.toThrow(/offered to other riders/);
 
     // A says no: open to everyone at once, and A isn't offered again.
     await logistics.declineJob(a, reference, "req");
@@ -561,6 +579,77 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     expect(open[0]?.n).toBe(0); // no request left hanging
     expect((await logistics.ridersToChoose(owner, reference, { organizationId: orgId })).riders).toEqual([]);
     for (const r of [a, b]) await logistics.setRiderOnline(r, false, "req"); // c is now on the job
+  });
+
+  it("offers a new job to the three nearest free riders at once; the first to accept gets it", async () => {
+    await sql`update fleet.driver_availability set state = 'offline'`;
+    const [a, b, c, late, far, unseen] = [await makeRider(), await makeRider(), await makeRider(), await makeRider(), await makeRider(), await makeRider()];
+    // a, b and c stand together by the pickup; "late" joins them last; "far" is 5 km off; "unseen" has no location.
+    for (const r of [a, b, c]) {
+      await logistics.setRiderOnline(r, true, "req");
+      await standNear(r, 100);
+    }
+    await logistics.setRiderOnline(far, true, "req");
+    await standNear(far, 5000);
+    await logistics.setRiderOnline(unseen, true, "req");
+    await sql`update fleet.driver_availability set changed_at = now() - interval '10 minutes' where state = 'online'`;
+    await logistics.setRiderOnline(late, true, "req");
+    await standNear(late, 100);
+
+    const reference = await newDelivery();
+    for (const r of [a, b, c]) expect(await offerOf(r, reference)).toBe("nearest");
+    // Equally near, but free for the shortest time: not in the first three. Further away or not on the map: not asked either.
+    for (const r of [late, far, unseen]) expect(await offerOf(r, reference)).toBeUndefined();
+    await expect(logistics.acceptJob(far, reference, "req")).rejects.toThrow(/offered to other riders/);
+
+    await logistics.acceptJob(b, reference, "req");
+    expect((await logistics.getOrganizationDelivery(owner, orgId, reference)).rider?.name).toBeTruthy();
+    expect(await offerOf(a, reference)).toBeUndefined();
+    await expect(logistics.acceptJob(a, reference, "req")).rejects.toThrow(/another rider has already taken/);
+    // Losing the race is not "not answering": a and c stay online.
+    const online = await sql<{ driver_id: string }[]>`select driver_id from fleet.driver_availability where state = 'online'`;
+    expect(online.map((o) => o.driver_id)).toEqual(expect.arrayContaining([a.driverId, c.driverId]));
+    await logistics.releaseJob(b, reference, "vehicle_problem", "req"); // free everyone for the next tests
+    await logistics.cancelDelivery(owner, orgId, reference, "req");
+    await sql`update fleet.driver_availability set state = 'offline'`;
+  });
+
+  it("moves on to the next riders when the nearest say no or don't answer, then opens the job to everyone", async () => {
+    await sql`update fleet.driver_availability set state = 'offline'`;
+    const [n1, n2, n3, far, unseen] = [await makeRider(), await makeRider(), await makeRider(), await makeRider(), await makeRider()];
+    for (const r of [n1, n2, n3, far, unseen]) await logistics.setRiderOnline(r, true, "req");
+    for (const r of [n1, n2, n3]) await standNear(r, 150);
+    await standNear(far, 4000);
+
+    const first = await newDelivery();
+    expect(await offerOf(far, first)).toBeUndefined();
+    // n1 says no: the others still have their offers, so nothing moves yet.
+    await logistics.declineJob(n1, first, "req");
+    expect(await offerOf(n2, first)).toBe("nearest");
+    expect(await offerOf(far, first)).toBeUndefined();
+    // n2 and n3 don't answer: when a page next loads, the job goes to the next nearest rider.
+    await offersRunOut(first);
+    expect(await offerOf(far, first)).toBe("nearest");
+    expect(await offerOf(n2, first)).toBeUndefined();
+    expect(await offerOf(unseen, first)).toBeUndefined();
+    // The last rider on the map says no: now it's open to every rider in the city, as a list.
+    await logistics.declineJob(far, first, "req");
+    expect((await logistics.getRiderDashboard(unseen)).openJobs.find((j) => j.reference === first)?.offer).toBeNull();
+    expect((await logistics.getRiderDashboard(n2)).openJobs.map((j) => j.reference)).toContain(first); // may still take it
+    expect((await logistics.getRiderDashboard(n1)).openJobs.map((j) => j.reference)).not.toContain(first); // said no
+    await logistics.cancelDelivery(owner, orgId, first, "req");
+
+    // A second job that n2 and n3 also ignore: they are set offline. n1 (one miss) stays online.
+    const second = await newDelivery();
+    for (const r of [n1, n2, n3]) expect(await offerOf(r, second)).toBe("nearest");
+    await offersRunOut(second);
+    await logistics.getRiderDashboard(far); // any page load moves things on
+    const state = async (r: Actor) => (await sql<{ state: string }[]>`select state from fleet.driver_availability where driver_id = ${r.driverId!}`)[0]?.state;
+    expect(await state(n2)).toBe("offline");
+    expect(await state(n3)).toBe("offline");
+    expect(await state(n1)).toBe("online");
+    await logistics.cancelDelivery(owner, orgId, second, "req");
+    await sql`update fleet.driver_availability set state = 'offline'`;
   });
 
   it("brings a package back when the receiver can't be reached, and pays the rider", async () => {

@@ -4,17 +4,20 @@ import { queuePush, queueSms } from "@/modules/notifications/server";
 import { db, type Sql, type Tx, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/platform/errors";
+import { advanceDispatch } from "./auto-dispatch";
 import { lockDelivery } from "./transitions";
 
 /**
- * Choosing a rider. While a delivery is looking for a rider, whoever booked it
- * (the sender of a personal send, or the business) sees the free riders online
- * nearby and can ask one. The job is then kept for that rider for a few
- * minutes; if they say no or don't answer in time, it is open to every rider
- * again. Requests simply run out at their time (nothing has to run in the
- * background for that).
+ * Choosing a rider yourself. The app first offers a job to the nearest riders
+ * by itself (auto-dispatch.ts). If nobody has taken it after about a minute,
+ * whoever booked it (the sender of a personal send, or the business) also sees
+ * the free riders online nearby and can ask one. The job is then kept for that
+ * rider for a couple of minutes; if they say no or don't answer in time, the
+ * automatic search carries on. Requests simply run out at their time.
  */
-export const REQUEST_RIDER_MINUTES = 5;
+export const REQUEST_RIDER_MINUTES = 2;
+/** How long the automatic search runs before the sender may choose a rider themselves. */
+export const CHOOSE_AFTER_SECONDS = 60;
 const MAX_REQUESTS_PER_DELIVERY = 5;
 /** A rider's location counts for the distance only if it's this recent. */
 const POSITION_FRESH_MINUTES = 30;
@@ -23,7 +26,7 @@ export type AvailableRider = { driverId: string; firstName: string; deliveries: 
 /** The latest request: still waiting, or it ran out, or the rider said no. */
 export type RiderRequest = { firstName: string; until: Date; state: "waiting" | "ran_out" | "declined" } | null;
 
-type Booking = { id: string; organization_id: string; city_id: string; required_vehicle_type: string | null; status: string };
+type Booking = { id: string; organization_id: string; city_id: string; required_vehicle_type: string | null; status: string; choose_at: Date; can_choose: boolean };
 type Who = { organizationId?: string };
 
 function scopeFor(actor: Actor, who: Who): { organizationId: string } | { senderCustomerId: string } {
@@ -39,7 +42,9 @@ function scopeFor(actor: Actor, who: Who): { organizationId: string } | { sender
 /** The delivery, only if it belongs to whoever is asking. */
 async function loadBooking(sql: Sql | Tx, reference: string, scope: ReturnType<typeof scopeFor>): Promise<Booking> {
   const [d] = await sql<Booking[]>`
-    select d.id, d.organization_id, d.city_id, d.required_vehicle_type, d.status
+    select d.id, d.organization_id, d.city_id, d.required_vehicle_type, d.status,
+           d.status_changed_at + make_interval(secs => ${CHOOSE_AFTER_SECONDS}) as choose_at,
+           now() >= d.status_changed_at + make_interval(secs => ${CHOOSE_AFTER_SECONDS}) as can_choose
     from logistics.deliveries d left join logistics.delivery_requests r on r.id = d.delivery_request_id
     where d.reference = ${reference}
       and ${"organizationId" in scope ? sql`d.organization_id = ${scope.organizationId}` : sql`r.sender_customer_id = ${scope.senderCustomerId}`}`;
@@ -83,7 +88,8 @@ async function latestRequest(sql: Sql | Tx, deliveryId: string): Promise<RiderRe
     select split_part(u.display_name, ' ', 1) as name, a.offer_expires_at as until, a.status, a.offer_expires_at > now() as live
     from logistics.delivery_assignments a
     join fleet.drivers dr on dr.id = a.driver_id join identity.users u on u.id = dr.user_id
-    where a.delivery_id = ${deliveryId} and (a.status = 'offered' or (a.status = 'declined' and a.offer_expires_at > a.offered_at + interval '1 minute'))
+    where a.delivery_id = ${deliveryId} and a.dispatch_decision_id is null -- the sender's own requests, not the automatic offers
+      and (a.status = 'offered' or (a.status = 'declined' and a.offer_expires_at > a.offered_at + interval '1 minute'))
     order by a.id desc -- ids are made in time order: this is the newest request
     limit 1`;
   if (!row) return null;
@@ -91,14 +97,24 @@ async function latestRequest(sql: Sql | Tx, deliveryId: string): Promise<RiderRe
   return { firstName: row.name, until: row.until, state };
 }
 
-/** The riders to choose from (only while the delivery is looking for a rider), and the latest request. */
-export async function ridersToChoose(actor: Actor, reference: string, who: Who = {}): Promise<{ riders: AvailableRider[]; request: RiderRequest }> {
+export type RiderChoice = {
+  riders: AvailableRider[];
+  request: RiderRequest;
+  /** The sender may choose a rider themselves from this time (the automatic search goes first). */
+  chooseAt: Date;
+  canChoose: boolean;
+};
+
+/** The riders to choose from (only while the delivery is looking for a rider, and after the automatic search has had its minute), and the latest request. */
+export async function ridersToChoose(actor: Actor, reference: string, who: Who = {}): Promise<RiderChoice> {
   const sql = db();
   const d = await loadBooking(sql, reference, scopeFor(actor, who));
-  if (d.status !== "searching_for_driver") return { riders: [], request: null };
+  if (d.status !== "searching_for_driver") return { riders: [], request: null, chooseAt: d.choose_at, canChoose: false };
+  // Offers that ran out move on to the next riders when the sender's page refreshes.
+  await advanceDispatch(null, d.city_id).catch(() => undefined);
   const request = await latestRequest(sql, d.id);
-  const riders = request?.state === "waiting" ? [] : await freeRiders(sql, d);
-  return { riders, request };
+  const riders = !d.can_choose || request?.state === "waiting" ? [] : await freeRiders(sql, d);
+  return { riders, request, chooseAt: d.choose_at, canChoose: d.can_choose };
 }
 
 /** Ask one rider to take the job. It is kept for them for a few minutes. */
@@ -108,15 +124,17 @@ export async function requestRider(actor: Actor, reference: string, driverId: st
     const locked = await lockDelivery(tx, reference);
     const d = await loadBooking(tx, reference, scope);
     if (locked.status !== "searching_for_driver") throw ConflictError("delivery.not_searching", "A rider has already taken this job.");
+    if (!d.can_choose) throw ConflictError("delivery.choose_later", "We're still offering this to the nearest riders. You can choose one yourself in a moment.");
     const [{ asked } = { asked: 0 }] = await tx<{ asked: number }[]>`
       select count(*)::int as asked from logistics.delivery_assignments
-      where delivery_id = ${d.id} and (status = 'offered' or (status in ('declined', 'expired') and offer_expires_at > offered_at + interval '1 minute'))`;
+      where delivery_id = ${d.id} and dispatch_decision_id is null
+        and (status = 'offered' or (status in ('declined', 'expired') and offer_expires_at > offered_at + interval '1 minute'))`;
     if (asked >= MAX_REQUESTS_PER_DELIVERY) throw ConflictError("delivery.too_many_requests", "You've asked several riders already. The job stays open to every rider nearby.");
     if (!(await freeRiders(tx, d)).some((r) => r.driverId === driverId)) {
       throw ConflictError("delivery.rider_unavailable", "That rider isn't free any more. Please choose another.");
     }
-    // A request that ran out is closed before asking again.
-    await tx`update logistics.delivery_assignments set status = 'expired', responded_at = now() where delivery_id = ${d.id} and status = 'offered'`;
+    // Any offer still open (an earlier request that ran out, or the automatic offers) is closed: the sender's choice comes first.
+    await tx`update logistics.delivery_assignments set status = 'expired', responded_at = now(), release_reason = 'sender_chose' where delivery_id = ${d.id} and status = 'offered'`;
     await tx`
       insert into logistics.delivery_assignments (delivery_id, organization_id, driver_id, status, offered_at, offer_expires_at)
       values (${d.id}, ${d.organization_id}, ${driverId}, 'offered', now(), now() + make_interval(mins => ${REQUEST_RIDER_MINUTES}))`;

@@ -15,7 +15,7 @@ import {
   setOnlineAction,
   startReturnAction,
 } from "../job-actions";
-import { ActionButton, AutoRefresh } from "../../_components/action-button";
+import { ActionButton, AutoRefresh, SecondsLeft } from "../../_components/action-button";
 import { EmptyBox } from "../../_components/illustrations";
 import { CantDeliverForm, CodeForm, ReleaseForm } from "./job-forms";
 import { LocationReporter } from "./location-reporter";
@@ -32,7 +32,8 @@ export function RiderWork({ dashboard }: { dashboard: RiderDashboard }) {
   const { online, activeJob, openJobs, cityOpen, completedToday } = dashboard;
   return (
     <div className="flex flex-col gap-5">
-      {(online || activeJob) && <AutoRefresh seconds={activeJob ? 30 : 15} />}
+      {/* Online and free: job offers last half a minute, so look for them often. */}
+      {(online || activeJob) && <AutoRefresh seconds={activeJob ? 30 : 6} />}
       {(online || activeJob) && <LocationReporter />}
 
       <section
@@ -43,7 +44,7 @@ export function RiderWork({ dashboard }: { dashboard: RiderDashboard }) {
           <div>
             <p className="font-display text-2xl font-extrabold">{online ? "You're online" : "You're offline"}</p>
             <p className={`text-sm ${online ? "opacity-90" : "text-fg-muted"}`}>
-              {online ? "New jobs appear below by themselves." : "Go online when you're ready to take deliveries."}
+              {online ? "Jobs close to you come to you first. Keep this page open with location on." : "Go online when you're ready to take deliveries."}
             </p>
           </div>
           <span className="relative flex h-4 w-4 shrink-0" aria-hidden>
@@ -81,19 +82,24 @@ function OpenJobs({ jobs }: { jobs: RiderDashboard["openJobs"] }) {
     return (
       <div className="flex flex-col items-center gap-2 rounded-[var(--radius-lg)] border border-dashed border-border bg-bg p-8 text-center text-sm text-fg-muted">
         <EmptyBox />
-        <p>No jobs waiting right now. Keep this page open; new jobs show up here.</p>
+        <p>No jobs right now. Keep this page open: when a pickup is close to you, the job comes to you here first.</p>
       </div>
     );
   }
   return (
     <section className="flex flex-col gap-3" aria-labelledby="open-jobs">
       <h2 id="open-jobs" className="text-xl font-extrabold">
-        Jobs waiting ({jobs.length})
+        {jobs.some((j) => j.offer) ? "Job for you" : `Jobs waiting (${jobs.length})`}
       </h2>
       {jobs.map((j) => (
         <article key={j.reference} className={`flex flex-col gap-4 rounded-[var(--radius-lg)] bg-bg p-4 text-sm ${j.requestedUntil ? "border-2 border-accent" : "border border-border"}`}>
-          {j.requestedUntil && (
+          {j.requestedUntil && j.offer === "chosen" && (
             <p className="w-fit rounded-full bg-accent px-3 py-1 text-xs font-extrabold text-accent-fg">You were chosen for this job · accept by {TIME.format(j.requestedUntil)}</p>
+          )}
+          {j.requestedUntil && j.offer === "nearest" && (
+            <p className="w-fit rounded-full bg-accent px-3 py-1 text-xs font-extrabold text-accent-fg">
+              You&apos;re close to this pickup · accept within <SecondsLeft until={j.requestedUntil} />
+            </p>
           )}
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 flex-col gap-2">

@@ -91,7 +91,7 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
             <p className="text-sm text-fg-muted">Finding a rider near you. This page updates by itself.</p>
           ))
         )}
-        {choice && <RiderPicker riders={choice.riders} request={choice.request} reference={d.reference} action={requestSendRiderAction} minutes={REQUEST_RIDER_MINUTES} />}
+        {choice && <RiderPicker riders={choice.riders} request={choice.request} reference={d.reference} action={requestSendRiderAction} minutes={REQUEST_RIDER_MINUTES} chooseAt={choice.chooseAt} canChoose={choice.canChoose} />}
 
         {d.missed && d.status === "failed" && (
           <Alert tone="warning" title="The rider is at the drop-off">

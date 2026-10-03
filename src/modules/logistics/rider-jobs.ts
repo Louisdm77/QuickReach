@@ -7,19 +7,18 @@ import { recordRiderEarning } from "@/modules/payments/server";
 import { type CurrencyCode, money, type MoneyDto } from "@/platform/money";
 import type { DeliveryStatus } from "./delivery-machine";
 import { sendRefundAfterCancel, settleOnCancel } from "./delivery-payment";
-import { alertFreeRiders, notifyPickedUp, pushDeliveryStage } from "./notify";
+import { advanceDispatch, offerToNearest } from "./auto-dispatch";
+import { notifyPickedUp, pushDeliveryStage } from "./notify";
 import { MISSED_REASONS, type MissedReason, returnAllowedAt } from "./missed";
 import { onOrderDelivered, onOrderPickedUp, onOrderReturned } from "./order-deliveries";
 import { type Locked, lockDelivery, transition } from "./transitions";
 
 /**
- * The rider side of a delivery, for the pilot: approved riders go online, see
- * open jobs in their city, take one (first to accept gets it), collect it with
- * the business's pickup code, and complete it with the recipient's code.
- *
- * Automatic dispatch (offering each job to the best nearby rider) replaces the
- * open job list later; the records written here (assignment, dispatch
- * decision, status history) are the same either way.
+ * The rider side of a delivery: approved riders go online, are offered jobs
+ * near them (auto-dispatch.ts: the nearest few at once, first to accept gets
+ * it), collect with the business's pickup code, and complete with the
+ * recipient's code. A job nobody nearby took is open to every rider in the
+ * city, as a list.
  */
 
 /** Wrong codes allowed before the job is locked and Deliverr must help. */
@@ -119,8 +118,10 @@ export type OpenJob = {
   /** What the rider earns (their share of the fee). */
   pay: MoneyDto;
   waitingSince: Date;
-  /** The sender chose this rider: the job is kept for them until this time. */
+  /** The job is being offered to this rider until this time (then it moves on to others). */
   requestedUntil: Date | null;
+  /** Why it's offered to them: one of the nearest riders, or the sender chose them. Null for a job open to everyone. */
+  offer: "nearest" | "chosen" | null;
 };
 
 export type RiderJob = {
@@ -159,17 +160,22 @@ export async function getRiderDashboard(actor: Actor): Promise<RiderDashboard> {
       where assigned_driver_id = ${driverId} and status = 'delivered'
         and delivered_at >= date_trunc('day', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos'`,
   ]);
-  const openJobs = online && !activeJob && cityOpen ? await listOpenJobs(rider) : [];
+  const looking = online && !activeJob && cityOpen;
+  // Offers that ran out move on to the next riders when someone's page loads (there is no background worker).
+  if (looking) await advanceDispatch(null, rider.city_id).catch(() => undefined);
+  const openJobs = looking ? await listOpenJobs(rider) : [];
   return { approved, online, cityOpen, activeJob, openJobs, completedToday: count };
 }
 
 async function listOpenJobs(rider: RiderRow): Promise<OpenJob[]> {
-  const rows = await db()<{ reference: string; business: string; pickup_area: string | null; pickup_line1: string; pickup_landmark: string | null; dropoff_area: string | null; size_class: string; priority: string; distance_m: number | null; fee: bigint; currency: string; since: Date; requested_until: Date | null }[]>`
+  const rows = await db()<{ reference: string; business: string; pickup_area: string | null; pickup_line1: string; pickup_landmark: string | null; dropoff_area: string | null; size_class: string; priority: string; distance_m: number | null; fee: bigint; currency: string; since: Date; requested_until: Date | null; offered_as: "nearest" | "chosen" | null }[]>`
     select d.reference, case when o.slug = 'personal-sends' then p.contact_name || ' (personal send)' else o.display_name end as business, p.area as pickup_area, p.line1 as pickup_line1, p.landmark as pickup_landmark,
            x.area as dropoff_area, d.size_class, d.priority, q.distance_m, coalesce(d.rider_pay_minor, 0) as fee, d.currency, d.status_changed_at as since,
-           (select a.offer_expires_at from logistics.delivery_assignments a
-             where a.delivery_id = d.id and a.driver_id = ${rider.id} and a.status = 'offered' and a.offer_expires_at > now()) as requested_until
+           mine.offer_expires_at as requested_until,
+           case when mine.id is null then null when mine.dispatch_decision_id is null then 'chosen' else 'nearest' end as offered_as
     from logistics.deliveries d
+    left join logistics.delivery_assignments mine
+      on mine.delivery_id = d.id and mine.driver_id = ${rider.id} and mine.status = 'offered' and mine.offer_expires_at > now()
     join org.organizations o on o.id = d.organization_id
     join logistics.delivery_stops p on p.delivery_id = d.id and p.kind = 'pickup'
     join logistics.delivery_stops x on x.delivery_id = d.id and x.kind = 'dropoff'
@@ -182,13 +188,14 @@ async function listOpenJobs(rider: RiderRow): Promise<OpenJob[]> {
         select 1 from logistics.delivery_assignments a
         where a.delivery_id = d.id and a.driver_id = ${rider.id}
           and (a.status = 'declined' or (a.status = 'released' and a.ended_at > now() - make_interval(mins => ${HANDED_BACK_HIDDEN_MIN}))))
-      -- While the sender's chosen rider is deciding, nobody else sees the job.
-      and not exists (
-        select 1 from logistics.delivery_assignments a
-        where a.delivery_id = d.id and a.status = 'offered' and a.offer_expires_at > now() and a.driver_id <> ${rider.id})
-    order by (select count(*) from logistics.delivery_assignments a
-              where a.delivery_id = d.id and a.driver_id = ${rider.id} and a.status = 'offered' and a.offer_expires_at > now()) desc,
-             d.priority = 'express' desc, d.status_changed_at
+      -- A rider sees a job that is being offered to them, or one that is open
+      -- to everyone (nobody nearby took it) and not being offered to anyone now.
+      and (mine.id is not null or (
+        not exists (select 1 from logistics.delivery_assignments a
+                    where a.delivery_id = d.id and a.status = 'offered' and a.offer_expires_at > now())
+        and exists (select 1 from logistics.dispatch_decisions x
+                    where x.delivery_id = d.id and x.outcome = 'no_candidates' and x.decided_at >= d.status_changed_at)))
+    order by (mine.id is not null) desc, d.priority = 'express' desc, d.status_changed_at
     limit 20`;
   return rows.map((r) => ({
     reference: r.reference,
@@ -202,6 +209,7 @@ async function listOpenJobs(rider: RiderRow): Promise<OpenJob[]> {
     pay: { amount_minor: r.fee.toString(), currency: r.currency as CurrencyCode },
     waitingSince: r.since,
     requestedUntil: r.requested_until,
+    offer: r.offered_as,
   }));
 }
 
@@ -255,7 +263,7 @@ async function findActiveJob(driverId: string): Promise<RiderJob | null> {
 
 // ----------------------------------------------------------------- actions
 
-/** Take an open job. The first rider to accept gets it; everyone else is told it has gone. */
+/** Take a job offered to you, or an open one. The first rider to accept gets it; everyone else is told it has gone. */
 export async function acceptJob(actor: Actor, reference: string, requestId: string): Promise<void> {
   authorize(actor, "driver.jobs.accept");
   const driverId = requireRiderId(actor);
@@ -275,23 +283,24 @@ export async function acceptJob(actor: Actor, reference: string, requestId: stri
     if (details!.city_id !== rider.city_id || (details!.required_vehicle_type && details!.required_vehicle_type !== rider.vehicle_type)) {
       throw ForbiddenError("job.not_for_rider");
     }
-    // The sender may have asked one rider: then only that rider can take it until the request runs out.
-    const held = await tx<{ driver_id: string }[]>`
-      select driver_id from logistics.delivery_assignments
+    // While the job is being offered to particular riders (the nearest few, or the one the sender chose), only they can take it.
+    const held = await tx<{ driver_id: string; auto: boolean }[]>`
+      select driver_id, dispatch_decision_id is not null as auto from logistics.delivery_assignments
       where delivery_id = ${d.id} and status = 'offered' and offer_expires_at > now()`;
-    if (held.length > 0 && !held.some((h) => h.driver_id === driverId)) {
-      throw ConflictError("job.held", "The sender asked another rider for this job. It opens to everyone in a few minutes if they don't take it.");
+    const mine = held.find((h) => h.driver_id === driverId);
+    if (held.length > 0 && !mine) {
+      throw ConflictError("job.held", "This job is being offered to other riders right now. It comes to you if they don't take it.");
     }
-    const chosen = held.some((h) => h.driver_id === driverId);
-    // Any request for this job is now finished (answered by this acceptance, or run out).
+    const strategy = !mine ? "rider_claims_open_job" : mine.auto ? "nearest_riders" : "chosen_by_sender";
+    const why = !mine ? "first rider to accept" : mine.auto ? "one of the nearest riders, first to accept" : "the sender chose this rider";
+    // Every offer for this job is now finished: answered by this acceptance, or the job has gone to someone else.
     await tx`
-      update logistics.delivery_assignments set status = 'expired', responded_at = now()
+      update logistics.delivery_assignments set status = 'expired', responded_at = now(), release_reason = 'job_taken'
       where delivery_id = ${d.id} and status = 'offered'`;
 
     const [decision] = await tx<{ id: string }[]>`
       insert into logistics.dispatch_decisions (delivery_id, strategy, strategy_version, candidates, chosen_driver_id, outcome)
-      values (${d.id}, ${chosen ? "chosen_by_sender" : "rider_claims_open_job"}, 1,
-              ${tx.json([{ driverId, reason: chosen ? "the sender chose this rider" : "first rider to accept" }])}, ${driverId}, 'offered')
+      values (${d.id}, ${strategy}, 1, ${tx.json([{ driverId, reason: why }])}, ${driverId}, 'offered')
       returning id`;
     await tx`
       insert into logistics.delivery_assignments
@@ -508,14 +517,18 @@ export async function declineJob(actor: Actor, reference: string, requestId: str
   await withTransaction({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
     const d = await lockDelivery(tx, reference);
     if (d.status !== "searching_for_driver") return; // already taken or gone: nothing to hide
-    // Saying no to a job the sender chose you for: it opens to every rider straight away.
-    const asked = await tx<{ id: string }[]>`
+    // Saying no to an offer: the job moves straight on to the next riders. If the
+    // sender chose this rider themselves, they are told.
+    const asked = await tx<{ id: string; auto: boolean }[]>`
       update logistics.delivery_assignments set status = 'declined', responded_at = now()
-      where delivery_id = ${d.id} and driver_id = ${driverId} and status = 'offered' returning id`;
+      where delivery_id = ${d.id} and driver_id = ${driverId} and status = 'offered'
+      returning id, dispatch_decision_id is not null as auto`;
     if (asked.length > 0) {
-      const eventId = await emitEvent(tx, { type: "delivery.rider_request_declined", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
-      await alertFreeRiders(tx, d.id, eventId);
-      await pushDeliveryStage(tx, d.id, "request_declined", eventId);
+      if (asked.some((a) => !a.auto)) {
+        const eventId = await emitEvent(tx, { type: "delivery.rider_request_declined", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
+        await pushDeliveryStage(tx, d.id, "request_declined", eventId);
+      }
+      await offerToNearest(tx, d.id);
       return;
     }
     const [already] = await tx`
@@ -554,9 +567,9 @@ export async function releaseJob(actor: Actor, reference: string, reason: Releas
     await tx`update logistics.delivery_stops set arrived_at = null where delivery_id = ${d.id} and kind = 'pickup'`;
     await transition(tx, d.id, "unassign", { status: "searching_for_driver", assignedDriverId: null, assignedVehicleId: null }, reason);
     await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.released", resourceType: "delivery", resourceId: d.id, after: { driverId, reason } });
-    const eventId = await emitEvent(tx, { type: "delivery.unassigned", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, reason } });
-    // Straight back to the job list, and other free riders get a text.
-    await alertFreeRiders(tx, d.id, eventId);
+    await emitEvent(tx, { type: "delivery.unassigned", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, reason } });
+    // Straight back to the nearest free riders.
+    await offerToNearest(tx, d.id);
   });
 }
 
@@ -573,7 +586,7 @@ export async function cancelDelivery(actor: Actor, organizationId: string, refer
       throw ConflictError("delivery.cannot_cancel", "The rider has already collected this package, so it can't be cancelled. Call Deliverr.");
     }
     await tx`
-      update logistics.delivery_assignments set status = 'cancelled', ended_at = now()
+      update logistics.delivery_assignments set status = 'cancelled', ended_at = now(), responded_at = coalesce(responded_at, now())
       where delivery_id = ${d.id} and status in ('accepted', 'offered')`;
     await transition(tx, d.id, "cancel", { status: "cancelled" }, "cancelled_by_business");
     await recordAudit(tx, { actorId: actor.userId, organizationId, action: "delivery.cancelled", resourceType: "delivery", resourceId: d.id, before: { status: d.status } });

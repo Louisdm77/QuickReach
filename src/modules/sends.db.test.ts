@@ -143,6 +143,9 @@ describe.skipIf(!url)("sending a package (database)", () => {
     const job = (await logistics.getRiderDashboard(rider)).openJobs.find((j) => j.reference === reference);
     expect(job?.businessName).toBe("Ade Sender (personal send)");
     // The sender can see free riders and ask this one; nobody else can for this send.
+    // The app looks by itself for the first minute; after that the sender can choose a rider.
+    expect((await logistics.ridersToChoose(sender, reference)).canChoose).toBe(false);
+    await sql`update logistics.deliveries set status_changed_at = now() - interval '61 seconds' where reference = ${reference}`;
     expect((await logistics.ridersToChoose(sender, reference)).riders.map((r) => r.driverId)).toContain(driver!.id);
     await logistics.requestRider(sender, reference, driver!.id, "req");
     expect((await logistics.getRiderDashboard(rider)).openJobs.find((j) => j.reference === reference)?.requestedUntil).toBeInstanceOf(Date);

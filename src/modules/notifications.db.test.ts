@@ -91,6 +91,8 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
   });
 
   it("queues a text for the customer and free online riders; logs them when SMS isn't set up", async () => {
+    // Riders left online and on the map by other test files would be offered the job first (no text for that).
+    await sql`update fleet.driver_availability set state = 'offline' where driver_id <> ${rider.driverId!}`;
     await book();
     expect((await texts(customerPhone)).map((t) => t.template)).toContain("delivery.customer_on_the_way");
     const [riderPhone] = await sql<{ phone: string }[]>`select contact_phone_e164 as phone from fleet.drivers where id = ${rider.driverId}`;

@@ -23,6 +23,7 @@ import { emitEvent, recordAudit } from "@/platform/events";
 import { AppError, ConflictError, NotFoundError } from "@/platform/errors";
 import { logger } from "@/platform/logging";
 import { createRefund, initializeTransaction, paystackConfigured, verifyTransaction, verifyWebhookSignature } from "@/platform/paystack";
+import { offerToNearest } from "./auto-dispatch";
 import { notifyDeliveryReleased } from "./notify";
 import { onOrderDeliveryCancelled, onOrderPaid } from "./order-deliveries";
 import { transition } from "./transitions";
@@ -137,6 +138,7 @@ async function applyCharge(tx: Tx, charge: Charge, raw: JSONValue, webhookEventI
     await transition(tx, intent.delivery_id, "request_driver", { status: "searching_for_driver" });
     const eventId = await emitEvent(tx, { type: "delivery.paid", aggregateType: "delivery", aggregateId: intent.delivery_id, organizationId: intent.organization_id });
     await notifyDeliveryReleased(tx, intent.delivery_id, eventId);
+    await offerToNearest(tx, intent.delivery_id);
     return { refund: null };
   }
   if (d?.status === "cancelled") {

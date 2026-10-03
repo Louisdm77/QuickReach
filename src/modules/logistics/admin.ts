@@ -7,7 +7,8 @@ import type { CurrencyCode, MoneyDto } from "@/platform/money";
 import type { DeliveryStatus } from "./delivery-machine";
 import { MAX_CODE_ATTEMPTS } from "./rider-jobs";
 import { sendRefundAfterCancel, settleOnCancel } from "./delivery-payment";
-import { alertFreeRiders, pushDeliveryStage } from "./notify";
+import { offerToNearest } from "./auto-dispatch";
+import { pushDeliveryStage } from "./notify";
 import { lockDelivery, transition } from "./transitions";
 
 /**
@@ -190,8 +191,8 @@ export async function opsReleaseRider(actor: Actor, reference: string, reason: s
     await tx`update logistics.delivery_stops set arrived_at = null where delivery_id = ${d.id} and kind = 'pickup'`;
     await transition(tx, d.id, "unassign", { status: "searching_for_driver", assignedDriverId: null, assignedVehicleId: null }, `admin: ${why}`);
     await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.rider_released_by_admin", resourceType: "delivery", resourceId: d.id, reason: why, before: { driverId: d.assigned_driver_id } });
-    const eventId = await emitEvent(tx, { type: "delivery.unassigned", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, by: "admin" } });
-    await alertFreeRiders(tx, d.id, eventId);
+    await emitEvent(tx, { type: "delivery.unassigned", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, by: "admin" } });
+    await offerToNearest(tx, d.id);
   });
 }
 

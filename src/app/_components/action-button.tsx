@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { Alert, Button } from "@/ui";
 import type { FormState } from "../_lib/form-state";
 
@@ -57,4 +57,23 @@ export function AutoRefresh({ seconds }: { seconds: number }) {
     };
   }, [router, seconds]);
   return null;
+}
+
+/** Counts down the seconds to a moment (a job offer running out), then reloads the page's data. */
+export function SecondsLeft({ until }: { until: Date }) {
+  const router = useRouter();
+  const end = new Date(until).getTime();
+  // Worked out in the browser only: the server's clock and the phone's would disagree while the page loads.
+  const [left, setLeft] = useState<number | null>(null);
+  useEffect(() => {
+    const tick = () => setLeft(Math.max(0, Math.ceil((end - Date.now()) / 1000)));
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [end]);
+  useEffect(() => {
+    if (left === 0) router.refresh();
+  }, [left, router]);
+  if (left === null) return <span aria-hidden>…</span>;
+  return <span className="tabular-nums">{left >= 90 ? `${Math.ceil(left / 60)} min` : `${left}s`}</span>;
 }

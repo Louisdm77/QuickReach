@@ -4,6 +4,7 @@ import { recordOrderFulfilled, requestFullRefund, requestItemsRefund } from "@/m
 import type { Tx } from "@/platform/db";
 import { emitEvent } from "@/platform/events";
 import { referenceCode } from "@/platform/ids";
+import { offerToNearest } from "./auto-dispatch";
 import { notifyDeliveryReleased } from "./notify";
 import { twoDifferentCodes } from "./codes";
 import { transition } from "./transitions";
@@ -63,6 +64,7 @@ export async function createOrderDelivery(tx: Tx, input: OrderDeliveryInput): Pr
   await transition(tx, id, "request_driver", { status: "searching_for_driver" });
   const eventId = await emitEvent(tx, { type: "delivery.requested", aggregateType: "delivery", aggregateId: id, organizationId: input.organizationId, payload: { reference, orderId: input.orderId } });
   await notifyDeliveryReleased(tx, id, eventId);
+  await offerToNearest(tx, id);
   return { reference };
 }
 

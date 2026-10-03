@@ -1,13 +1,15 @@
 import type { AvailableRider, RiderRequest } from "@/modules/logistics";
 import type { FormState } from "../_lib/form-state";
-import { ActionButton } from "./action-button";
+import { ActionButton, SecondsLeft } from "./action-button";
 
 const TIME = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Africa/Lagos" });
 
 /**
- * While a delivery is looking for a rider: the free riders nearby, each with an
- * "Ask" button. Asking keeps the job for that rider for a few minutes.
- * Doing nothing is fine too: the first rider to accept gets it.
+ * While a delivery is looking for a rider. For the first minute the app offers
+ * it to the nearest riders by itself and this only says so. After that, the
+ * free riders nearby are listed, each with an "Ask" button: asking keeps the
+ * job for that rider for a couple of minutes. Doing nothing is fine too: the
+ * app keeps looking.
  */
 export function RiderPicker({
   riders,
@@ -15,20 +17,36 @@ export function RiderPicker({
   reference,
   action,
   minutes,
+  chooseAt,
+  canChoose,
 }: {
   riders: AvailableRider[];
   request: RiderRequest;
   reference: string;
   action: (prev: FormState, form: FormData) => Promise<FormState>;
   minutes: number;
+  /** The automatic search goes first: the list opens at this time. */
+  chooseAt: Date;
+  canChoose: boolean;
 }) {
   if (request?.state === "waiting") {
     return (
       <div className="flex flex-col gap-1 rounded-[var(--radius-lg)] border-2 border-accent bg-bg p-4 text-sm">
         <p className="font-bold">Waiting for {request.firstName} to accept</p>
         <p className="text-fg-muted">
-          The job is kept for {request.firstName} until {TIME.format(request.until)}. If they don&apos;t take it, it opens to every rider again and you can
-          choose someone else.
+          The job is kept for {request.firstName} until {TIME.format(request.until)}. If they don&apos;t take it, we go back to finding a rider for you and
+          you can choose someone else.
+        </p>
+      </div>
+    );
+  }
+  if (!canChoose) {
+    return (
+      <div className="flex flex-col gap-1 rounded-[var(--radius-lg)] border border-border bg-bg p-4 text-sm">
+        <p className="font-bold">Finding the nearest rider</p>
+        <p className="text-fg-muted">
+          We&apos;re offering this job to the riders closest to the pickup. If none of them takes it, you can choose a rider yourself in{" "}
+          <SecondsLeft until={chooseAt} />.
         </p>
       </div>
     );
@@ -37,12 +55,13 @@ export function RiderPicker({
     <section className="flex flex-col gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4" aria-labelledby="choose-rider-h">
       <div className="flex flex-col gap-1">
         <h2 id="choose-rider-h" className="font-bold">
-          Choose a rider (optional)
+          Choose a rider yourself (optional)
         </h2>
         {request?.state === "declined" && <p className="text-sm font-semibold text-warning">{request.firstName} can&apos;t take this one. Choose someone else, or wait for any rider.</p>}
         {request?.state === "ran_out" && <p className="text-sm font-semibold text-warning">{request.firstName} didn&apos;t answer in time. Choose someone else, or wait for any rider.</p>}
         <p className="text-sm text-fg-muted">
-          Riders free nearby right now. Ask one and the job is kept for them for {minutes} minutes. Or do nothing: the first rider to accept gets it.
+          We&apos;re still looking. These riders are free nearby right now: ask one and the job is kept for them for {minutes} minutes. Or do nothing and
+          we&apos;ll keep offering it to riders.
         </p>
       </div>
       {riders.length === 0 ? (

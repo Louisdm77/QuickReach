@@ -253,7 +253,7 @@ export async function cancelMySend(actor: Actor, reference: string, requestId: s
     if (!["pending", "searching_for_driver", "assigned", "at_pickup"].includes(d.status)) {
       throw ConflictError("delivery.cannot_cancel", "The rider already has the package, so it can't be cancelled. Call Deliverr.");
     }
-    await tx`update logistics.delivery_assignments set status = 'cancelled', ended_at = now() where delivery_id = ${d.id} and status in ('accepted', 'offered')`;
+    await tx`update logistics.delivery_assignments set status = 'cancelled', ended_at = now(), responded_at = coalesce(responded_at, now()) where delivery_id = ${d.id} and status in ('accepted', 'offered')`;
     await transition(tx, d.id, "cancel", { status: "cancelled" }, "cancelled_by_sender");
     await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.cancelled_by_sender", resourceType: "delivery", resourceId: d.id, before: { status: d.status } });
     await emitEvent(tx, { type: "delivery.cancelled", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });

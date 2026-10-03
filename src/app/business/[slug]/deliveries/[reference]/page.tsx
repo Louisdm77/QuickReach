@@ -141,6 +141,8 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
           reference={d.reference}
           action={requestBusinessRiderAction.bind(null, business.id, business.slug)}
           minutes={REQUEST_RIDER_MINUTES}
+          chooseAt={choice.chooseAt}
+          canChoose={choice.canChoose}
         />
       )}
 

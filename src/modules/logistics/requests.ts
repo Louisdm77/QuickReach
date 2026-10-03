@@ -13,6 +13,7 @@ import { referenceCode } from "@/platform/ids";
 import { applyBasisPoints, type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money";
 import { twoDifferentCodes } from "./codes";
 import { type DeliveryPaymentInfo, deliveryPaymentInfo, paymentsRequired } from "./delivery-payment";
+import { offerToNearest } from "./auto-dispatch";
 import { notifyDeliveryReleased } from "./notify";
 import { type LivePosition, riderPositionFor } from "./tracking";
 import { type DeliveryRequestInput, UNVERIFIED_DAILY_LIMIT } from "./validation";
@@ -316,7 +317,10 @@ export async function createDeliveryRequest(
       after: { reference, feeMinor: quote.total_minor.toString(), currency: quote.currency },
     });
     const eventId = await emitEvent(tx, { type: "delivery.requested", aggregateType: "delivery", aggregateId: delivery!.id, organizationId, payload: { reference } });
-    if (!needsPayment) await notifyDeliveryReleased(tx, delivery!.id, eventId);
+    if (!needsPayment) {
+      await notifyDeliveryReleased(tx, delivery!.id, eventId);
+      await offerToNearest(tx, delivery!.id);
+    }
     return { reference, needsPayment };
   });
 }

@@ -7,7 +7,7 @@ const RIDER_ALERT_GAP_MIN = 10;
 
 /**
  * A delivery has just gone to riders: text the customer (tracking link and
- * delivery code) and alert online riders in the city who are free.
+ * delivery code). Finding the rider is auto-dispatch.ts (offerToNearest).
  */
 export async function notifyDeliveryReleased(tx: Tx, deliveryId: string, sourceEventId: string): Promise<void> {
   const [d] = await tx<{ organization_id: string; city_id: string; phone: string; area: string | null; line1: string }[]>`
@@ -18,12 +18,11 @@ export async function notifyDeliveryReleased(tx: Tx, deliveryId: string, sourceE
     where d.id = ${deliveryId}`;
   if (!d) return;
   await queueSms(tx, { template: "delivery.customer_on_the_way", phone: d.phone, organizationId: d.organization_id, sourceEventId, variables: { deliveryId } });
-  await alertFreeRiders(tx, deliveryId, sourceEventId);
 }
 
 /**
- * Text online riders in the city who are free that a job is waiting (at most
- * one such text per rider every few minutes). Riders who already said no to
+ * The job is open to every rider: text online riders in the city who are free
+ * that it is waiting (at most one such text per rider every few minutes). Riders who already said no to
  * this job are left out.
  */
 export async function alertFreeRiders(tx: Tx, deliveryId: string, sourceEventId: string): Promise<void> {
