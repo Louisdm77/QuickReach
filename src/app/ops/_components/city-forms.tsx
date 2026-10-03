@@ -90,6 +90,7 @@ export function PricesForm({ action, current, next }: { action: Action; current:
         error={e?.riderShare}
         hint="Deliverr keeps the rest. Applies to deliveries booked from now on."
       />
+      {money("serviceFee", "Service fee per order (₦, optional)", "Added to every delivery and shop order and shown to the customer as its own line. All of it is Deliverr's: riders' pay is not affected. Leave empty for none.")}
       <input type="hidden" name="bulky" value="" />
       <p className="text-sm text-fg-muted">
         Saving creates a new price version that applies to new quotes immediately. Deliveries already requested keep the price they were quoted.

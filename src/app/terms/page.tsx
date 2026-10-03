@@ -27,7 +27,7 @@ export default function TermsPage() {
       <section>
         <h2>Prices and payment</h2>
         <ul>
-          <li>You see the full price (items and delivery fee) before you pay. The price Deliverr shows is the price you pay.</li>
+          <li>You see the full price (items, delivery fee and any Deliverr service fee, each on its own line) before you pay. The price Deliverr shows is the price you pay.</li>
           <li>Payments are made through Paystack. A delivery or order only goes ahead once payment is confirmed.</li>
           <li>Unpaid orders and sends are cancelled after one hour.</li>
         </ul>
@@ -53,7 +53,8 @@ export default function TermsPage() {
         <h2>Shops and riders</h2>
         <p>
           Shops are responsible for what they sell, its quality and its description. Riders are responsible for carrying packages with care and following
-          the law on the road. Deliverr connects customers, shops and riders and handles payment between them.
+          the law on the road. Deliverr connects customers, shops and riders and handles payment between them. Deliverr charges shops a commission on
+          sales made through the app; the current rate is shown on each shop&apos;s Money page.
         </p>
       </section>
       <section>

@@ -111,7 +111,7 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
                 </span>
                 <span className="flex flex-col items-end gap-1">
                   <OrderStageBadge stage={o.stage} who="business" />
-                  <span className="tabular-nums">{format(fromDto(o.subtotal))}</span>
+                  <span className="tabular-nums">{format(fromDto(o.shopReceives))}</span>
                 </span>
               </li>
             ))}
@@ -158,9 +158,15 @@ function OrderCard({ order: o, highlight = false, showBranch = false, children }
             <span className="tabular-nums">{format(fromDto(i.total))}</span>
           </li>
         ))}
-        <li className="mt-1 flex justify-between gap-3 border-t border-border pt-1 font-bold">
+        {o.commission.amount_minor !== "0" && (
+          <li className="mt-1 flex justify-between gap-3 border-t border-border pt-1 text-fg-muted">
+            <span>Deliverr commission</span>
+            <span className="tabular-nums">- {format(fromDto(o.commission))}</span>
+          </li>
+        )}
+        <li className={`flex justify-between gap-3 font-bold ${o.commission.amount_minor !== "0" ? "" : "mt-1 border-t border-border pt-1"}`}>
           <span>You get</span>
-          <span className="tabular-nums">{format(fromDto(o.subtotal))}</span>
+          <span className="tabular-nums">{format(fromDto(o.shopReceives))}</span>
         </li>
       </ul>
       {o.note && <p className="text-sm">Customer note: &quot;{o.note}&quot;</p>}

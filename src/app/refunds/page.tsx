@@ -8,7 +8,7 @@ export default function RefundsPage() {
     <LegalPage title="Refund policy" updated="3 October 2026">
       <section>
         <h2>Full refund</h2>
-        <p>You get back everything you paid (items and delivery fee) when:</p>
+        <p>You get back everything you paid (items, delivery fee and service fee) when:</p>
         <ul>
           <li>you cancel a package send before the rider has collected it;</li>
           <li>a shop can&apos;t take your order and cancels it;</li>
@@ -19,8 +19,8 @@ export default function RefundsPage() {
       <section>
         <h2>Item money only</h2>
         <p>
-          If the rider can&apos;t reach the receiver and the order has to be taken back to the shop, we refund the money for the items. The delivery fee is
-          not refunded, because the rider made the trip. The same applies to a package send that is brought back: the delivery fee is not refunded.
+          If the rider can&apos;t reach the receiver and the order has to be taken back to the shop, we refund the money for the items. The delivery fee and
+          service fee are not refunded, because the rider made the trip. The same applies to a package send that is brought back: the delivery fee is not refunded.
         </p>
       </section>
       <section>

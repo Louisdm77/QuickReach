@@ -5,14 +5,19 @@ import { db, type Tx, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 import { type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money";
+import { shopCommissionBps } from "./fees";
 import { businessSalesAccount } from "./intents";
 import { PLATFORM_BANK, postJournal } from "./ledger";
 
 /**
  * Money owed to businesses for items customers bought through Deliverr.
- * An order's item money becomes the business's when the order is delivered;
- * payouts (bank transfers during the pilot) take it out again.
+ * An order's item money, less Deliverr's commission, becomes the business's
+ * when the order is delivered; payouts take it out again.
  */
+/** What the shop receives for an order's items: the item money less the commission written into the order's quote (half up, as in the ledger). */
+const SHOP_RECEIVES = (sql: ReturnType<typeof db>) =>
+  sql`(o.subtotal_minor - o.discount_minor) - (((o.subtotal_minor - o.discount_minor) * coalesce((q.breakdown ->> 'commissionBps')::int, 0) + 5000) / 10000)`;
+
 async function currencyOf(sql: ReturnType<typeof db> | Tx, organizationId: string): Promise<CurrencyCode> {
   const [row] = await sql<{ currency: string }[]>`
     select co.currency_code as currency from org.organizations o join geo.countries co on co.code = o.country_code where o.id = ${organizationId}`;
@@ -33,6 +38,8 @@ async function owedToBusiness(sql: ReturnType<typeof db> | Tx, organizationId: s
 }
 
 export type BusinessEarnings = {
+  /** Deliverr's commission on new orders, as a percentage (0 when none). Amounts below are already after commission. */
+  commissionPercent: number;
   owed: MoneyDto;
   onTheWay: MoneyDto;
   salesThisWeek: MoneyDto;
@@ -44,17 +51,21 @@ export async function getBusinessEarnings(actor: Actor, organizationId: string):
   authorize(actor, "payments.view", { organizationId });
   const sql = db();
   const currency = await currencyOf(sql, organizationId);
-  const [owed, pending, week, sales, payouts] = await Promise.all([
+  const [owed, commissionBps, pending, week, sales, payouts] = await Promise.all([
     owedToBusiness(sql, organizationId, currency),
+    shopCommissionBps(sql),
     sql<{ total: bigint }[]>`
-      select coalesce(sum(o.subtotal_minor - o.discount_minor), 0)::bigint as total from commerce.orders o
+      select coalesce(sum(${SHOP_RECEIVES(sql)}), 0)::bigint as total from commerce.orders o
+      left join pricing.price_quotes q on q.id = o.price_quote_id
       where o.organization_id = ${organizationId} and o.status in ('confirmed', 'preparing', 'ready')`,
     sql<{ total: bigint }[]>`
-      select coalesce(sum(o.subtotal_minor - o.discount_minor), 0)::bigint as total from commerce.orders o
+      select coalesce(sum(${SHOP_RECEIVES(sql)}), 0)::bigint as total from commerce.orders o
+      left join pricing.price_quotes q on q.id = o.price_quote_id
       where o.organization_id = ${organizationId} and o.status = 'fulfilled'
         and o.status_changed_at >= date_trunc('week', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos'`,
     sql<{ reference: string; at: Date; items: bigint; status: string }[]>`
-      select o.reference, o.placed_at as at, o.subtotal_minor - o.discount_minor as items, o.status from commerce.orders o
+      select o.reference, o.placed_at as at, (${SHOP_RECEIVES(sql)})::bigint as items, o.status from commerce.orders o
+      left join pricing.price_quotes q on q.id = o.price_quote_id
       where o.organization_id = ${organizationId} and o.channel = 'marketplace'
         and exists (select 1 from finance.payment_intents i where i.order_id = o.id and i.status in ('successful', 'refunded', 'partially_refunded'))
       order by o.placed_at desc limit 50`,
@@ -64,6 +75,7 @@ export async function getBusinessEarnings(actor: Actor, organizationId: string):
   ]);
   const m = (v: bigint) => toDto(money(v, currency));
   return {
+    commissionPercent: commissionBps / 100,
     owed: m(owed),
     onTheWay: m(pending[0]?.total ?? 0n),
     salesThisWeek: m(week[0]?.total ?? 0n),

@@ -198,6 +198,8 @@ export type SimplePriceSettings = {
   expressSurchargeMinor: bigint | null;
   largeSurchargeMinor: bigint | null;
   bulkySurchargeMinor: bigint | null;
+  /** A fixed amount added to every delivery or order for Deliverr itself (no share goes to the rider). */
+  serviceFeeMinor?: bigint | null;
 };
 
 export function rulesFromSettings(s: SimplePriceSettings): PricingRule[] {
@@ -210,6 +212,7 @@ export function rulesFromSettings(s: SimplePriceSettings): PricingRule[] {
   if (s.expressSurchargeMinor !== null) rules.push({ kind: "priority_surcharge", priority: "express", amountMinor: s.expressSurchargeMinor, basisPoints: null });
   if (s.largeSurchargeMinor !== null) rules.push({ kind: "size_surcharge", sizeClass: "large", amountMinor: s.largeSurchargeMinor, basisPoints: null });
   if (s.bulkySurchargeMinor !== null) rules.push({ kind: "size_surcharge", sizeClass: "bulky", amountMinor: s.bulkySurchargeMinor, basisPoints: null });
+  if (s.serviceFeeMinor) rules.push({ kind: "service_fee", amountMinor: s.serviceFeeMinor, basisPoints: null });
   return rules;
 }
 
@@ -227,6 +230,7 @@ export function settingsFromRules(rules: readonly PricingRule[]): SimplePriceSet
     expressSurchargeMinor: find("priority_surcharge", (r) => r.priority === "express"),
     largeSurchargeMinor: find("size_surcharge", (r) => r.sizeClass === "large"),
     bulkySurchargeMinor: find("size_surcharge", (r) => r.sizeClass === "bulky"),
+    serviceFeeMinor: find("service_fee"),
   };
 }
 

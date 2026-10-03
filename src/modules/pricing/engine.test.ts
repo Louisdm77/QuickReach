@@ -84,8 +84,21 @@ describe("delivery pricing", () => {
   });
 
   it("round-trips the simple settings the admin screen edits", () => {
-    expect(settingsFromRules(rules)).toEqual(settings);
+    expect(settingsFromRules(rules)).toEqual({ ...settings, serviceFeeMinor: null });
+    expect(settingsFromRules(rulesFromSettings({ ...settings, serviceFeeMinor: naira(100) }))).toEqual({ ...settings, serviceFeeMinor: naira(100) });
     expect(settingsFromRules([])).toBeNull();
+  });
+
+  it("adds the service fee on top, as its own line, without changing the delivery fee", () => {
+    const plain = priceDelivery(rules, facts);
+    const withFee = priceDelivery(rulesFromSettings({ ...settings, serviceFeeMinor: naira(100) }), facts);
+    expect(withFee.deliveryFee.amountMinor).toBe(plain.deliveryFee.amountMinor); // what the rider's share is worked out from
+    expect(withFee.serviceFee.amountMinor).toBe(naira(100));
+    expect(withFee.total.amountMinor).toBe(plain.total.amountMinor + naira(100));
+    expect(withFee.lines.at(-1)).toMatchObject({ kind: "service_fee", label: "Service fee" });
+    expect(plain.lines.some((l) => l.kind === "service_fee")).toBe(false);
+    // No fee set, or zero: no rule and no line.
+    expect(rulesFromSettings({ ...settings, serviceFeeMinor: 0n }).some((r) => r.kind === "service_fee")).toBe(false);
   });
 
   it("estimates road distance from straight-line distance", () => {

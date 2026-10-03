@@ -442,4 +442,72 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect(unbalanced?.n).toBe(0);
     await logistics.setRiderOnline(rider, false, "req");
   });
+
+  it("takes a commission from the shop and a service fee from the customer; riders' pay is untouched", async () => {
+    const pricing = await import("@/modules/pricing/server");
+    const branchId = (await catalog.getShop(slug))!.branches[0]!.id; // the shop has two branches by now
+    const basket = (quantity: number) => checkout(quantity, { branchId });
+    const prices = { baseFeeMinor: 50_000n, perKmMinor: 15_000n, minimumMinor: 100_000n, maximumMinor: null, expressSurchargeMinor: null, largeSurchargeMinor: null, bulkySurchargeMinor: null };
+    const commissionEarned = async () =>
+      (await sql<{ total: bigint }[]>`
+        select coalesce(sum(-b.balance_minor), 0)::bigint as total from finance.account_balances b join finance.ledger_accounts a on a.id = b.account_id
+        where a.owner_type = 'platform' and a.purpose = 'shop_commission'`)[0]!.total;
+    try {
+      // Only an admin sets the rate, and not a silly one.
+      await expect(payments.saveShopCommission(owner, 1000, "req")).rejects.toThrow();
+      await expect(payments.saveShopCommission(admin, 9000, "req")).rejects.toThrow(/percentage/);
+      await payments.saveShopCommission(admin, 1000, "req"); // 10%
+      await pricing.savePriceSettings(admin, ibadanId, { ...prices, serviceFeeMinor: 10_000n }, "req"); // N100 per order
+
+      const plain = await orders.quoteOrder(customer, basket(2), "req");
+      expect(plain.subtotal.amount_minor).toBe("500000");
+      expect(plain.serviceFee.amount_minor).toBe("10000"); // its own line
+      expect(BigInt(plain.total.amount_minor)).toBe(500_000n + BigInt(plain.delivery.amount_minor) + 10_000n);
+
+      // The rate is fixed when the customer is quoted: raising it afterwards doesn't touch this order.
+      await payments.saveShopCommission(admin, 2000, "req");
+      const { reference } = await orders.placeOrder(customer, plain.quoteId, basket(2), "req");
+      await pay(reference);
+      const shopView = (await orders.listShopOrders(owner, orgId)).find((o) => o.reference === reference)!;
+      expect(shopView.commission.amount_minor).toBe("50000"); // 10% of N5,000
+      expect(shopView.shopReceives.amount_minor).toBe("450000");
+      const customerView = await orders.getMyOrder(customer, reference);
+      expect(customerView.serviceFee.amount_minor).toBe("10000");
+      expect(customerView.delivery.amount_minor).toBe(plain.delivery.amount_minor);
+
+      await orders.acceptOrder(owner, orgId, reference, 10, "req");
+      const { deliveryReference } = await orders.markOrderReady(owner, orgId, reference, "req");
+      const [d] = await sql<{ fee: bigint; rider_pay: bigint }[]>`select fee_minor as fee, rider_pay_minor as rider_pay from logistics.deliveries where reference = ${deliveryReference}`;
+      expect(d!.fee).toBe(BigInt(plain.delivery.amount_minor) + 10_000n); // Deliverr earns the delivery fee and the service fee
+      expect(d!.rider_pay).toBe((BigInt(plain.delivery.amount_minor) * 8000n) / 10_000n); // 80% of the delivery fee alone
+
+      const owedBefore = BigInt((await payments.getBusinessEarnings(owner, orgId)).owed.amount_minor);
+      const earnedBefore = await commissionEarned();
+      expect((await payments.getBusinessEarnings(owner, orgId)).commissionPercent).toBe(20);
+      await sql`update fleet.driver_availability set state = 'offline'`;
+      const rider = await makeRider();
+      await logistics.setRiderOnline(rider, true, "req");
+      await logistics.acceptJob(rider, deliveryReference, "req");
+      const { pickupCode } = await logistics.getOrganizationDelivery(owner, orgId, deliveryReference);
+      await logistics.confirmPickup(rider, deliveryReference, pickupCode!, "req");
+      await logistics.confirmDropoff(rider, deliveryReference, await dropoffCodeOf(deliveryReference), "req");
+      await logistics.setRiderOnline(rider, false, "req");
+
+      // Delivered: the shop is owed its items less 10%, and Deliverr has earned that 10%.
+      const earnings = await payments.getBusinessEarnings(owner, orgId);
+      expect(BigInt(earnings.owed.amount_minor) - owedBefore).toBe(450_000n);
+      expect(earnings.sales.find((x) => x.reference === reference)?.items.amount_minor).toBe("450000");
+      expect((await commissionEarned()) - earnedBefore).toBe(50_000n);
+      const report = await payments.getMoneyReport(admin);
+      expect(report.totals.today.commission).toBeGreaterThanOrEqual(50_000n);
+      expect(report.totals.today.kept).toBe(report.totals.today.fees - report.totals.today.riderPay + report.totals.today.commission);
+      const [unbalanced] = await sql<{ n: number }[]>`
+        select count(*)::int as n from (select journal_id from finance.ledger_entries group by journal_id having sum(amount_minor) <> 0) x`;
+      expect(unbalanced?.n).toBe(0);
+    } finally {
+      await payments.saveShopCommission(admin, 0, "req");
+      await pricing.savePriceSettings(admin, ibadanId, prices, "req");
+    }
+    expect((await orders.quoteOrder(customer, basket(1), "req")).serviceFee.amount_minor).toBe("0");
+  });
 });

@@ -7,7 +7,7 @@ import { readHours } from "@/modules/catalog/server";
 import { assertCanBecome } from "@/modules/identity/server";
 import { confirmChargeByReference, createOrderDelivery, paidOrStillPaying, paymentsRequired, priceOrderDelivery, sendRefundAfterCancel, UNPAID_MINUTES } from "@/modules/logistics/server";
 import { queuePush } from "@/modules/notifications/server";
-import { cancelOpenIntents, createOrderIntent, latestOrderIntent, requestFullRefund, setCheckoutUrl } from "@/modules/payments/server";
+import { cancelOpenIntents, createOrderIntent, latestOrderIntent, requestFullRefund, setCheckoutUrl, shopCommissionBps } from "@/modules/payments/server";
 import { coreEnv } from "@/platform/config/env";
 import { db, type Tx, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
@@ -122,6 +122,8 @@ export type OrderQuote = {
   lines: { name: string; quantity: number; total: MoneyDto }[];
   subtotal: MoneyDto;
   delivery: MoneyDto;
+  /** Deliverr's own fee, shown as its own line (zero when none is set). */
+  serviceFee: MoneyDto;
   total: MoneyDto;
   expiresAt: Date;
   canPay: boolean;
@@ -144,6 +146,8 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
       items: lines.map((l) => ({ variantId: l.variantId, name: l.productName, unitMinor: l.unit.toString(), quantity: l.quantity, lineMinor: l.line.toString() })),
       delivery: delivery.quote.lines.map((l) => ({ kind: l.kind, label: l.label, amount_minor: l.amount.amountMinor.toString() })),
       riderShareBps: delivery.riderShareBps,
+      // Deliverr's commission on the items, fixed at the rate in force now (taken from the shop's money when the order is delivered).
+      commissionBps: await shopCommissionBps(tx),
       sizeClass,
     };
     const [q] = await tx<{ id: string; expires_at: Date }[]>`
@@ -158,7 +162,8 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
       quoteId: q!.id,
       lines: lines.map((l) => ({ name: l.productName, quantity: l.quantity, total: toDto(money(l.line, c)) })),
       subtotal: toDto(money(subtotal, c)),
-      delivery: toDto(money(deliveryTotal, c)),
+      delivery: toDto(delivery.quote.deliveryFee),
+      serviceFee: toDto(delivery.quote.serviceFee),
       total: toDto(money(total, c)),
       expiresAt: q!.expires_at,
       canPay: paymentsRequired(),
@@ -307,7 +312,12 @@ export type OrderView = {
   items: { name: string; quantity: number; total: MoneyDto }[];
   subtotal: MoneyDto;
   delivery: MoneyDto;
+  /** Deliverr's own fee to the customer (zero when none). */
+  serviceFee: MoneyDto;
   total: MoneyDto;
+  /** Deliverr's commission on the items, and what the shop receives for them once delivered. */
+  commission: MoneyDto;
+  shopReceives: MoneyDto;
   recipientName: string | null;
   recipientPhone: string | null;
   dropoff: string;
@@ -334,6 +344,9 @@ type OrderRow = {
   accepted_at: Date | null;
   subtotal: bigint;
   delivery: bigint;
+  service_fee: bigint;
+  discount: bigint;
+  commission_bps: number | null;
   total: bigint;
   currency: string;
   recipient_name: string | null;
@@ -352,7 +365,8 @@ type OrderRow = {
 
 const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
   select o.id, o.reference, org.display_name as shop, org.slug::text as slug, o.placed_at, o.status, o.prep_minutes, o.accepted_at,
-         o.subtotal_minor as subtotal, o.delivery_fee_minor + o.service_fee_minor as delivery, o.total_minor as total, o.currency,
+         o.subtotal_minor as subtotal, o.delivery_fee_minor as delivery, o.service_fee_minor as service_fee, o.discount_minor as discount, o.total_minor as total, o.currency,
+         (select (q.breakdown ->> 'commissionBps')::int from pricing.price_quotes q where q.id = o.price_quote_id) as commission_bps,
          o.recipient_name, o.recipient_phone_e164 as recipient_phone, a.line1, a.area, o.customer_note as note, o.cancel_reason,
          pi.status as pay_status,
          (select r.status from finance.refunds r where r.payment_intent_id = pi.id order by r.created_at desc limit 1) as refund_status,
@@ -382,6 +396,7 @@ function stageOf(r: OrderRow): OrderStage {
 
 async function toView(sql: ReturnType<typeof db>, r: OrderRow): Promise<OrderView> {
   const c = r.currency as CurrencyCode;
+  const commission = applyBasisPoints(money(r.subtotal - r.discount, c), r.commission_bps ?? 0);
   const items = await sql<{ name: string; quantity: number; total: bigint }[]>`
     select product_name as name, quantity, line_total_minor as total from commerce.order_items where order_id = ${r.id} order by id`;
   return {
@@ -395,7 +410,10 @@ async function toView(sql: ReturnType<typeof db>, r: OrderRow): Promise<OrderVie
     items: items.map((i) => ({ name: i.name, quantity: i.quantity, total: toDto(money(i.total, c)) })),
     subtotal: toDto(money(r.subtotal, c)),
     delivery: toDto(money(r.delivery, c)),
+    serviceFee: toDto(money(r.service_fee, c)),
     total: toDto(money(r.total, c)),
+    commission: toDto(commission),
+    shopReceives: toDto(money(r.subtotal - r.discount - commission.amountMinor, c)),
     recipientName: r.recipient_name,
     recipientPhone: r.recipient_phone,
     dropoff: [r.line1, r.area].filter(Boolean).join(", "),

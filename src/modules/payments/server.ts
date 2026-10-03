@@ -51,3 +51,4 @@ export {
   type WithdrawalView,
   withdraw,
 } from "./withdrawals";
+export { MAX_SHOP_COMMISSION_BPS, saveShopCommission, shopCommissionBps } from "./fees";

@@ -521,7 +521,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const report = await payments.getMoneyReport(admin);
     const today = report.days[0]!;
     expect(today.delivered).toBeGreaterThanOrEqual(1);
-    expect(today.kept).toBe(today.fees - today.riderPay);
+    expect(today.kept).toBe(today.fees - today.riderPay + today.commission);
     expect(report.totals.today.kept).toBe(today.kept);
     expect(report.days).toHaveLength(31);
     await expect(payments.getMoneyReport(owner)).rejects.toThrow();

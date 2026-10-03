@@ -302,6 +302,14 @@ export function ShopOrder({
                     {format(fromDto(quote.delivery))}
                   </span>
                 </li>
+                {quote.serviceFee.amount_minor !== "0" && (
+                  <li className="flex justify-between gap-4">
+                    <span>Service fee</span>
+                    <span className="tabular-nums">
+                      {format(fromDto(quote.serviceFee))}
+                    </span>
+                  </li>
+                )}
               </ul>
               <p className="flex justify-between border-t border-border pt-2 text-lg font-bold">
                 <span>Total</span>

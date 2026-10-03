@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getActor, getSession } from "@/modules/identity/server";
-import { recordManualBusinessPayout, recordManualRiderPayout } from "@/modules/payments/server";
+import { MAX_SHOP_COMMISSION_BPS, recordManualBusinessPayout, recordManualRiderPayout, saveShopCommission } from "@/modules/payments/server";
 import { parseMajor } from "@/platform/money";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText } from "../_lib/form-state";
@@ -52,4 +52,23 @@ export async function recordBusinessPayoutAction(organizationId: string, currenc
   }
   revalidatePath("/ops/business-pay");
   return { ok: true, message: "Payment recorded. The business can see it on its Money page." };
+}
+
+/** Deliverr's commission on shop sales (a percentage of the item money), for orders placed from now on. */
+export async function saveShopCommissionAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await staffActor();
+  if (!actor) return { error: "Your session has expired. Sign in again." };
+  const raw = formText(form, "commission").trim() || "0";
+  const values = { commission: raw };
+  const percent = Number(raw);
+  if (!/^\d{1,2}(\.\d{1,2})?$/.test(raw) || percent > MAX_SHOP_COMMISSION_BPS / 100) {
+    return { fieldErrors: { commission: `Enter a percentage from 0 to ${MAX_SHOP_COMMISSION_BPS / 100}, for example 10.` }, values };
+  }
+  try {
+    await saveShopCommission(actor, Math.round(percent * 100), await currentRequestId());
+  } catch (error) {
+    return errorToFormState(error, { operation: "save_shop_commission", values });
+  }
+  revalidatePath("/ops/money");
+  return { ok: true, message: `Saved. New shop orders pay ${percent}% commission.`, values };
 }

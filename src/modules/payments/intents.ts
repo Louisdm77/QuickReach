@@ -2,7 +2,7 @@ import "server-only";
 import type { JSONValue } from "postgres";
 import type { Tx } from "@/platform/db";
 import { ConflictError, NotFoundError } from "@/platform/errors";
-import { type CurrencyCode, money } from "@/platform/money";
+import { applyBasisPoints, type CurrencyCode, money } from "@/platform/money";
 import { type AccountKey, postJournal } from "./ledger";
 
 /**
@@ -15,6 +15,8 @@ const DELIVERY_REVENUE: AccountKey = { ownerType: "platform", ownerId: null, pur
 const PAYMENT_FEES: AccountKey = { ownerType: "platform", ownerId: null, purpose: "payment_fees", kind: "expense" };
 /** Customers' money for items, held until the order is delivered. */
 const ORDERS_HELD: AccountKey = { ownerType: "platform", ownerId: null, purpose: "customer_orders_held", kind: "liability" };
+/** Deliverr's commission on shop sales, earned when the order is delivered. */
+const COMMISSION_REVENUE: AccountKey = { ownerType: "platform", ownerId: null, purpose: "shop_commission", kind: "revenue" };
 export const businessSalesAccount = (organizationId: string): AccountKey => ({ ownerType: "organization", ownerId: organizationId, purpose: "sales_payable", kind: "liability" });
 
 export type IntentRow = {
@@ -74,11 +76,26 @@ async function orderSplit(tx: Tx, orderId: string): Promise<{ items: bigint; del
 }
 
 /**
- * The order has been delivered: the item money now belongs to the business
- * (Deliverr passes it on in full). Safe to call twice.
+ * Deliverr's commission on an order's items, at the rate written into the
+ * order's quote when the customer was shown the price (none for orders quoted
+ * before commission existed). Rounded half up to a whole kobo.
+ */
+export async function orderCommission(tx: Tx, orderId: string): Promise<{ items: bigint; commission: bigint; bps: number }> {
+  const [o] = await tx<{ items: bigint; currency: string; bps: number | null }[]>`
+    select o.subtotal_minor - o.discount_minor as items, o.currency, (q.breakdown ->> 'commissionBps')::int as bps
+    from commerce.orders o left join pricing.price_quotes q on q.id = o.price_quote_id where o.id = ${orderId}`;
+  if (!o) throw NotFoundError("order");
+  const bps = o.bps ?? 0;
+  const commission = applyBasisPoints(money(o.items, o.currency as CurrencyCode), bps).amountMinor;
+  return { items: o.items, commission, bps };
+}
+
+/**
+ * The order has been delivered: the item money now belongs to the business,
+ * less Deliverr's commission. Safe to call twice.
  */
 export async function recordOrderFulfilled(tx: Tx, input: { orderId: string; organizationId: string; currency: string }): Promise<void> {
-  const { items } = await orderSplit(tx, input.orderId);
+  const { items, commission } = await orderCommission(tx, input.orderId);
   const c = input.currency as CurrencyCode;
   await postJournal(tx, {
     kind: "order_fulfilled",
@@ -87,7 +104,8 @@ export async function recordOrderFulfilled(tx: Tx, input: { orderId: string; org
     idempotencyKey: `order_fulfilled:${input.orderId}`,
     entries: [
       { account: ORDERS_HELD, amount: money(items, c) },
-      { account: businessSalesAccount(input.organizationId), amount: money(-items, c) },
+      { account: businessSalesAccount(input.organizationId), amount: money(-(items - commission), c) },
+      { account: COMMISSION_REVENUE, amount: money(-commission, c) },
     ],
   });
 }

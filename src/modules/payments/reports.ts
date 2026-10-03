@@ -22,8 +22,10 @@ export type DayFigures = {
   paymentFees: bigint;
   refunds: bigint;
   paidToRiders: bigint;
-  /** Item money from customers' orders delivered that day (owed to the businesses). */
+  /** Item money from customers' orders delivered that day (the businesses', less the commission). */
   itemSales: bigint;
+  /** Deliverr's commission on those item sales. */
+  commission: bigint;
   paidToBusinesses: bigint;
 };
 
@@ -44,7 +46,7 @@ export type MoneyReport = {
   refunds: { at: Date; reference: string; business: string; amount: MoneyDto; status: string; stuck: boolean }[];
 };
 
-const ZERO: Omit<DayFigures, "day"> = { requested: 0, delivered: 0, fees: 0n, riderPay: 0n, kept: 0n, collectedOnline: 0n, paymentFees: 0n, refunds: 0n, paidToRiders: 0n, itemSales: 0n, paidToBusinesses: 0n };
+const ZERO: Omit<DayFigures, "day"> = { requested: 0, delivered: 0, fees: 0n, riderPay: 0n, kept: 0n, collectedOnline: 0n, paymentFees: 0n, refunds: 0n, paidToRiders: 0n, itemSales: 0n, commission: 0n, paidToBusinesses: 0n };
 
 function add(a: Omit<DayFigures, "day">, b: Omit<DayFigures, "day">): Omit<DayFigures, "day"> {
   return {
@@ -58,6 +60,7 @@ function add(a: Omit<DayFigures, "day">, b: Omit<DayFigures, "day">): Omit<DayFi
     refunds: a.refunds + b.refunds,
     paidToRiders: a.paidToRiders + b.paidToRiders,
     itemSales: a.itemSales + b.itemSales,
+    commission: a.commission + b.commission,
     paidToBusinesses: a.paidToBusinesses + b.paidToBusinesses,
   };
 }
@@ -92,7 +95,7 @@ export async function getMoneyReport(actor: Actor, range: ReportRange = 31): Pro
     select co.currency_code as currency from geo.countries co where co.is_active order by co.code limit 1`;
   const currency = (cur?.currency ?? "NGN") as CurrencyCode;
 
-  const rows = await sql<{ day: string; requested: number; delivered: number; fees: bigint; rider_pay: bigint; collected: bigint; pay_fees: bigint; refunds: bigint; paid_riders: bigint; item_sales: bigint; paid_businesses: bigint }[]>`
+  const rows = await sql<{ day: string; requested: number; delivered: number; fees: bigint; rider_pay: bigint; collected: bigint; pay_fees: bigint; refunds: bigint; paid_riders: bigint; item_sales: bigint; commission: bigint; paid_businesses: bigint }[]>`
     with bounds as (
       select coalesce(${from}::date, (now() at time zone 'Africa/Lagos')::date - (${dayCount}::int - 1)) as first_day,
              coalesce(${to}::date, (now() at time zone 'Africa/Lagos')::date) as last_day
@@ -107,8 +110,11 @@ export async function getMoneyReport(actor: Actor, range: ReportRange = 31): Pro
         and (d.created_at >= (select ts from since) or d.delivered_at >= (select ts from since))
     ),
     scoped_orders as materialized (
-      select o.id, o.status, o.channel, o.status_changed_at, o.subtotal_minor, o.discount_minor from commerce.orders o
+      select o.id, o.status, o.channel, o.status_changed_at, o.subtotal_minor, o.discount_minor,
+             (((o.subtotal_minor - o.discount_minor) * coalesce((q.breakdown ->> 'commissionBps')::int, 0) + 5000) / 10000)::bigint as commission_minor
+      from commerce.orders o
       join org.vendor_branches b on b.id = o.branch_id
+      left join pricing.price_quotes q on q.id = o.price_quote_id
       where ${all} or b.city_id = any(${sql.array(cities)}::uuid[])
     ),
     scoped_intents as materialized (
@@ -142,7 +148,8 @@ export async function getMoneyReport(actor: Actor, range: ReportRange = 31): Pro
         and coalesce(p.completed_at, p.created_at) >= (select ts from since) group by 1
     ),
     sales as (
-      select (status_changed_at at time zone 'Africa/Lagos')::date as day, sum(subtotal_minor - discount_minor)::bigint as total
+      select (status_changed_at at time zone 'Africa/Lagos')::date as day, sum(subtotal_minor - discount_minor)::bigint as total,
+             sum(commission_minor)::bigint as commission
       from scoped_orders where status = 'fulfilled' and channel = 'marketplace' and status_changed_at >= (select ts from since) group by 1
     ),
     business_payouts as (
@@ -155,7 +162,8 @@ export async function getMoneyReport(actor: Actor, range: ReportRange = 31): Pro
     select to_char(days.day, 'YYYY-MM-DD') as day,
       coalesce(rq.n, 0) as requested, coalesce(dl.n, 0) as delivered, coalesce(dl.fees, 0)::bigint as fees, coalesce(dl.rider_pay, 0)::bigint as rider_pay,
       coalesce(ch.collected, 0)::bigint as collected, coalesce(ch.fees, 0)::bigint as pay_fees, coalesce(rf.total, 0)::bigint as refunds,
-      coalesce(rp.total, 0)::bigint as paid_riders, coalesce(sa.total, 0)::bigint as item_sales, coalesce(bp.total, 0)::bigint as paid_businesses
+      coalesce(rp.total, 0)::bigint as paid_riders, coalesce(sa.total, 0)::bigint as item_sales, coalesce(sa.commission, 0)::bigint as commission,
+      coalesce(bp.total, 0)::bigint as paid_businesses
     from days
     left join requested rq on rq.day = days.day
     left join delivered dl on dl.day = days.day
@@ -172,12 +180,14 @@ export async function getMoneyReport(actor: Actor, range: ReportRange = 31): Pro
     delivered: r.delivered,
     fees: r.fees,
     riderPay: r.rider_pay,
-    kept: r.fees - r.rider_pay,
+    // What Deliverr keeps: delivery and service fees less riders' pay, plus commission on shop sales.
+    kept: r.fees - r.rider_pay + r.commission,
     collectedOnline: r.collected,
     paymentFees: r.pay_fees,
     refunds: r.refunds,
     paidToRiders: r.paid_riders,
     itemSales: r.item_sales,
+    commission: r.commission,
     paidToBusinesses: r.paid_businesses,
   }));
   const today = days[0]?.day ?? "";

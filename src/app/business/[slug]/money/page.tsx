@@ -43,8 +43,10 @@ export default async function BusinessMoneyPage({ params }: PageProps<"/business
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-bold">Money</h1>
         <p className="text-fg-muted">
-          When customers order from your shop, you get the full price of your items. Deliverr keeps only the delivery fee. Once an order is delivered, the
-          money is in your balance and you can withdraw it to your bank.
+          {money.commissionPercent > 0
+            ? `When customers order from your shop, you get the price of your items less Deliverr's ${money.commissionPercent}% commission. The amounts below are what you receive.`
+            : "When customers order from your shop, you get the full price of your items. Deliverr keeps only the delivery fee."}{" "}
+          Once an order is delivered, the money is in your balance and you can withdraw it to your bank.
         </p>
       </div>
 

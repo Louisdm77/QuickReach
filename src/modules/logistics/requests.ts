@@ -419,7 +419,9 @@ export async function deliveryDetail(deliveryId: string): Promise<DeliveryDetail
       from logistics.delivery_stops where delivery_id = ${d.id} order by kind = 'dropoff', sequence`,
     sql<DeliveryDetail["history"]>`
       select to_status as status, event, occurred_at as at from logistics.delivery_status_history
-      where delivery_id = ${d.id} order by occurred_at`,
+      where delivery_id = ${d.id}
+      -- Two steps saved in the same instant (created and released, retry and delivered) share a time: the earlier step comes first.
+      order by occurred_at, array_position(array['pending', 'searching_for_driver', 'assigned', 'at_pickup', 'picked_up', 'in_transit', 'failed', 'returning', 'delivered', 'returned', 'cancelled'], to_status::text)`,
   ]);
   const dropoff = stops.find((s) => s.kind === "dropoff");
   const currency = d.currency as CurrencyCode;

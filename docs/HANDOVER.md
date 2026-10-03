@@ -68,6 +68,19 @@ is no background worker: advanceDispatch() runs from getRiderDashboard and
 ridersToChoose (page refreshes). A rider needs the rider page open with
 location on to be offered jobs first; others only see jobs once open to all.
 
+Fees (3 Oct, owner agreed after seeing that Deliverr kept only 20% of the
+delivery fee and paid Paystack's charge on the shop's item money, losing
+money on large shop orders): service fee per order (pricing rule
+"service_fee", SimplePriceSettings.serviceFeeMinor, set per city) and shop
+commission (platform.settings key fees.shop_commission, read by
+payments/fees.ts, written into the order quote's breakdown.commissionBps and
+taken in recordOrderFulfilled into the platform "shop_commission" revenue
+account). Riders stay at 80% of the delivery fee. Owner's intended values:
+10% commission and N100 to N150 service fee; BOTH START AT ZERO and the owner
+must set them (Admin, Money for commission; Admin, Cities for the service
+fee). The owner asked whether the base fee should be theirs; advised against
+(short trips would pay riders too little) and they agreed.
+
 Next features, the owner picks one at a time by number (renumber from 1 each
 time you show the list): email service, SMS provider, Paystack live mode,
 Google Maps key and paid map tiles, sign-in rate limits, admin phone alert
@@ -223,9 +236,9 @@ Rename (1 Oct, branch rename-deliverr, built on android-app, NOT merged):
    names a user with no name "QuickReach user" (set by deployed migrations; a
    new migration can change it, rarely seen because sign-up needs a name).
    Owner to change: Paystack business name, SMS sender id when set up.
-Known flaky test (local only, passes on CI): notifications.db.test "queues a
-   text for the customer and free online riders" sometimes fails when run in
-   the full local suite; it passes alone and on CI's fresh database.
+The old flaky test (notifications.db.test) is fixed (3 Oct): texts queued by
+   other test files and earlier runs filled its 100-at-a-time send; its
+   beforeAll now clears that backlog.
 9b. Product options: extra catalog.product_variants per product (the main price
    stays the variant named 'Default', shown as "Regular"). Product form has an
    "Other sizes or choices" box, one "Name, price" per line (parseOptionLines);

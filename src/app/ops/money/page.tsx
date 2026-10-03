@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { getActor } from "@/modules/identity/server";
-import { type DayFigures, getMoneyReport, listRecentWithdrawals } from "@/modules/payments/server";
+import { type DayFigures, getMoneyReport, listRecentWithdrawals, shopCommissionBps } from "@/modules/payments/server";
 import { type CurrencyCode, format, fromDto, money } from "@/platform/money";
 import { Alert, Card } from "@/ui";
+import { DetailsForm } from "../../account/profile-forms";
+import { saveShopCommissionAction } from "../payout-actions";
 
 export const metadata: Metadata = { title: "Money" };
 
@@ -19,6 +21,7 @@ export default async function OpsMoneyPage() {
     return <Alert tone="info">Your role doesn&apos;t include money reports.</Alert>;
   }
   const withdrawals = await listRecentWithdrawals(actor).catch(() => []);
+  const commissionPercent = (await shopCommissionBps().catch(() => 0)) / 100;
   const c = report.currency;
   const m = (v: bigint) => format(money(v, c), "en-NG", { hideZeroMinor: true });
 
@@ -27,10 +30,23 @@ export default async function OpsMoneyPage() {
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-bold">Money</h1>
         <p className="text-sm text-fg-muted">
-          A delivery&apos;s fee counts on the day it is delivered. &quot;Kept&quot; is the fee minus the rider&apos;s pay. Item money from customers&apos; orders
-          belongs to the business, so it is never counted as kept.
+          A delivery&apos;s fee counts on the day it is delivered. &quot;Kept&quot; is the delivery and service fees minus the rider&apos;s pay, plus your
+          commission on shop sales. The rest of the item money belongs to the business, so it is never counted as kept.
         </p>
       </div>
+
+      <Card className="flex flex-col gap-3">
+        <h2 className="font-semibold">What Deliverr charges</h2>
+        <p className="text-sm text-fg-muted">
+          Commission is your share of the item money on each shop order. It comes out of what the shop receives when the order is delivered; the customer
+          pays the same price. Changing it only affects orders placed from now on. The service fee per order and the rider&apos;s share are set with each
+          city&apos;s prices, under Cities.
+        </p>
+        <DetailsForm
+          action={saveShopCommissionAction}
+          fields={[{ name: "commission", label: "Commission on shop sales (%)", value: String(commissionPercent), hint: "For example 10. Use 0 for none." }]}
+        />
+      </Card>
 
       <DownloadReport />
 
@@ -58,7 +74,7 @@ export default async function OpsMoneyPage() {
           <table className="w-full min-w-[1100px] text-sm">
             <thead className="bg-surface text-left text-xs uppercase tracking-wide text-fg-muted">
               <tr>
-                {["Day", "Requested", "Delivered", "Fees earned", "To riders", "Kept", "Items sold", "Paid online", "Paystack fees", "Refunded", "Paid to riders", "Paid to businesses"].map((h, i) => (
+                {["Day", "Requested", "Delivered", "Fees earned", "To riders", "Kept", "Items sold", "Commission", "Paid online", "Paystack fees", "Refunded", "Paid to riders", "Paid to businesses"].map((h, i) => (
                   <th key={h} scope="col" className={`px-3 py-2 font-semibold ${i > 0 ? "text-right" : ""}`}>
                     {h}
                   </th>
@@ -193,6 +209,7 @@ function DayRow({ d, m }: { d: DayFigures; m: (v: bigint) => string }) {
       <Num v={d.riderPay} fmt={m} />
       <Num v={d.kept} fmt={m} strong />
       <Num v={d.itemSales} fmt={m} />
+      <Num v={d.commission} fmt={m} />
       <Num v={d.collectedOnline} fmt={m} />
       <Num v={d.paymentFees} fmt={m} />
       <Num v={d.refunds} fmt={m} />

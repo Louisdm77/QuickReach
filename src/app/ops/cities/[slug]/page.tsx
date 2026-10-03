@@ -29,6 +29,7 @@ export default async function OpsCityPage({ params }: PageProps<"/ops/cities/[sl
         maximum: show(pricing.settings.maximumMinor),
         express: show(pricing.settings.expressSurchargeMinor),
         large: show(pricing.settings.largeSurchargeMinor),
+        serviceFee: show(pricing.settings.serviceFeeMinor),
         riderShare: String(pricing.riderShareBps / 100),
       }
     : { riderShare: "80" };

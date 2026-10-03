@@ -113,6 +113,12 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
             <span>Delivery</span>
             <span className="tabular-nums">{format(fromDto(order.delivery))}</span>
           </li>
+          {order.serviceFee.amount_minor !== "0" && (
+            <li className="flex justify-between gap-3">
+              <span>Service fee</span>
+              <span className="tabular-nums">{format(fromDto(order.serviceFee))}</span>
+            </li>
+          )}
           <li className="flex justify-between gap-3 text-base font-bold">
             <span>Total</span>
             <span className="tabular-nums">{format(fromDto(order.total))}</span>

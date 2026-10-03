@@ -61,6 +61,9 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
     await geo.setCityStatus(admin, city!.id, "pilot", "req").catch(() => undefined);
     // Other test files leave riders online; only this file's rider should be.
     await sql`update fleet.driver_availability set state = 'offline'`;
+    // Other test files (and earlier runs) leave texts queued that nobody sends; this file sends a
+    // hundred at a time, oldest first, and must reach its own.
+    await sql`update engagement.notifications set status = 'suppressed', last_error = 'left over from another test' where channel = 'sms' and status in ('queued', 'failed')`;
 
     const ownerId = crypto.randomUUID();
     await sql`insert into auth.users (id, email, email_confirmed_at) values (${ownerId}, ${`sms-${ownerId.slice(0, 8)}@example.com`}, now())`;

@@ -36,7 +36,7 @@ export async function setDeliveryAreaAction(cityId: string, slug: string, _prev:
   return { ok: true, message: `Delivery area saved: ${parsed.data.radiusKm} km around the centre point.` };
 }
 
-const PRICE_FIELDS = ["baseFee", "perKm", "minimum", "maximum", "express", "large", "bulky"] as const;
+const PRICE_FIELDS = ["baseFee", "perKm", "minimum", "maximum", "express", "large", "bulky", "serviceFee"] as const;
 
 export async function savePricesAction(cityId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
   const actor = await staffActor();
@@ -66,6 +66,7 @@ export async function savePricesAction(cityId: string, slug: string, _prev: Form
     expressSurchargeMinor: amount("express", false),
     largeSurchargeMinor: amount("large", false),
     bulkySurchargeMinor: amount("bulky", false),
+    serviceFeeMinor: amount("serviceFee", false),
   };
   if (settings.maximumMinor !== null && settings.minimumMinor !== null && settings.maximumMinor < settings.minimumMinor) {
     fieldErrors.maximum = "The maximum must be at least the minimum.";
