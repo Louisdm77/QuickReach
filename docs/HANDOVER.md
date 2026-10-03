@@ -40,10 +40,10 @@ On hold: ratings and reviews.
 Android app: the owner built the package on PWABuilder (package id
 ng.deliverr.app). The .apk installed on one phone; two others said "problem
 parsing the package" (likely the .aab was opened, a damaged download, or an
-old Android version; not yet resolved). STILL NEEDED: the SHA-256 fingerprint
-from the owner's signing-key-info.txt, added to ANDROID_FINGERPRINTS in
-src/app/.well-known/assetlinks.json/route.ts, so the app opens without an
-address bar; later Google Play's own fingerprint too. Steps: docs/ANDROID.md.
+old Android version; not yet resolved). The upload key's SHA-256 fingerprint is in
+src/app/.well-known/assetlinks.json/route.ts (added 3 Oct), so the app opens
+without an address bar. STILL NEEDED later: Google Play's own app signing
+fingerprint, once the app is uploaded to Play Console. Steps: docs/ANDROID.md.
 iPhone: "Add to Home Screen" for now; a store app needs the hybrid
 (Capacitor) route, not started.
 
