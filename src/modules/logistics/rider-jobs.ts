@@ -1,6 +1,5 @@
 import "server-only";
 import { type Actor, authorize } from "@/modules/access";
-import { notifyStaff } from "@/modules/notifications/server";
 import { db, type Tx, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { AppError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
@@ -336,20 +335,6 @@ export async function arriveAtPickup(actor: Actor, reference: string, requestId:
 
 type CodeResult = { ok: true } | { ok: false; attemptsLeft: number };
 
-/** Too many wrong codes locked a job: Deliverr staff in that city are alerted to help. */
-async function alertCodeLocked(tx: Tx, deliveryId: string, reference: string, which: "pickup" | "delivery"): Promise<void> {
-  const [d] = await tx<{ city_id: string; organization_id: string }[]>`select city_id, organization_id from logistics.deliveries where id = ${deliveryId}`;
-  if (!d) return;
-  const eventId = await emitEvent(tx, { type: "delivery.code_locked", aggregateType: "delivery", aggregateId: deliveryId, organizationId: d.organization_id, payload: { reference, which } });
-  await notifyStaff(tx, {
-    permission: "platform.live_ops.view",
-    cityIds: [d.city_id],
-    template: "ops.code_locked",
-    sourceEventId: eventId,
-    message: { title: `Delivery ${reference} is locked`, body: `Too many wrong ${which} codes. Call the rider, then unlock it on Deliveries.`, url: "/ops/deliveries" },
-  });
-}
-
 function codeError(result: { ok: false; attemptsLeft: number }, who: string): never {
   if (result.attemptsLeft <= 0) {
     throw new AppError("forbidden", "job.code_locked", "Too many wrong codes. This job is locked for safety. Call Deliverr to continue.");
@@ -371,9 +356,7 @@ export async function confirmPickup(actor: Actor, reference: string, code: strin
     if (c.pickup_attempts >= MAX_CODE_ATTEMPTS) return { ok: false, attemptsLeft: 0 };
     if (c.pickup_code !== code) {
       await tx`update logistics.delivery_codes set pickup_attempts = pickup_attempts + 1 where delivery_id = ${d.id}`;
-      const attemptsLeft = MAX_CODE_ATTEMPTS - c.pickup_attempts - 1;
-      if (attemptsLeft <= 0) await alertCodeLocked(tx, d.id, reference, "pickup");
-      return { ok: false, attemptsLeft };
+      return { ok: false, attemptsLeft: MAX_CODE_ATTEMPTS - c.pickup_attempts - 1 };
     }
     await tx`update logistics.delivery_stops set arrived_at = coalesce(arrived_at, now()), completed_at = now() where delivery_id = ${d.id} and kind = 'pickup'`;
     await transition(tx, d.id, "pick_up", { status: "picked_up" });
@@ -401,9 +384,7 @@ export async function confirmDropoff(actor: Actor, reference: string, code: stri
     if (c.dropoff_attempts >= MAX_CODE_ATTEMPTS) return { ok: false, attemptsLeft: 0 };
     if (c.dropoff_code !== code) {
       await tx`update logistics.delivery_codes set dropoff_attempts = dropoff_attempts + 1 where delivery_id = ${d.id}`;
-      const attemptsLeft = MAX_CODE_ATTEMPTS - c.dropoff_attempts - 1;
-      if (attemptsLeft <= 0) await alertCodeLocked(tx, d.id, reference, "delivery");
-      return { ok: false, attemptsLeft };
+      return { ok: false, attemptsLeft: MAX_CODE_ATTEMPTS - c.dropoff_attempts - 1 };
     }
     const [stop] = await tx<{ name: string }[]>`
       update logistics.delivery_stops set arrived_at = coalesce(arrived_at, now()), completed_at = now()
@@ -508,9 +489,7 @@ export async function confirmReturn(actor: Actor, reference: string, code: strin
     if (c.pickup_attempts >= MAX_CODE_ATTEMPTS) return { ok: false, attemptsLeft: 0 };
     if (c.pickup_code !== code) {
       await tx`update logistics.delivery_codes set pickup_attempts = pickup_attempts + 1 where delivery_id = ${d.id}`;
-      const attemptsLeft = MAX_CODE_ATTEMPTS - c.pickup_attempts - 1;
-      if (attemptsLeft <= 0) await alertCodeLocked(tx, d.id, reference, "pickup");
-      return { ok: false, attemptsLeft };
+      return { ok: false, attemptsLeft: MAX_CODE_ATTEMPTS - c.pickup_attempts - 1 };
     }
     await tx`
       update logistics.delivery_assignments set status = 'completed', ended_at = now()

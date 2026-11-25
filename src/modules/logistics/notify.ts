@@ -49,7 +49,6 @@ export async function alertFreeRiders(tx: Tx, deliveryId: string, sourceEventId:
   await queuePush(tx, {
     userIds: riders.map((r) => r.user_id),
     template: "rider.new_job",
-    inApp: false, // gone within seconds; the rider page lists open jobs
     sourceEventId,
     message: { title: "New delivery job", body: `A job is waiting near ${d.area ?? d.line1}. Open Deliverr to accept it.`, url: "/rider" },
   });

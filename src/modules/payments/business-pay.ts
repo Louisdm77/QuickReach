@@ -8,7 +8,6 @@ import { type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money
 import { shopCommissionBps } from "./fees";
 import { businessSalesAccount } from "./intents";
 import { PLATFORM_BANK, postJournal } from "./ledger";
-import { notifyPayout } from "./payout-notify";
 
 /**
  * Money owed to businesses for items customers bought through Deliverr.
@@ -160,7 +159,6 @@ export async function recordManualBusinessPayout(actor: Actor, organizationId: s
       ],
     });
     await recordAudit(tx, { actorId: actor.userId, organizationId, action: "payout.business_recorded", resourceType: "payout", resourceId: payout!.id, reason: memo, after: { amountMinor: amountMinor.toString(), currency } });
-    const eventId = await emitEvent(tx, { type: "payout.paid", aggregateType: "payout", aggregateId: payout!.id, organizationId });
-    await notifyPayout(tx, payout!.id, eventId);
+    await emitEvent(tx, { type: "payout.paid", aggregateType: "payout", aggregateId: payout!.id, organizationId });
   });
 }

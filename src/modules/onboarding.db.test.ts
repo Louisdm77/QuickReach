@@ -137,11 +137,5 @@ describe.skipIf(!url)("business and rider onboarding (database)", () => {
     expect(approved?.status).toBe("active");
     const [avail] = await sql`select state from fleet.driver_availability where driver_id = ${app!.id}`;
     expect(avail?.state).toBe("offline");
-    // The rider was told each decision, in the app.
-    const told = await sql<{ template: string; body: string }[]>`
-      select template_code as template, variables ->> 'body' as body from engagement.notifications
-      where recipient_user_id = ${riderUserId} and channel = 'in_app' order by created_at, id`;
-    expect(told.map((n) => n.template)).toEqual(["rider.rejected", "rider.approved"]);
-    expect(told[0]?.body).toContain("Plate photo unreadable");
   });
 });

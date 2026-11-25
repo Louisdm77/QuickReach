@@ -9,8 +9,7 @@ import { getSetting } from "@/platform/settings";
 /**
  * Phone notifications. Like text messages, they are queued inside the same
  * transaction as the change they announce and sent right after the response.
- * Only people who turned notifications on get a queued phone message; every
- * notification is also kept in the app (the bell), see inbox.ts.
+ * Only people who turned notifications on get a queued message.
  */
 export type PushInput = { title: string; body: string; url: string };
 
@@ -23,60 +22,18 @@ export { pushPublicKey };
 
 export async function queuePush(
   tx: Tx,
-  input: {
-    userIds: string[];
-    template: string;
-    sourceEventId: string;
-    message: PushInput;
-    organizationId?: string | null;
-    /** Also keep it in the person's in-app notifications (the bell). Off for offers that expire within seconds. */
-    inApp?: boolean;
-  },
+  input: { userIds: string[]; template: string; sourceEventId: string; message: PushInput; organizationId?: string | null },
 ): Promise<void> {
   const users = [...new Set(input.userIds)];
   if (users.length === 0) return;
   const category = input.template.split(".")[0] ?? "general";
-  const message = tx.json(input.message as unknown as JSONValue);
-  // In the app for everyone (read or not, it stays in the list), so nobody
-  // misses it because phone notifications are off on their device.
-  if (input.inApp !== false) {
-    await tx`
-      insert into engagement.notifications
-        (recipient_user_id, organization_id, category, channel, template_code, locale, source_event_id, variables, status, sent_at)
-      select u, ${input.organizationId ?? null}, ${category}, 'in_app', ${input.template}, 'en-NG', ${input.sourceEventId}, ${message}, 'delivered', now()
-      from unnest(${users}::uuid[]) as u
-      on conflict on constraint notifications_idempotent do nothing`;
-  }
-  // On the phone only for people who turned notifications on.
   await tx`
     insert into engagement.notifications
       (recipient_user_id, organization_id, category, channel, template_code, locale, source_event_id, variables, next_attempt_at)
-    select s.user_id, ${input.organizationId ?? null}, ${category}, 'push', ${input.template}, 'en-NG', ${input.sourceEventId}, ${message}, now()
+    select s.user_id, ${input.organizationId ?? null}, ${category}, 'push', ${input.template}, 'en-NG', ${input.sourceEventId},
+           ${tx.json(input.message as unknown as JSONValue)}, now()
     from (select distinct user_id from engagement.push_subscriptions where user_id = any(${users}::uuid[])) s
     on conflict on constraint notifications_idempotent do nothing`;
-}
-
-/**
- * Deliverr staff who hold a permission, for alerts such as "a business
- * registered". City-limited staff only hear about their own cities; pass no
- * cities for alerts that belong to everyone with the permission (support).
- */
-export async function staffUserIds(tx: Tx, permission: string, cityIds: string[] | null): Promise<string[]> {
-  const rows = await tx<{ user_id: string }[]>`
-    select distinct g.user_id from identity.platform_role_grants g
-    join identity.role_permissions rp on rp.role_code = g.role_code and rp.permission_code = ${permission}
-    where g.revoked_at is null
-      and (g.city_id is null or ${cityIds === null} or g.city_id = any(${cityIds ?? []}::uuid[]))`;
-  return rows.map((r) => r.user_id);
-}
-
-/** Alerts the staff who hold a permission (in the app, and on their phones where turned on). */
-export async function notifyStaff(
-  tx: Tx,
-  input: { permission: string; cityIds: string[] | null; template: string; sourceEventId: string; message: PushInput },
-): Promise<void> {
-  const userIds = await staffUserIds(tx, input.permission, input.cityIds);
-  await queuePush(tx, { userIds, template: input.template, sourceEventId: input.sourceEventId, message: input.message });
 }
 
 /** The people who run a business (owners, managers and staff). */

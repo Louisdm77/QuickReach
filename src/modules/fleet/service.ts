@@ -2,7 +2,6 @@ import "server-only";
 import { assertCanBecome } from "@/modules/identity/server";
 import { type Actor, platformCityScope } from "@/modules/access";
 import { db, withTransaction } from "@/platform/db";
-import { notifyStaff, queuePush } from "@/modules/notifications/server";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 import { normalizePhone } from "@/platform/phone";
@@ -95,15 +94,7 @@ export async function applyAsRider(userId: string, input: RiderApplicationInput,
     await tx`insert into fleet.driver_vehicles (driver_id, vehicle_id) values (${driverId}, ${vehicle!.id})`;
 
     await recordAudit(tx, { actorId: userId, organizationId: null, action: "rider.applied", resourceType: "driver", resourceId: driverId, after: { vehicleType: input.vehicleType } });
-    const eventId = await emitEvent(tx, { type: "rider.applied", aggregateType: "driver", aggregateId: driverId, organizationId: null });
-    const [who] = await tx<{ name: string }[]>`select coalesce(nullif(display_name, ''), 'A new rider') as name from identity.users where id = ${userId}`;
-    await notifyStaff(tx, {
-      permission: "platform.drivers.verify",
-      cityIds: [input.cityId],
-      template: "ops.rider_applied",
-      sourceEventId: eventId,
-      message: { title: `New rider application: ${who?.name ?? "A new rider"}`, body: "Check their documents and vehicle, then approve or reject.", url: "/ops/riders" },
-    });
+    await emitEvent(tx, { type: "rider.applied", aggregateType: "driver", aggregateId: driverId, organizationId: null });
   });
 }
 
@@ -190,17 +181,7 @@ export async function reviewRider(
       reason: decision.note,
       after: { checkedInPerson: decision.checkedInPerson },
     });
-    const eventId = await emitEvent(tx, { type: action, aggregateType: "driver", aggregateId: driverId, organizationId: null });
-    const [rider] = await tx<{ user_id: string }[]>`select user_id from fleet.drivers where id = ${driverId}`;
-    await queuePush(tx, {
-      userIds: rider ? [rider.user_id] : [],
-      template: action,
-      sourceEventId: eventId,
-      message:
-        decision.decision === "approve"
-          ? { title: "You're approved to ride with Deliverr", body: "Go online on the rider page to start getting jobs.", url: "/rider" }
-          : { title: "Your rider application wasn't approved", body: decision.note ? `Reason: ${decision.note}. You can fix it and apply again.` : "You can fix your details and apply again.", url: "/rider" },
-    });
+    await emitEvent(tx, { type: action, aggregateType: "driver", aggregateId: driverId, organizationId: null });
   });
 }
 

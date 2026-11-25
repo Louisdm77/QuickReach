@@ -5,7 +5,6 @@ import type { JSONValue } from "postgres";
 import { type Actor, authorize } from "@/modules/access";
 import { estimatedRoadDistanceM, priceDelivery, PricingError, type Quote } from "@/modules/pricing";
 import { loadActiveRuleSet } from "@/modules/pricing/server";
-import { businessUserIds, queuePush } from "@/modules/notifications/server";
 import { db, type Tx, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { AppError, ConflictError, NotFoundError, ValidationError } from "@/platform/errors";
@@ -93,9 +92,8 @@ function assertCanRequest(ctx: Context): void {
   }
 }
 
-/** Checks the daily limit for businesses not verified yet. Returns how many they already requested today (null if verified). */
-async function assertUnderDailyLimit(tx: Tx, ctx: Context): Promise<number | null> {
-  if (ctx.orgStatus === "active") return null;
+async function assertUnderDailyLimit(tx: Tx, ctx: Context): Promise<void> {
+  if (ctx.orgStatus === "active") return;
   const [{ today } = { today: 0 }] = await tx<{ today: number }[]>`
     select count(*)::int as today from logistics.deliveries
     where organization_id = ${ctx.organizationId}
@@ -107,24 +105,6 @@ async function assertUnderDailyLimit(tx: Tx, ctx: Context): Promise<number | nul
       `Businesses that aren't verified yet can request ${UNVERIFIED_DAILY_LIMIT} deliveries a day. Deliverr will verify you soon, which removes the limit.`,
     );
   }
-  return today;
-}
-
-/** Warns a business that isn't verified yet when it's close to, or at, its daily limit. */
-async function warnNearDailyLimit(tx: Tx, organizationId: string, usedToday: number, sourceEventId: string): Promise<void> {
-  const left = UNVERIFIED_DAILY_LIMIT - usedToday;
-  if (left > 1) return;
-  const [org] = await tx<{ slug: string }[]>`select slug::text as slug from org.organizations where id = ${organizationId}`;
-  await queuePush(tx, {
-    userIds: await businessUserIds(tx, organizationId),
-    template: left === 1 ? "business.daily_limit_near" : "business.daily_limit_reached",
-    sourceEventId,
-    organizationId,
-    message:
-      left === 1
-        ? { title: "1 delivery left for today", body: `Businesses not verified yet can request ${UNVERIFIED_DAILY_LIMIT} a day. Deliverr will verify you soon, which removes the limit.`, url: `/business/${org?.slug}/deliveries` }
-        : { title: "You've used today's deliveries", body: `You can request ${UNVERIFIED_DAILY_LIMIT} more tomorrow. Once Deliverr verifies your business, there's no limit.`, url: `/business/${org?.slug}/deliveries` },
-  });
 }
 
 /** Identifies exactly what was priced, so a quote can only be used for the same delivery. */
@@ -268,7 +248,7 @@ export async function createDeliveryRequest(
     assertCanRequest(ctx);
     // Lock the business so two quick confirms can't both slip under the daily limit.
     await tx`select 1 from org.organizations where id = ${organizationId} for update`;
-    const usedToday = await assertUnderDailyLimit(tx, ctx);
+    await assertUnderDailyLimit(tx, ctx);
     const { serviceAreaId } = await priceFor(tx, ctx, input); // re-checks the area is still served
 
     let externalRefId: string | null = null;
@@ -337,7 +317,6 @@ export async function createDeliveryRequest(
       after: { reference, feeMinor: quote.total_minor.toString(), currency: quote.currency },
     });
     const eventId = await emitEvent(tx, { type: "delivery.requested", aggregateType: "delivery", aggregateId: delivery!.id, organizationId, payload: { reference } });
-    if (usedToday !== null) await warnNearDailyLimit(tx, organizationId, usedToday + 1, eventId);
     if (!needsPayment) {
       await notifyDeliveryReleased(tx, delivery!.id, eventId);
       await offerToNearest(tx, delivery!.id);

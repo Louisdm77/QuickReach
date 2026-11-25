@@ -461,19 +461,6 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const account = await render(Account({ searchParams: Promise.resolve({}) } as never));
     expect(account).toContain("Phone notifications");
     expect(account).toContain("Help and support");
-    expect(account).toMatch(/aria-label="Notifications, \d+ unread"/); // the bell: support replied, among others
-
-    // The bell's list shows the reply, highlighted as new.
-    const { default: Notifications } = await import("./notifications/page");
-    const list = await render(Notifications());
-    expect(list).toMatch(/\d+ new/);
-    expect(list).toContain("New: </span>");
-    expect(list).toContain(`href="/help/${reference}"`);
-    // Staff were alerted about the new conversation too.
-    await as(adminId);
-    const staffList = await render(Notifications());
-    expect(staffList).toContain("New support message: A shop order");
-    expect(staffList).toContain(`href="/ops/support/${reference}"`);
     await support.saveSupportContact(admin, { phone: "", whatsapp: "", email: "", hours: "" }, "req_screens");
   });
 

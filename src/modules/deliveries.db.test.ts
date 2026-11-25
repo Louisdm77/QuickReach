@@ -68,21 +68,6 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     owner = { userId: ownerId, platformRoles: [], memberships: [{ organizationId: orgId, role: "owner", branchIds: null }], driverId: null, customerId: null, mfaVerifiedAt: null };
   });
 
-  /** A Deliverr staff member with one role, in one city (or all cities). */
-  const makeStaff = async (role: string, citySlug: string | null): Promise<string> => {
-    const id = crypto.randomUUID();
-    await sql`insert into auth.users (id, email, email_confirmed_at) values (${id}, ${`staff-${id.slice(0, 8)}@example.com`}, now())`;
-    await sql`
-      insert into identity.platform_role_grants (user_id, role_code, city_id)
-      values (${id}, ${role}, ${citySlug ? sql`(select id from geo.cities where slug = ${citySlug})` : null})`;
-    return id;
-  };
-  /** What someone sees under the bell, oldest first. */
-  const inbox = (userId: string) =>
-    sql<{ template: string; title: string; body: string; url: string }[]>`
-      select template_code as template, variables ->> 'title' as title, variables ->> 'body' as body, variables ->> 'url' as url
-      from engagement.notifications where recipient_user_id = ${userId} and channel = 'in_app' order by created_at, id`;
-
   const request = (overrides: Record<string, unknown> = {}) => ({
     branchId,
     recipientName: "Tola Customer",
@@ -167,19 +152,6 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     expect(detail.history.map((h) => h.status)).toEqual(["pending", "searching_for_driver"]);
     const list = await logistics.listOrganizationDeliveries(owner, orgId);
     expect(list.filter((d) => d.reference === a.reference)).toHaveLength(1);
-  });
-
-  it("alerts staff once about a job waiting too long for a rider", async () => {
-    const liveOps = await makeStaff("ops_agent", "ibadan");
-    const reference = await newDelivery();
-    const stuckAlerts = async () => (await inbox(liveOps)).filter((n) => n.template === "ops.delivery_stuck" && n.title.includes(reference));
-    await logistics.alertStuckDeliveries("req");
-    expect(await stuckAlerts()).toHaveLength(0); // just booked: not stuck
-    await sql`update logistics.deliveries set status_changed_at = now() - interval '20 minutes' where reference = ${reference}`;
-    await logistics.alertStuckDeliveries("req");
-    await logistics.alertStuckDeliveries("req");
-    expect(await stuckAlerts()).toHaveLength(1);
-    await sql`update logistics.deliveries set status = 'cancelled' where reference = ${reference}`;
   });
 
   it("blocks duplicate requests for the same outside order number", async () => {
@@ -291,11 +263,8 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const { pickupCode } = await logistics.getOrganizationDelivery(owner, orgId, reference);
     const wrong = pickupCode === "0000" ? "1111" : "0000";
     for (let i = 0; i < 4; i++) await expect(logistics.confirmPickup(rider, reference, wrong, "req")).rejects.toThrow(/(try|tries) left/);
-    const liveOps = await makeStaff("ops_agent", "ibadan");
     await expect(logistics.confirmPickup(rider, reference, wrong, "req")).rejects.toThrow(/locked/);
     await expect(logistics.confirmPickup(rider, reference, pickupCode!, "req")).rejects.toThrow(/locked/);
-    // Staff in the city are alerted once, when it locks.
-    expect((await inbox(liveOps)).filter((n) => n.template === "ops.code_locked").map((n) => n.title)).toEqual([`Delivery ${reference} is locked`]);
   });
 
   it("lets a rider hand a job back before pickup, and a business cancel", async () => {
@@ -390,8 +359,6 @@ describe.skipIf(!url)("delivery requests (database)", () => {
   });
 
   it("lets new businesses start at once, 5 a day until verified; blocked ones can't", async () => {
-    const ibadanReviewer = await makeStaff("ops_manager", "ibadan");
-    const lagosReviewer = await makeStaff("ops_manager", "lagos");
     const newOwnerId = crypto.randomUUID();
     await sql`insert into auth.users (id, email, email_confirmed_at) values (${newOwnerId}, ${`new-${newOwnerId.slice(0, 8)}@example.com`}, now())`;
     const { slug } = await orgs.registerBusiness(
@@ -408,23 +375,8 @@ describe.skipIf(!url)("delivery requests (database)", () => {
       await logistics.createDeliveryRequest(newOwner, org!.id, q.quoteId, req(), "req");
     }
     await expect(logistics.quoteDelivery(newOwner, org!.id, req(), "req")).rejects.toThrow(/5 deliveries a day/);
-    // Admins in the business's city hear about the new business; those elsewhere don't.
-    expect((await inbox(ibadanReviewer)).filter((n) => n.template === "ops.business_registered").map((n) => n.title)).toContain("New business: Brand New Shop");
-    expect((await inbox(lagosReviewer)).some((n) => n.title === "New business: Brand New Shop")).toBe(false);
-    // The business is warned at its 4th and 5th delivery of the day.
-    expect((await inbox(newOwnerId)).map((n) => n.template)).toEqual(["business.daily_limit_near", "business.daily_limit_reached"]);
     await orgs.reviewBusiness(admin, org!.id, { decision: "approve", note: null }, "req");
     await logistics.quoteDelivery(newOwner, org!.id, req(), "req"); // verified: no limit
-    const verified = (await inbox(newOwnerId)).at(-1);
-    expect(verified).toMatchObject({ template: "organization.approved", title: "Your business is verified", url: `/business/${slug}` });
-
-    // The bell: unread count, the list, and opening it marks everything read.
-    const notifications = await import("@/modules/notifications/server");
-    expect(await notifications.countMyUnreadNotifications(newOwnerId)).toBe(3);
-    expect((await notifications.listMyNotifications(newOwnerId))[0]).toMatchObject({ title: "Your business is verified", read: false });
-    await notifications.markMyNotificationsRead(newOwnerId);
-    expect(await notifications.countMyUnreadNotifications(newOwnerId)).toBe(0);
-    expect((await notifications.listMyNotifications(newOwnerId)).every((n) => n.read)).toBe(true);
 
     const blockedId = crypto.randomUUID();
     await sql`insert into auth.users (id, email, email_confirmed_at) values (${blockedId}, ${`blk-${blockedId.slice(0, 8)}@example.com`}, now())`;
@@ -436,7 +388,6 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const [borg] = await sql<{ id: string; branch: string }[]>`
       select o.id, (select id from org.vendor_branches x where x.organization_id = o.id limit 1) as branch from org.organizations o where o.slug = ${b.slug}`;
     await orgs.reviewBusiness(admin, borg!.id, { decision: "reject", note: "Fake details" }, "req");
-    expect((await inbox(blockedId)).at(-1)).toMatchObject({ template: "organization.rejected", title: "Your business was blocked", body: "Reason: Fake details" });
     const blocked: Actor = { ...newOwner, userId: blockedId, memberships: [{ organizationId: borg!.id, role: "owner", branchIds: null }] };
     await expect(logistics.quoteDelivery(blocked, borg!.id, request({ branchId: borg!.branch }), "req")).rejects.toThrow(/can't request deliveries/);
   });

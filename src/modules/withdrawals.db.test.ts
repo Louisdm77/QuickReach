@@ -114,11 +114,6 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     expect(first?.status).toBe("paid");
     expect(first?.to).toBe("Test Bank ••••6789");
     expect(await balance()).toBe(200_000n);
-    // The rider is told once, in the app, even though Paystack sent the webhook twice.
-    const told = await sql<{ title: string }[]>`
-      select variables ->> 'title' as title from engagement.notifications
-      where recipient_user_id = ${rider.userId} and channel = 'in_app' and template_code = 'payout.paid'`;
-    expect(told.map((n) => n.title)).toEqual(["₦3,000 sent to your bank"]);
   });
 
   it("puts the money back when the transfer fails or Paystack refuses it", async () => {
@@ -129,10 +124,6 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     const [failed] = await payments.listWithdrawals(rider, me());
     expect(failed?.status).toBe("failed");
     expect((await payments.listRecentWithdrawals(admin)).some((w) => w.id === failed?.id)).toBe(true);
-    const [failedNotice] = await sql<{ body: string }[]>`
-      select variables ->> 'body' as body from engagement.notifications
-      where recipient_user_id = ${rider.userId} and channel = 'in_app' and template_code = 'payout.failed' order by created_at desc limit 1`;
-    expect(failedNotice?.body).toBe("₦1,500 is back in your balance. Check your bank details and try again.");
 
     paystack.transferFails = true;
     await expect(payments.withdraw(rider, me(), 200_000n, "req")).rejects.toThrow(/balance is unchanged/);

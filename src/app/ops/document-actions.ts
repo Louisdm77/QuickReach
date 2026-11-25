@@ -6,7 +6,6 @@ import { getActor, getSession } from "@/modules/identity/server";
 import { isAppError } from "@/platform/errors";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText } from "../_lib/form-state";
-import { sendTextsSoon } from "@/app/_lib/send-texts";
 
 async function staffActor() {
   const session = await getSession();
@@ -32,7 +31,6 @@ export async function reviewDocumentAction(documentId: string, _prev: FormState,
   const decision = formText(form, "decision") === "approve" ? "approve" : "reject";
   try {
     await reviewDocument(actor, documentId, decision, formText(form, "reason") || null, await currentRequestId());
-    sendTextsSoon();
   } catch (error) {
     return errorToFormState(error, { operation: "review_document" });
   }
