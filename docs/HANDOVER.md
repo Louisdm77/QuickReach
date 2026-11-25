@@ -6,9 +6,51 @@ decisions already made, and what is still open. What is built (and what is
 not) is in [STATUS.md](STATUS.md); the rules are in
 [CONSTITUTION.md](CONSTITUTION.md).
 
-Last updated: 2 October 2026.
+Last updated: 25 November 2026.
 
-## Where things stand (2 October 2026): start here
+## 25 November 2026 (latest session): read this first
+
+Shipped and live: forms point to what is missing (a11af60); security update
+Next.js 16.4.6, sharp, zod, source-map-js (b31966b, needed for the CI audit
+check); a database safety net (below).
+
+Notifications and the bell (commit 9372d02) were shipped and REVERTED
+(eb58da4): the app froze about 5 minutes after that deploy. Vercel logs: from
+about 19:55 local every signed-in page hung until Vercel's 300 s timeout; one
+query died with "canceling statement due to statement timeout" (57014). Public
+pages and the database itself were fine. The rollback redeploy made it work
+again. The notifications code passed all tests, including with ONE database
+connection (max: 1 in platform/db/client.ts, set temporarily), so it is not
+proven to be the cause: this matches the unexplained freezes of 29 Sept to
+1 Oct (fresh deploy works, then hangs). Bring notifications back with
+`git revert eb58da4` once the app has run a day without freezing on the
+safety net, and only with the owner's go-ahead.
+
+Safety net (25 Nov): withTransaction sets lock_timeout 5s, statement_timeout
+15s and idle_in_transaction_session_timeout 20s (TRANSACTION_LIMITS), so a
+stuck transaction can no longer hold locks for minutes; the root layout sets
+maxDuration = 60 so a hung request fails in a minute and Vercel replaces the
+server sooner. Tested in src/platform/db/limits.db.test.ts.
+
+If it freezes again: ask the owner to run this in Supabase, SQL Editor, WHILE
+it is frozen, and paste the result:
+  select state, wait_event_type, wait_event, now() - xact_start as open_for,
+         now() - state_change as in_state_for, left(query, 150) as query
+  from pg_stat_activity where application_name like 'quickreach%'
+  order by xact_start nulls last;
+Also ask for the Vercel Logs (Error filter); Hobby keeps them about an hour.
+
+Seen in those logs, still to fix with the owner: the live project reports
+APP_ENV "staging", and DATABASE_URL uses the session pooler (5432; the code
+switches it to 6543). Ask the owner to set APP_ENV=production and a 6543
+DATABASE_URL in Vercel (never paste values in chat).
+
+Also open: admins blocking/unblocking any account (owner chose block only, no
+delete). The mobile repo (quickreach-mobile) is a mock-up that does not start:
+missing ProfileScreen, a bad import in TrackingScreen, react-native-screens
+3.1 vs 3.31 expected for Expo 51.
+
+## Where things stand (2 October 2026)
 
 The app is now called **Deliverr** (renamed from QuickReach on 1 Oct; the repo,
 web address and internal labels still say quickreach). Live site:

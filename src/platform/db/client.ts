@@ -71,6 +71,17 @@ export type ActorContext = {
 };
 
 /**
+ * Time limits for every transaction, so one stuck request can never freeze the
+ * whole app (as happened on 29 Sept to 1 Oct and 25 Nov 2026: every page hung
+ * until Vercel gave up after 5 minutes). Waiting for another transaction's lock
+ * fails after LOCK_WAIT; a statement running longer than STATEMENT is cancelled;
+ * a transaction left open and idle (its server stuck or frozen) is ended by
+ * the database after IDLE, which releases its locks for everyone else. Each
+ * failure is an ordinary error for that one request.
+ */
+export const TRANSACTION_LIMITS = { LOCK_WAIT: "5s", STATEMENT: "15s", IDLE: "20s" } as const;
+
+/**
  * Run work in a transaction with the actor stamped into transaction-local
  * settings. Database triggers read these to record who changed what in every
  * status history and audit row.
@@ -79,6 +90,9 @@ export async function withTransaction<T>(ctx: ActorContext, work: (tx: Tx) => Pr
   const result = await db().begin(async (tx) => {
     await tx`
       select
+        set_config('lock_timeout', ${TRANSACTION_LIMITS.LOCK_WAIT}, true),
+        set_config('statement_timeout', ${TRANSACTION_LIMITS.STATEMENT}, true),
+        set_config('idle_in_transaction_session_timeout', ${TRANSACTION_LIMITS.IDLE}, true),
         set_config('app.actor_id', ${ctx.actorId ?? ""}, true),
         set_config('app.actor_type', ${ctx.actorType}, true),
         set_config('app.request_id', ${ctx.requestId ?? ""}, true)

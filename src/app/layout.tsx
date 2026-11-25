@@ -17,6 +17,14 @@ const display = localFont({
   display: "swap",
 });
 
+/**
+ * Longest a page or action may run on Vercel (seconds). If the database ever
+ * stops answering, a request fails after this instead of hanging for 5
+ * minutes, and Vercel replaces the stuck server with a fresh one sooner.
+ * Leaves room for the background tidy-up (Paystack checks, at most 25 s).
+ */
+export const maxDuration = 60;
+
 export const metadata: Metadata = {
   title: { default: "Deliverr", template: "%s · Deliverr" },
   description: "Commerce, fulfillment and delivery infrastructure for businesses.",
