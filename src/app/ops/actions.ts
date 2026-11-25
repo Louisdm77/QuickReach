@@ -8,6 +8,7 @@ import { reviewDecisionSchema } from "@/modules/organizations";
 import { reviewBusiness } from "@/modules/organizations/server";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formChecked, formText, zodFieldErrors } from "../_lib/form-state";
+import { sendTextsSoon } from "@/app/_lib/send-texts";
 
 /** Staff actions re-check the session's second factor, not only the page guard. */
 async function staffActor() {
@@ -24,6 +25,7 @@ export async function reviewBusinessAction(organizationId: string, _prev: FormSt
   if (!parsed.success) return { fieldErrors: zodFieldErrors(parsed.error) };
   try {
     await reviewBusiness(actor, organizationId, parsed.data, await currentRequestId());
+    sendTextsSoon();
   } catch (error) {
     return errorToFormState(error, { operation: "review_business" });
   }
@@ -43,6 +45,7 @@ export async function reviewRiderAction(driverId: string, _prev: FormState, form
   if (!parsed.success) return { fieldErrors: zodFieldErrors(parsed.error) };
   try {
     await reviewRider(actor, driverId, parsed.data, await currentRequestId());
+    sendTextsSoon();
   } catch (error) {
     return errorToFormState(error, { operation: "review_rider" });
   }

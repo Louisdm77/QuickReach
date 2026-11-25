@@ -3,6 +3,7 @@ import { assertCanBecome } from "@/modules/identity/server";
 import { type Actor, authorize, platformCityScope } from "@/modules/access";
 import { db, type Tx, withTransaction } from "@/platform/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
+import { businessUserIds, notifyStaff, queuePush } from "@/modules/notifications/server";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { referenceCode } from "@/platform/ids";
 import { normalizePhone } from "@/platform/phone";
@@ -86,7 +87,14 @@ export async function registerBusiness(userId: string, input: RegisterBusinessIn
     const branchId = await insertBranch(tx, org!.id, vendor!.id, input, slugify(input.branchName, 30));
 
     await recordAudit(tx, { actorId: userId, organizationId: org!.id, action: "organization.registered", resourceType: "organization", resourceId: org!.id, after: { slug, vendorType: input.vendorType } });
-    await emitEvent(tx, { type: "organization.registered", aggregateType: "organization", aggregateId: org!.id, organizationId: org!.id, payload: { slug, branchId } });
+    const eventId = await emitEvent(tx, { type: "organization.registered", aggregateType: "organization", aggregateId: org!.id, organizationId: org!.id, payload: { slug, branchId } });
+    await notifyStaff(tx, {
+      permission: "platform.vendors.verify",
+      cityIds: [input.cityId],
+      template: "ops.business_registered",
+      sourceEventId: eventId,
+      message: { title: `New business: ${input.businessName}`, body: "Call them and check their map pin, then verify or block them.", url: "/ops/businesses" },
+    });
     return { slug };
   });
 }
@@ -302,8 +310,8 @@ export async function reviewBusiness(
   requestId: string,
 ): Promise<void> {
   await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
-    const [org] = await tx<{ id: string; status: string; city_ids: string[] }[]>`
-      select o.id, o.status, array(select b.city_id from org.vendor_branches b where b.organization_id = o.id) as city_ids
+    const [org] = await tx<{ id: string; status: string; slug: string; city_ids: string[] }[]>`
+      select o.id, o.status, o.slug::text as slug, array(select b.city_id from org.vendor_branches b where b.organization_id = o.id) as city_ids
       from org.organizations o where o.id = ${organizationId} for update`;
     if (!org) throw NotFoundError("organization");
 
@@ -332,7 +340,17 @@ export async function reviewBusiness(
     }
     const action = decision.decision === "approve" ? "organization.approved" : "organization.rejected";
     await recordAudit(tx, { actorId: actor.userId, organizationId, action, resourceType: "organization", resourceId: organizationId, reason: decision.note });
-    await emitEvent(tx, { type: action, aggregateType: "organization", aggregateId: organizationId, organizationId, payload: { note: decision.note } });
+    const eventId = await emitEvent(tx, { type: action, aggregateType: "organization", aggregateId: organizationId, organizationId, payload: { note: decision.note } });
+    await queuePush(tx, {
+      userIds: await businessUserIds(tx, organizationId),
+      template: action,
+      sourceEventId: eventId,
+      organizationId,
+      message:
+        decision.decision === "approve"
+          ? { title: "Your business is verified", body: "You can now request as many deliveries as you need.", url: `/business/${org.slug}` }
+          : { title: "Your business was blocked", body: decision.note ? `Reason: ${decision.note}` : "Contact Deliverr through Help to find out more.", url: `/business/${org.slug}` },
+    });
   });
 }
 

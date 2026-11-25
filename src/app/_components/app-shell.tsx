@@ -1,7 +1,7 @@
 import type { Route } from "next";
 import Link from "next/link";
 import { Logo } from "@/ui";
-import { AccountLink, BottomTabs, HelpLink, type Tab, TabNav } from "./tab-nav";
+import { AccountLink, BellLink, BottomTabs, HelpLink, type Tab, TabNav } from "./tab-nav";
 
 export { Logo } from "@/ui";
 
@@ -18,8 +18,8 @@ const AREA_STYLE: Record<Area, string> = {
 const BOTTOM_BAR_MAX = 5;
 
 /**
- * The frame every signed-in area uses: logo, which area you are in, your
- * account, then the area's tabs (along the top on wide screens; as an app-style
+ * The frame every signed-in area uses: logo, which area you are in, help, the
+ * notifications bell, your account, then the area's tabs (along the top on wide screens; as an app-style
  * bar at the bottom on phones). Signing out is on the account page.
  */
 export function AppShell({
@@ -30,6 +30,7 @@ export function AppShell({
   wide = false,
   help = true,
   helpCount,
+  notificationCount,
   children,
 }: {
   area?: Area;
@@ -42,6 +43,8 @@ export function AppShell({
   help?: boolean;
   /** Support replies the person hasn't read yet. */
   helpCount?: number;
+  /** Unread notifications; the bell is shown when this is given (signed-in areas). */
+  notificationCount?: number;
   children: React.ReactNode;
 }) {
   const width = wide ? "max-w-6xl" : "max-w-2xl";
@@ -52,10 +55,12 @@ export function AppShell({
         <div className={`mx-auto flex w-full ${width} items-center justify-between gap-3 px-4 py-2.5`}>
           <div className="flex min-w-0 items-center gap-2.5">
             <Logo href={homeHref} />
-            {area && <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wide ${AREA_STYLE[area]}`}>{area}</span>}
+            {/* On small phones the header has no room for it next to Help, the bell and Account. */}
+            {area && <span className={`hidden rounded-full px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wide min-[400px]:inline ${AREA_STYLE[area]}`}>{area}</span>}
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {help && <HelpLink count={helpCount} />}
+            {notificationCount !== undefined && <BellLink count={notificationCount} />}
             <AccountLink />
           </div>
         </div>

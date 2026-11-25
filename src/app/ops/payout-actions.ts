@@ -6,6 +6,7 @@ import { MAX_SHOP_COMMISSION_BPS, recordManualBusinessPayout, recordManualRiderP
 import { parseMajor } from "@/platform/money";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText } from "../_lib/form-state";
+import { sendTextsSoon } from "@/app/_lib/send-texts";
 
 async function staffActor() {
   const session = await getSession();
@@ -27,6 +28,7 @@ export async function recordRiderPayoutAction(driverId: string, currency: string
   }
   try {
     await recordManualRiderPayout(actor, driverId, amountMinor, values.note, await currentRequestId());
+    sendTextsSoon();
   } catch (error) {
     return errorToFormState(error, { operation: "record_rider_payout", values });
   }
@@ -47,6 +49,7 @@ export async function recordBusinessPayoutAction(organizationId: string, currenc
   }
   try {
     await recordManualBusinessPayout(actor, organizationId, amountMinor, values.note, await currentRequestId());
+    sendTextsSoon();
   } catch (error) {
     return errorToFormState(error, { operation: "record_business_payout", values });
   }

@@ -12,7 +12,7 @@ import { Alert, buttonClasses, Card, SubmitButton } from "@/ui";
 import { signOutAction } from "../(auth)/actions";
 import { AppShell, type Area, PageTitle } from "../_components/app-shell";
 import { customerTabs, riderTabs } from "../_components/area-tab-counts";
-import { helpCount } from "../_components/help-count";
+import { helpCount, notificationCount } from "../_components/help-count";
 import { PushToggle } from "../_components/push-toggle";
 import { updateBusinessAction, updateProfileAction } from "./actions";
 import { DetailsForm } from "./profile-forms";
@@ -52,12 +52,13 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
   const hasMfa = (factors?.totp ?? []).some((f) => f.status === "verified");
   const info = role ? AREA[role] : null;
   const actor = await getActor();
-  const [rider, business, home, pushKey, unreadHelp] = await Promise.all([
+  const [rider, business, home, pushKey, unreadHelp, unread] = await Promise.all([
     role === "rider" ? getMyRiderProfile(session.userId) : Promise.resolve(null),
     role === "business" && actor ? firstBusiness(actor, session.userId) : Promise.resolve(null),
     role === "customer" && actor ? getMyAddress(actor) : Promise.resolve(null),
     pushPublicKey().catch(() => null),
     helpCount(session.userId),
+    notificationCount(session.userId),
   ]);
 
   return (
@@ -66,6 +67,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
       homeHref={info?.home ?? "/start"}
       help={role !== "staff"}
       helpCount={unreadHelp}
+      notificationCount={unread}
       {...(role === "customer" ? { tabs: await customerTabs(actor) } : role === "rider" && (await riderApproved(session.userId)) ? { tabs: await riderTabs(actor) } : {})}
     >
       <PageTitle back={{ href: info?.home ?? "/start", label: info?.label ?? "Back" }}>Account</PageTitle>

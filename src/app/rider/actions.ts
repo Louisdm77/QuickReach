@@ -7,6 +7,7 @@ import { applyAsRider } from "@/modules/fleet/server";
 import { getSession } from "@/modules/identity/server";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText, formValues, zodFieldErrors } from "../_lib/form-state";
+import { sendTextsSoon } from "@/app/_lib/send-texts";
 
 const FIELDS = ["phone", "cityId", "vehicleType", "plateNumber", "make", "model", "color"] as const;
 
@@ -18,6 +19,7 @@ export async function applyAsRiderAction(_prev: FormState, form: FormData): Prom
   if (!parsed.success) return { fieldErrors: zodFieldErrors(parsed.error), values };
   try {
     await applyAsRider(session.userId, parsed.data, await currentRequestId());
+    sendTextsSoon();
   } catch (error) {
     return errorToFormState(error, { operation: "apply_as_rider", values });
   }

@@ -199,3 +199,34 @@ function AccountIcon() {
     </svg>
   );
 }
+
+/** The bell: in-app notifications, with a red count of unread ones (hidden while the list is open). */
+export function BellLink({ count }: { count: number }) {
+  const onList = usePathname() === "/notifications";
+  const shown = onList ? 0 : count;
+  return (
+    <Link
+      href="/notifications"
+      aria-label={shown ? `Notifications, ${shown} unread` : "Notifications"}
+      className="relative flex h-11 min-w-11 items-center justify-center rounded-full border border-border px-3 text-fg hover:border-fg/40 active:scale-95"
+    >
+      <BellIcon />
+      {shown ? (
+        <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-danger px-1 text-[10px] font-extrabold leading-none text-white" aria-hidden>
+          {shown > 99 ? "99+" : shown}
+        </span>
+      ) : null}
+    </Link>
+  );
+}
+
+function BellIcon() {
+  const { pending } = useLinkStatus();
+  if (pending) return <span className="block h-5 w-5 animate-spin rounded-full border-2 border-primary border-r-transparent" aria-hidden />;
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9Z" />
+      <path d="M10 20a2 2 0 0 0 4 0" />
+    </svg>
+  );
+}

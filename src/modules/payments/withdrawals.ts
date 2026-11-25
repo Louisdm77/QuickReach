@@ -8,6 +8,7 @@ import { logger } from "@/platform/logging";
 import { type CurrencyCode, format, money, type MoneyDto, toDto } from "@/platform/money";
 import { createTransferRecipient, initiateTransfer, listBanks, PaystackError, paystackConfigured, resolveAccount } from "@/platform/paystack";
 import { businessSalesAccount } from "./intents";
+import { notifyPayout } from "./payout-notify";
 import { type AccountKey, PLATFORM_BANK, postJournal, riderEarningsAccount } from "./ledger";
 
 /**
@@ -191,14 +192,16 @@ async function reverse(tx: Tx, payoutId: string, status: "failed" | "reversed", 
       { account, amount: money(-p.amount, c) },
     ],
   });
-  await emitEvent(tx, { type: `payout.${status}`, aggregateType: "payout", aggregateId: payoutId, organizationId: p.organization_id });
+  const eventId = await emitEvent(tx, { type: `payout.${status}`, aggregateType: "payout", aggregateId: payoutId, organizationId: p.organization_id });
+  await notifyPayout(tx, payoutId, eventId);
 }
 
 async function markPaid(tx: Tx, payoutId: string): Promise<void> {
   const [p] = await tx<{ status: string; organization_id: string | null }[]>`select status, organization_id from finance.payouts where id = ${payoutId} for update`;
   if (!p || p.status === "paid" || p.status === "failed" || p.status === "reversed") return;
   await tx`update finance.payouts set status = 'paid', completed_at = now() where id = ${payoutId}`;
-  await emitEvent(tx, { type: "payout.paid", aggregateType: "payout", aggregateId: payoutId, organizationId: p.organization_id });
+  const eventId = await emitEvent(tx, { type: "payout.paid", aggregateType: "payout", aggregateId: payoutId, organizationId: p.organization_id });
+  await notifyPayout(tx, payoutId, eventId);
 }
 
 /**

@@ -51,7 +51,16 @@ describe.skipIf(!url)("help and support (database)", () => {
   });
 
   it("lets staff answer, tells the person, and counts unread replies", async () => {
+    // A support agent is alerted to new conversations and to replies after an answer.
+    const agentId = crypto.randomUUID();
+    await sql`insert into auth.users (id, email, email_confirmed_at) values (${agentId}, ${`agent-${agentId.slice(0, 8)}@example.com`}, now())`;
+    await sql`insert into identity.platform_role_grants (user_id, role_code) values (${agentId}, 'support_agent')`;
+    const agentAlerts = async () =>
+      (await sql<{ template: string; url: string }[]>`
+        select template_code as template, variables ->> 'url' as url from engagement.notifications
+        where recipient_user_id = ${agentId} and channel = 'in_app' order by created_at, id`).map((n) => `${n.template} ${n.url}`);
     const { reference } = await support.openTicket(userId, { topic: "payment_issue", message: "I was charged twice for one order.", reference: null }, "req");
+    expect(await agentAlerts()).toEqual([`ops.support_new /ops/support/${reference}`]);
     await expect(support.listTickets(nobody(otherId), "waiting")).rejects.toThrow();
     await expect(support.replyAsAgent(nobody(otherId), reference, "Sneaky answer", false, "req")).rejects.toThrow();
     expect((await support.listTickets(staff, "waiting")).some((t) => t.reference === reference && t.needsAttention)).toBe(true);
@@ -78,6 +87,8 @@ describe.skipIf(!url)("help and support (database)", () => {
 
     // Their reply reopens it; closing stops replies.
     await support.replyToMyTicket(userId, reference, "Thanks, I can see it now.", "req");
+    await support.replyToMyTicket(userId, reference, "And thank you again.", "req"); // a second message in a row: no second alert
+    expect(await agentAlerts()).toEqual([`ops.support_new /ops/support/${reference}`, `ops.support_reply /ops/support/${reference}`]);
     expect((await support.getTicket(staff, reference)).status).toBe("open");
     await support.setTicketStatus(staff, reference, "closed", "req");
     await expect(support.replyToMyTicket(userId, reference, "One more thing", "req")).rejects.toThrow(/closed/);

@@ -8,6 +8,7 @@ import { getActor, getSession } from "@/modules/identity/server";
 import { addBranch, registerBusiness, updateBranchLocation } from "@/modules/organizations/server";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formChecked, formText, formValues, zodFieldErrors } from "../_lib/form-state";
+import { sendTextsSoon } from "@/app/_lib/send-texts";
 
 const BRANCH_FIELDS = ["branchName", "cityId", "line1", "area", "landmark", "phone"] as const;
 const BUSINESS_FIELDS = ["businessName", "vendorType", ...BRANCH_FIELDS] as const;
@@ -43,6 +44,7 @@ export async function registerBusinessAction(_prev: FormState, form: FormData): 
   let slug: string;
   try {
     ({ slug } = await registerBusiness(session.userId, parsed.data, await currentRequestId()));
+    sendTextsSoon();
   } catch (error) {
     return errorToFormState(error, { operation: "register_business", values });
   }

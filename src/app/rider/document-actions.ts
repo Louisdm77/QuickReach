@@ -6,6 +6,7 @@ import { getSession } from "@/modules/identity/server";
 import { isAppError } from "@/platform/errors";
 import { logger } from "@/platform/logging";
 import { currentRequestId } from "@/platform/request";
+import { sendTextsSoon } from "@/app/_lib/send-texts";
 
 type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -30,6 +31,7 @@ export async function finishDocumentUploadAction(kind: string, path: string): Pr
   if (!session) return { ok: false, error: "Please sign in again." };
   try {
     await finishDocumentUpload(session.userId, String(kind), String(path), await currentRequestId());
+    sendTextsSoon();
   } catch (error) {
     return fail(error, "finish_document_upload");
   }

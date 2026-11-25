@@ -6,6 +6,7 @@ import { type PayoutOwner, savePayoutAccount, withdraw } from "@/modules/payment
 import { parseMajor } from "@/platform/money";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText } from "./form-state";
+import { sendTextsSoon } from "@/app/_lib/send-texts";
 
 type Who = { kind: "driver" } | { kind: "organization"; organizationId: string; slug: string };
 
@@ -42,6 +43,7 @@ export async function withdrawAction(who: Who, currency: string, _prev: FormStat
   }
   try {
     const status = await withdraw(ctx.actor, ctx.owner, amountMinor, await currentRequestId());
+    sendTextsSoon();
     revalidatePath(ctx.path);
     return {
       ok: true,

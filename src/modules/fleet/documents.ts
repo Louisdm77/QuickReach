@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { type Actor, authorize, platformCityScope } from "@/modules/access";
 import { db, withTransaction } from "@/platform/db";
+import { notifyStaff, queuePush } from "@/modules/notifications/server";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 import { createSignedDownload, createSignedUpload, RIDER_DOCUMENTS_BUCKET, storedObject } from "@/platform/storage";
@@ -63,7 +64,22 @@ export async function finishDocumentUpload(userId: string, kind: string, path: s
       insert into fleet.driver_documents (driver_id, kind, storage_path, mime_type, status)
       values (${driver.id}, ${kind}, ${path}, ${object.mimeType}, 'submitted') returning id`;
     await recordAudit(tx, { actorId: userId, organizationId: null, action: "rider.document_uploaded", resourceType: "driver_document", resourceId: doc!.id, after: { kind } });
-    await emitEvent(tx, { type: "rider.document_uploaded", aggregateType: "driver", aggregateId: driver.id, organizationId: null, payload: { kind } });
+    const eventId = await emitEvent(tx, { type: "rider.document_uploaded", aggregateType: "driver", aggregateId: driver.id, organizationId: null, payload: { kind } });
+    // Riders upload several documents in a row: one alert for the batch, not one per photo.
+    const [rider] = await tx<{ name: string; city_id: string; earlier: number }[]>`
+      select u.display_name as name, d.home_city_id as city_id,
+             (select count(*)::int from fleet.driver_documents x where x.driver_id = d.id and x.id <> ${doc!.id}
+                and x.status = 'submitted' and x.submitted_at > now() - interval '30 minutes') as earlier
+      from fleet.drivers d join identity.users u on u.id = d.user_id where d.id = ${driver.id}`;
+    if (rider && rider.earlier === 0) {
+      await notifyStaff(tx, {
+        permission: "platform.drivers.verify",
+        cityIds: [rider.city_id],
+        template: "ops.rider_documents",
+        sourceEventId: eventId,
+        message: { title: `Rider documents to check: ${rider.name}`, body: "They uploaded documents. Open them, then approve or reject each one.", url: "/ops/riders" },
+      });
+    }
   });
 }
 
@@ -144,6 +160,22 @@ export async function reviewDocument(actor: Actor, documentId: string, decision:
       set status = ${decision === "approve" ? "approved" : "rejected"}, reviewed_by = ${actor.userId}, reviewed_at = now(),
           rejection_reason = ${decision === "reject" ? why : null}
       where id = ${documentId}`;
-    await recordAudit(tx, { actorId: actor.userId, organizationId: null, action: `rider.document_${decision === "approve" ? "approved" : "rejected"}`, resourceType: "driver_document", resourceId: documentId, reason: why });
+    const action = `rider.document_${decision === "approve" ? "approved" : "rejected"}`;
+    await recordAudit(tx, { actorId: actor.userId, organizationId: null, action, resourceType: "driver_document", resourceId: documentId, reason: why });
+    const eventId = await emitEvent(tx, { type: action, aggregateType: "driver", aggregateId: doc.driverId, organizationId: null, payload: { documentId } });
+    const [d] = await tx<{ user_id: string; kind: string }[]>`
+      select r.user_id, dd.kind from fleet.driver_documents dd join fleet.drivers r on r.id = dd.driver_id where dd.id = ${documentId}`;
+    if (d) {
+      const label = isDocumentKind(d.kind) ? DOCUMENT_KINDS[d.kind].label : "Your document";
+      await queuePush(tx, {
+        userIds: [d.user_id],
+        template: action,
+        sourceEventId: eventId,
+        message:
+          decision === "approve"
+            ? { title: "Document approved", body: `${label}: approved.`, url: "/rider" }
+            : { title: "Please upload a document again", body: `${label}: ${why}`, url: "/rider" },
+      });
+    }
   });
 }

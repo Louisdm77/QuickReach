@@ -4,6 +4,7 @@ import type { Tx } from "@/platform/db";
 import { ConflictError, NotFoundError } from "@/platform/errors";
 import { applyBasisPoints, type CurrencyCode, money } from "@/platform/money";
 import { type AccountKey, postJournal } from "./ledger";
+import { notifyRefund } from "./refund-notify";
 
 /**
  * Payment intents: one attempt to collect money for a delivery. Status only
@@ -236,7 +237,8 @@ export async function markRefundSent(tx: Tx, refundId: string, providerRefundId:
 }
 
 export async function markRefundFailed(tx: Tx, refundId: string): Promise<void> {
-  await tx`update finance.refunds set status = 'failed', completed_at = now() where id = ${refundId} and status in ('requested', 'processing')`;
+  const changed = await tx`update finance.refunds set status = 'failed', completed_at = now() where id = ${refundId} and status in ('requested', 'processing') returning id`;
+  if (changed.length > 0) await notifyRefund(tx, refundId, "failed");
 }
 
 /** The provider finished a refund: update the payment and the ledger once. */
@@ -272,6 +274,7 @@ export async function recordRefundProcessed(tx: Tx, input: { reference: string; 
       { account: CLEARING, amount: money(-refund.amount_minor, c) },
     ],
   });
+  await notifyRefund(tx, refund.id, "succeeded");
 }
 
 /** Stores a verified webhook once. Returns null if this exact event was already received. */

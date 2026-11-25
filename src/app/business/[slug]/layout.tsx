@@ -6,7 +6,7 @@ import { getBusinessOverview } from "@/modules/organizations/server";
 import { isAppError } from "@/platform/errors";
 import { BusinessBadge } from "@/ui";
 import { AppShell } from "../../_components/app-shell";
-import { helpCount } from "../../_components/help-count";
+import { helpCount, notificationCount } from "../../_components/help-count";
 
 /** Every business page: the business name and its two tabs. */
 export default async function BusinessLayout({ children, params }: LayoutProps<"/business/[slug]">) {
@@ -20,16 +20,18 @@ export default async function BusinessLayout({ children, params }: LayoutProps<"
   });
   const base = `/business/${business.slug}`;
   // "(n)" beside tabs: new shop orders to accept, deliveries waiting for payment.
-  const [newOrders, unpaid, help] = await Promise.all([
+  const [newOrders, unpaid, help, unread] = await Promise.all([
     countNewShopOrders(actor, business.id).catch(() => 0),
     countDeliveriesAwaitingPayment(actor, business.id).catch(() => 0),
     helpCount(actor.userId),
+    notificationCount(actor.userId),
   ]);
   return (
     <AppShell
       area="Business"
       homeHref={base}
       helpCount={help}
+      notificationCount={unread}
       title={
         <span className="flex items-center gap-2">
           <span className="truncate">{business.name}</span>

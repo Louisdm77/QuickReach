@@ -1,6 +1,6 @@
 import "server-only";
 import { type Actor, authorize, platformCityScope } from "@/modules/access";
-import { queuePush } from "@/modules/notifications/server";
+import { notifyStaff, queuePush } from "@/modules/notifications/server";
 import { db, type Tx, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
@@ -133,7 +133,14 @@ export async function openTicket(
       values (${reference}, ${userId}, ${link.organizationId}, ${link.orderId}, ${link.deliveryId}, ${input.topic}, ${subjectOf(body)}, now(), now())
       returning id`;
     await tx`insert into engagement.support_messages (ticket_id, author_user_id, author_role, body) values (${t!.id}, ${userId}, 'requester', ${body})`;
-    await emitEvent(tx, { type: "support.ticket_opened", aggregateType: "support_ticket", aggregateId: t!.id, organizationId: null, payload: { reference } });
+    const eventId = await emitEvent(tx, { type: "support.ticket_opened", aggregateType: "support_ticket", aggregateId: t!.id, organizationId: null, payload: { reference } });
+    await notifyStaff(tx, {
+      permission: "support.respond",
+      cityIds: null,
+      template: "ops.support_new",
+      sourceEventId: eventId,
+      message: { title: `New support message: ${SUPPORT_TOPICS[input.topic as SupportTopic]}`, body: subjectOf(body), url: `/ops/support/${reference}` },
+    });
     return { reference };
   });
 }
@@ -226,7 +233,20 @@ export async function replyToMyTicket(userId: string, reference: string, message
       select count(*)::int as recent from engagement.support_messages
       where ticket_id = ${t.id} and author_role = 'requester' and created_at > now() - interval '10 minutes'`;
     if (recent >= 10) throw ConflictError("support.slow_down", "You've sent a lot of messages. Please wait for a reply.");
+    const [last] = await tx<{ author_role: string }[]>`
+      select author_role from engagement.support_messages where ticket_id = ${t.id} order by created_at desc limit 1`;
     await tx`insert into engagement.support_messages (ticket_id, author_user_id, author_role, body) values (${t.id}, ${userId}, 'requester', ${body})`;
+    // Alert staff when the person writes back after a reply (not for every message in a row).
+    if (last?.author_role !== "requester") {
+      const eventId = await emitEvent(tx, { type: "support.requester_replied", aggregateType: "support_ticket", aggregateId: t.id, organizationId: null, payload: { reference } });
+      await notifyStaff(tx, {
+        permission: "support.respond",
+        cityIds: null,
+        template: "ops.support_reply",
+        sourceEventId: eventId,
+        message: { title: `New reply in support conversation ${reference.trim().toUpperCase()}`, body: subjectOf(body), url: `/ops/support/${reference.trim().toUpperCase()}` },
+      });
+    }
     await tx`
       update engagement.support_tickets set status = 'open', resolved_at = null, last_message_at = now(), requester_seen_at = now()
       where id = ${t.id}`;

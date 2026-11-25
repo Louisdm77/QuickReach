@@ -113,6 +113,7 @@ export async function offerToNearest(tx: Tx, deliveryId: string): Promise<Dispat
   await queuePush(tx, {
     userIds: candidates.map((c) => c.user_id),
     template: "rider.job_offer",
+    inApp: false, // gone within seconds; the rider page lists open jobs
     sourceEventId: eventId,
     message: { title: "New delivery near you", body: `Pickup near ${d.area ?? d.line1}. Open Deliverr and accept within ${OFFER_SECONDS} seconds.`, url: "/rider" },
   });

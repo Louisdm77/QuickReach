@@ -6,6 +6,7 @@ import { emitEvent, recordAudit } from "@/platform/events";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 import { type CurrencyCode, type Money, money, type MoneyDto, toDto } from "@/platform/money";
 import { PLATFORM_BANK, postJournal, RIDER_PAY_EXPENSE, riderEarningsAccount } from "./ledger";
+import { notifyPayout } from "./payout-notify";
 
 /**
  * Rider pay. A completed delivery credits the rider's "earnings owed"
@@ -201,6 +202,7 @@ export async function recordManualRiderPayout(actor: Actor, driverId: string, am
       ],
     });
     await recordAudit(tx, { actorId: actor.userId, organizationId: null, action: "payout.rider_recorded", resourceType: "payout", resourceId: payout!.id, reason: memo, after: { driverId, amountMinor: amountMinor.toString(), currency } });
-    await emitEvent(tx, { type: "payout.paid", aggregateType: "payout", aggregateId: payout!.id, organizationId: null, payload: { driverId } });
+    const eventId = await emitEvent(tx, { type: "payout.paid", aggregateType: "payout", aggregateId: payout!.id, organizationId: null, payload: { driverId } });
+    await notifyPayout(tx, payout!.id, eventId);
   });
 }
