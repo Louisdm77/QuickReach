@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { Button } from "@/ui";
+import { Button, FormProblems } from "@/ui";
 import type { FormState } from "../../_lib/form-state";
 import { reviewDocumentAction, viewDocumentAction } from "../document-actions";
 
@@ -58,6 +58,7 @@ export function DocumentReview({ id, label, status, rejectionReason }: { id: str
               </Button>
             </>
           )}
+          <FormProblems />
         </form>
       )}
     </li>

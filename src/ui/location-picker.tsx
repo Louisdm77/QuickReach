@@ -154,8 +154,17 @@ export function LocationPicker({
   const searchId = `${fieldPrefix || "place"}-search`;
   const resultsId = `${fieldPrefix || "place"}-results`;
   return (
-    <fieldset className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-border p-4" aria-describedby={errorId}>
+    <fieldset
+      className={`flex flex-col gap-3 rounded-[var(--radius-md)] border p-4 ${error ? "border-2 border-danger" : "border-border"}`}
+      aria-describedby={errorId}
+      data-invalid={error ? true : undefined}
+    >
       <legend className="px-1 text-sm font-medium">{legend}</legend>
+      {error && (
+        <p id={errorId} className="text-sm font-bold text-danger">
+          {error}
+        </p>
+      )}
       <p className="text-sm text-fg-muted">
         {intro}
         {area ? " The green circle is the area Deliverr delivers to." : ""}
@@ -268,11 +277,6 @@ export function LocationPicker({
       {status && (
         <p className="text-sm text-fg-muted" role="status">
           {status}
-        </p>
-      )}
-      {error && (
-        <p id={errorId} className="text-sm text-danger">
-          {error}
         </p>
       )}
       <input type="hidden" name={field("latitude")} value={point?.latitude ?? ""} />

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
-import { Alert, Button, Field } from "@/ui";
+import { Alert, Button, Field, FormProblems } from "@/ui";
 import type { FormState } from "../../_lib/form-state";
 
 /** Record a bank transfer made to a rider. */
@@ -37,6 +37,7 @@ export function PayoutForm({
       <Button type="submit" disabled={pending}>
         {pending ? "Saving..." : "Record payment"}
       </Button>
+      <FormProblems />
     </form>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Alert, Button } from "@/ui";
+import { Alert, Button, FormProblems } from "@/ui";
 import type { FormState } from "../../_lib/form-state";
 import { opsDeliveryAction } from "../delivery-actions";
 
@@ -43,6 +43,7 @@ export function DeliveryHelp({ reference, canCancel, canRelease, canUnlock }: { 
           </Button>
         )}
       </div>
+      <FormProblems />
     </form>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { Alert, Button, Checkbox } from "@/ui";
+import { Alert, Button, Checkbox, FormProblems } from "@/ui";
 import type { FormState } from "../../_lib/form-state";
 
 /**
@@ -53,6 +53,7 @@ export function ReviewForm({
           {rejectLabel}
         </Button>
       </div>
+      <FormProblems />
     </form>
   );
 }
