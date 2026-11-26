@@ -25,6 +25,20 @@ describe.skipIf(!url)("transaction time limits (database)", () => {
 
   const ctx = { actorId: null, actorType: "system" as const, requestId: "req_limits" };
 
+  it("opens fresh connections after an idle pause, letting work on the old ones finish", async () => {
+    const first = platform.db();
+    expect(platform.db()).toBe(first); // used moments ago: reused
+    const slow = first`select pg_sleep(0.3), 1 as n`.execute(); // still running on the old connections
+    const realNow = Date.now;
+    vi.spyOn(Date, "now").mockImplementation(() => realNow() + platform.REUSE_WITHIN_MS + 1_000);
+    const second = platform.db();
+    vi.mocked(Date.now).mockRestore();
+    expect(second).not.toBe(first);
+    expect((await slow)[0]?.n).toBe(1);
+    expect((await second`select 2 as n`)[0]?.n).toBe(2);
+    await expect(first`select 1`).rejects.toThrow(); // the old ones are closed for new work
+  });
+
   it("sets the limits inside every transaction", async () => {
     const seen = await platform.withTransaction(ctx, async (tx) => {
       const [row] = await tx<{ lock: string; statement: string; idle: string }[]>`

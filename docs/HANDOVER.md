@@ -8,7 +8,24 @@ not) is in [STATUS.md](STATUS.md); the rules are in
 
 Last updated: 25 November 2026.
 
-## 26 November 2026: the freezes, likely cause found
+## 26 November 2026 (later): the freezes, cause found (dead connections)
+
+The login-service fix below did NOT stop the freezes (no "login service" lines
+in the logs during the next one). A pg_stat_activity snapshot taken WHILE
+frozen showed the cause: an app connection "active", wait_event ClientRead,
+for 3+ minutes, on a plain select. The database was waiting for the app, the
+app for the database. Supabase's KB describes it: Vercel pauses the app
+between requests; a postgres.js connection dies while paused; on resume the
+next query goes down the dead connection and hangs (postgres.js has no query
+timeout) until Vercel's limit. Fix (src/platform/db/client.ts): connections
+not used for REUSE_WITHIN_MS (4 s) are not reused; the next db() opens fresh
+ones and closes the old ones after their work finishes (30 s grace).
+Rejected: max_pipeline 0 (postgres.js then refuses every sql.begin with
+UNSAFE_TRANSACTION). Do not set statement_timeout as a connection startup
+parameter: Supavisor rejects it. If freezes continue, get pg_stat_activity
+WHILE frozen again.
+
+## 26 November 2026: the freezes, first fix (login service time limit)
 
 The freeze came back on 26 Nov (11:50 to 12:01) during a live delivery test
 (rider and sender pages open). Vercel logs: only "Task timed out after 60
