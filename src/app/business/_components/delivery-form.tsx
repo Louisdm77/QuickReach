@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import { SIZE_OPTIONS } from "@/modules/logistics";
 import { distanceKm } from "@/platform/maps";
 import { format, fromDto } from "@/platform/money";
-import { Alert, Button, Field, FormProblems, LocationPicker, SelectField, SubmitButton } from "@/ui";
+import { Alert, Button, Field, LocationPicker, SelectField, SubmitButton } from "@/ui";
 import { confirmDeliveryAction, type DeliveryFormState, quoteDeliveryAction } from "../delivery-actions";
 import { searchPlacesAction } from "../../_lib/place-actions";
 
@@ -107,7 +107,6 @@ export function DeliveryRequestForm({ organizationId, slug, branches }: { organi
               {quoting ? "Updating..." : "Update price"}
             </Button>
           </div>
-          <FormProblems />
         </section>
       )}
     </form>

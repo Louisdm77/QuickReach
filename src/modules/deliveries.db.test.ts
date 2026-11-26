@@ -7,19 +7,6 @@ import type { Actor } from "@/modules/access";
  */
 const url = process.env.TEST_DATABASE_URL;
 
-/**
- * Storage stand-in (the test database has no storage service). Delivery
- * photos start switched off, as before their bucket exists on Supabase.
- */
-const storage = vi.hoisted(() => ({ photosOn: false, uploaded: new Map<string, { size: number; mimeType: string }>() }));
-vi.mock("@/platform/storage", async (original) => ({
-  ...(await original<typeof import("@/platform/storage")>()),
-  bucketExists: async () => storage.photosOn,
-  createSignedUpload: async (_bucket: string, path: string) => ({ uploadUrl: `https://storage.test/upload/${path}?token=t` }),
-  createSignedDownload: async (_bucket: string, path: string) => `https://storage.test/view/${path}?token=v`,
-  storedObject: async (_sql: unknown, _bucket: string, path: string) => storage.uploaded.get(path) ?? null,
-}));
-
 const BODIJA = { latitude: 7.4353, longitude: 3.9153 }; // branch
 const DUGBE = { latitude: 7.3886, longitude: 3.8912 }; // customer, ~5.9 km away
 const OYO_TOWN = { latitude: 7.8526, longitude: 3.9313 }; // ~46 km north, outside a 25 km area
@@ -278,47 +265,6 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     for (let i = 0; i < 4; i++) await expect(logistics.confirmPickup(rider, reference, wrong, "req")).rejects.toThrow(/(try|tries) left/);
     await expect(logistics.confirmPickup(rider, reference, wrong, "req")).rejects.toThrow(/locked/);
     await expect(logistics.confirmPickup(rider, reference, pickupCode!, "req")).rejects.toThrow(/locked/);
-  });
-
-  it("needs a photo of the receiver with the package, once photos are set up", async () => {
-    storage.photosOn = true;
-    try {
-      const rider = await makeRider();
-      await logistics.setRiderOnline(rider, true, "req");
-      const reference = await newDelivery();
-      await logistics.acceptJob(rider, reference, "req");
-      const { pickupCode } = await logistics.getOrganizationDelivery(owner, orgId, reference);
-      await expect(logistics.startDeliveryPhotoUpload(rider, reference, "image/jpeg", 1000)).rejects.toThrow(/when you hand over/); // not collected yet
-      await logistics.confirmPickup(rider, reference, pickupCode!, "req");
-      const code = await dropoffCodeOf(reference);
-
-      // No photo: refused, and no code attempt is used up.
-      await expect(logistics.confirmDropoff(rider, reference, code, "req", null)).rejects.toThrow(/photo of the receiver/);
-      // Someone else can't get an upload link for this job.
-      const stranger = await makeRider();
-      await expect(logistics.startDeliveryPhotoUpload(stranger, reference, "image/jpeg", 1000)).rejects.toThrow();
-      // A link was made but nothing arrived: still refused. A path for another delivery: refused.
-      const { path } = await logistics.startDeliveryPhotoUpload(rider, reference, "image/jpeg", 120_000);
-      await expect(logistics.confirmDropoff(rider, reference, code, "req", path)).rejects.toThrow(/photo of the receiver/);
-      await expect(logistics.confirmDropoff(rider, reference, code, "req", `00000000-0000-0000-0000-000000000000/x.jpg`)).rejects.toThrow(/photo of the receiver/);
-      storage.uploaded.set(path, { size: 120_000, mimeType: "image/jpeg" });
-      await logistics.confirmDropoff(rider, reference, code, "req", path);
-
-      const [proof] = await sql<{ photo_path: string | null; otp_verified: boolean }[]>`
-        select p.photo_path, p.otp_verified from logistics.proof_of_delivery p join logistics.deliveries d on d.id = p.delivery_id where d.reference = ${reference}`;
-      expect(proof).toEqual({ photo_path: path, otp_verified: true });
-      // The business sees it; the rider (or another business) doesn't.
-      expect((await logistics.getOrganizationDelivery(owner, orgId, reference)).hasPhoto).toBe(true);
-      expect(await logistics.deliveryPhotoUrl(owner, reference)).toContain("storage.test/view/");
-      await expect(logistics.deliveryPhotoUrl(rider, reference)).rejects.toThrow();
-      // After 90 days it is no longer shown.
-      await sql`update logistics.proof_of_delivery set captured_at = now() - interval '91 days' where photo_path = ${path}`;
-      expect(await logistics.deliveryPhotoUrl(owner, reference)).toBeNull();
-      expect((await logistics.getOrganizationDelivery(owner, orgId, reference)).hasPhoto).toBe(false);
-      await logistics.setRiderOnline(rider, false, "req");
-    } finally {
-      storage.photosOn = false;
-    }
   });
 
   it("lets a rider hand a job back before pickup, and a business cancel", async () => {

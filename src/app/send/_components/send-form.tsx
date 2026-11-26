@@ -4,7 +4,7 @@ import { useActionState, useEffect, useLayoutEffect, useRef, useState } from "re
 import type { HomeAddress } from "@/modules/orders";
 import type { Circle } from "@/platform/maps";
 import { format, fromDto } from "@/platform/money";
-import { Alert, Button, Field, FormProblems, LocationPicker } from "@/ui";
+import { Alert, Button, Field, LocationPicker } from "@/ui";
 import { searchPlacesAction } from "../../_lib/place-actions";
 import { placeSendAction, quoteSendAction, type SendState } from "../actions";
 
@@ -257,7 +257,6 @@ export function SendForm({ area, defaultName, defaultPhone = "", home = null }: 
           </section>
         )}
       </section>
-      <FormProblems />
     </form>
   );
 }

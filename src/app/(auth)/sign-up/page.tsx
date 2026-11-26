@@ -11,8 +11,7 @@ export const metadata: Metadata = { title: "Create an account" };
 
 /** Step 1: what do you want to do? Step 2: create the account for that. */
 export default async function SignUpPage({ searchParams }: PageProps<"/sign-up">) {
-  // If the login service is slow, show the page as signed out instead of waiting.
-  if (await getSession().catch(() => null)) redirect("/home");
+  if (await getSession()) redirect("/home");
   const { as } = await searchParams;
 
   if (!isSignUpRole(as)) {

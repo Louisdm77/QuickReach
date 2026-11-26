@@ -8,6 +8,24 @@ not) is in [STATUS.md](STATUS.md); the rules are in
 
 Last updated: 25 November 2026.
 
+## 26 November 2026, 13:00: ROLLED BACK at the owner's request (read first)
+
+The owner asked to go back to the version that was working. The code is now
+exactly 0d08d47 (25 Nov morning, before that session) plus only the security
+update (package.json and package-lock.json from b31966b: Next.js 16.4.6, sharp,
+zod, source-map-js). Everything below from 25 and 26 Nov is in history and can
+be brought back one piece at a time, each only with the owner's go-ahead:
+forms point to missing fields (a11af60), notifications and bell (9372d02),
+database time limits (2cafd21), proof-of-delivery photo (14b7393, plus its
+migration 20261126002300, removed from the repo; if the owner ran it on
+Supabase, the delivery-photos bucket exists and is unused), login service
+time limit (80bb1bf), fresh connections after an idle pause (36947a4).
+
+The freeze evidence gathered (below) still stands: pg_stat_activity during a
+freeze showed an app connection "active" in ClientRead for minutes. If the
+rolled-back version freezes too, that confirms it is not caused by any of the
+new features, and 36947a4 is the first thing to bring back.
+
 ## 26 November 2026 (later): the freezes, cause found (dead connections)
 
 The login-service fix below did NOT stop the freezes (no "login service" lines

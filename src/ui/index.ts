@@ -3,7 +3,6 @@ export { Button, buttonClasses } from "./button";
 export { AuthShell, Card } from "./card";
 export { Field } from "./field";
 export { SubmitButton } from "./submit-button";
-export { FormProblems } from "./form-problems";
 export { LocationPicker, parseCoordinates } from "./location-picker";
 export { BusinessBadge, Checkbox, SelectField, StatusBadge } from "./select";
 export { DeliveryProgress, DeliveryStatusBadge, deliveryStatusLabel } from "./delivery-status";

@@ -13,7 +13,6 @@ import { referenceCode } from "@/platform/ids";
 import { applyBasisPoints, type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money";
 import { twoDifferentCodes } from "./codes";
 import { type DeliveryPaymentInfo, deliveryPaymentInfo, paymentsRequired } from "./delivery-payment";
-import { hasDeliveryPhoto } from "./delivery-photos";
 import { offerToNearest } from "./auto-dispatch";
 import { notifyDeliveryReleased } from "./notify";
 import { type LivePosition, riderPositionFor } from "./tracking";
@@ -378,8 +377,6 @@ export type DeliveryDetail = DeliverySummary & {
   dropoffCode: string | null;
   /** The rider couldn't hand it over: why (shown while waiting, coming back, and once returned). */
   missed: { reason: string; at: Date } | null;
-  /** The rider's proof-of-delivery photo can be viewed (/deliveries/<reference>/photo). */
-  hasPhoto: boolean;
   stops: { kind: string; line1: string; area: string | null; landmark: string | null; instructions: string | null; contactName: string; contactPhone: string; latitude: number; longitude: number }[];
   history: { status: string; event: string; at: Date }[];
   breakdown: { label: string; amount: MoneyDto }[];
@@ -457,7 +454,6 @@ export async function deliveryDetail(deliveryId: string): Promise<DeliveryDetail
       d.missed_reason && d.missed_at && ["failed", "returning", "returned"].includes(d.status)
         ? { reason: MISSED_REASONS[d.missed_reason as MissedReason] ?? d.missed_reason, at: d.missed_at }
         : null,
-    hasPhoto: d.status === "delivered" && (await hasDeliveryPhoto(d.id)),
     stops: [...stops],
     history: [...history],
     breakdown: (d.breakdown?.lines ?? []).map((l) => ({ label: l.label, amount: { amount_minor: l.amount_minor, currency } })),

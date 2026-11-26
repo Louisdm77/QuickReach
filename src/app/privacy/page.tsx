@@ -21,10 +21,6 @@ export default function PrivacyPage() {
           <li>Orders and payments: what you ordered, amounts, and payment status. Card details are handled by Paystack; we never see or store your card number.</li>
           <li>Riders: identity and vehicle details you give us, and your location while you are online, so we can offer you nearby jobs and show progress to customers.</li>
           <li>Businesses: business name, branches, opening hours, products and payout details.</li>
-          <li>
-            Receivers: when a rider hands over a package, they take a photo of you holding it, after asking you. If you say no, they photograph the package in your
-            hands instead. Only the sender and Deliverr can see it, as proof of delivery.
-          </li>
           <li>Messages you send us through Help, and basic technical logs (for example the time of a request) used to keep the service safe and working.</li>
         </ul>
       </section>
@@ -57,7 +53,6 @@ export default function PrivacyPage() {
         <p>
           We keep your account details while your account is open. Order, delivery and payment records are kept for as long as the law requires for tax and
           accounting. For riders we keep only the latest location, which is replaced each time it updates; we don&apos;t keep a trail of where you have been.
-          Delivery photos can be seen for 90 days.
         </p>
       </section>
       <section>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { Alert, Button, Field, FormProblems, SelectField } from "@/ui";
+import { Alert, Button, Field, SelectField } from "@/ui";
 import type { FormState } from "../_lib/form-state";
 
 type Action = (prev: FormState, form: FormData) => Promise<FormState>;
@@ -44,7 +44,6 @@ export function BankAccountForm({ action, banks, hasAccount }: { action: Action;
       <Button type="submit" disabled={pending}>
         {pending ? "Checking with your bank..." : "Save bank account"}
       </Button>
-      <FormProblems />
     </form>
   );
 }
@@ -60,7 +59,6 @@ export function WithdrawForm({ action, available }: { action: Action; available:
       <Button type="submit" disabled={pending}>
         {pending ? "Sending..." : "Withdraw to my bank"}
       </Button>
-      <FormProblems />
     </form>
   );
 }

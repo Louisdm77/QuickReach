@@ -9,8 +9,6 @@ import { supabaseServer } from "../supabase";
  * these helpers act as the signed-in person, so those rules always apply.
  */
 export const RIDER_DOCUMENTS_BUCKET = "rider-documents";
-/** Riders' proof-of-delivery photos (the receiver with the package). */
-export const DELIVERY_PHOTOS_BUCKET = "delivery-photos";
 
 export class StorageError extends Error {
   override name = "StorageError";
@@ -40,12 +38,4 @@ export async function storedObject(sql: Sql | Tx, bucket: string, path: string):
     from storage.objects where bucket_id = ${bucket} and name = ${path}`;
   if (!row) return null;
   return { size: Number(row.size ?? 0), mimeType: row.mime ?? "application/octet-stream" };
-}
-
-/** Whether a storage bucket has been set up (its migration has run on Supabase). */
-export async function bucketExists(sql: Sql | Tx, bucket: string): Promise<boolean> {
-  const [exists] = await sql<{ ok: boolean }[]>`select to_regclass('storage.buckets') is not null as ok`;
-  if (!exists?.ok) return false;
-  const [row] = await sql<{ ok: boolean }[]>`select exists (select 1 from storage.buckets where id = ${bucket}) as ok`;
-  return row?.ok ?? false;
 }

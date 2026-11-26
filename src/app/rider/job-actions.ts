@@ -18,7 +18,6 @@ import {
   reportCantDeliver,
   reportRiderPosition,
   setRiderOnline,
-  startDeliveryPhotoUpload,
   startReturn,
 } from "@/modules/logistics/server";
 import { MISSED_REASONS } from "@/modules/logistics";
@@ -31,12 +30,7 @@ import { sendTextsSoon } from "../_lib/send-texts";
  * re-checks that the job belongs to (or is open to) the signed-in rider.
  */
 async function run(operation: string, work: (actor: NonNullable<Awaited<ReturnType<typeof getActor>>>, requestId: string) => Promise<void>, message?: string): Promise<FormState> {
-  let actor: Awaited<ReturnType<typeof getActor>>;
-  try {
-    actor = await getActor();
-  } catch (error) {
-    return errorToFormState(error, { operation }); // the login service was slow: "try again"
-  }
+  const actor = await getActor();
   if (!actor) return { error: "Please sign in again." };
   try {
     await work(actor, await currentRequestId());
@@ -80,10 +74,9 @@ export async function confirmDropoffAction(_prev: FormState, form: FormData): Pr
   const code = readCode(form);
   if (!code) return { fieldErrors: { code: "Enter the 4-digit delivery code." } };
   const ref = reference(form);
-  const photo = formText(form, "photo") || null;
   sendTextsSoon(); // tells the customer (and the shop) it was delivered
   const result = await run("rider_confirm_dropoff", async (actor, rid) => {
-    await confirmDropoff(actor, ref, code, rid, photo);
+    await confirmDropoff(actor, ref, code, rid);
   });
   // The job card disappears once it's done, so show the result on the page itself.
   if (result.ok) redirect(`/rider?delivered=${encodeURIComponent(ref)}` as Route);
@@ -133,7 +126,7 @@ export async function releaseJobAction(_prev: FormState, form: FormData): Promis
  * Plain values only; the service checks the rider, the time and the numbers.
  */
 export async function reportLocationAction(report: { latitude: number; longitude: number; accuracyM: number | null; headingDeg: number | null; speedKmh: number | null; recordedAt: number }): Promise<{ ok: boolean }> {
-  const actor = await getActor().catch(() => null); // slow login service: skip this report, the next one follows
+  const actor = await getActor();
   if (!actor?.driverId) return { ok: false };
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
   const latitude = num(report?.latitude);
@@ -152,20 +145,5 @@ export async function reportLocationAction(report: { latitude: number; longitude
     return { ok: stored };
   } catch {
     return { ok: false };
-  }
-}
-
-/** A one-time link to upload the proof-of-delivery photo for the rider's current job. */
-export async function startDeliveryPhotoUploadAction(
-  ref: string,
-  mimeType: string,
-  size: number,
-): Promise<{ ok: true; uploadUrl: string; path: string } | { ok: false; error: string }> {
-  try {
-    const actor = await getActor();
-    if (!actor) return { ok: false, error: "Please sign in again." };
-    return { ok: true, ...(await startDeliveryPhotoUpload(actor, String(ref), String(mimeType), Number(size))) };
-  } catch (error) {
-    return { ok: false, error: errorToFormState(error, { operation: "rider_delivery_photo" }).error ?? "The photo didn't upload. Please try again." };
   }
 }
