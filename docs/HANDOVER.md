@@ -8,6 +8,24 @@ not) is in [STATUS.md](STATUS.md); the rules are in
 
 Last updated: 25 November 2026.
 
+## 26 November 2026: the freezes, likely cause found
+
+The freeze came back on 26 Nov (11:50 to 12:01) during a live delivery test
+(rider and sender pages open). Vercel logs: only "Task timed out after 60
+seconds", no database errors; a pg_stat_activity snapshot showed the database
+idle. Every other outside call (Paystack, SMS, maps, push) had a time limit;
+the Supabase login check (getClaims in src/proxy.ts and getSession) had none,
+and supabase-js also retries a failed session refresh for up to 30 s. A stall
+in Supabase Auth (free plan, small machine) therefore hung every signed-in
+page while the database sat idle; public pages kept working; a redeploy
+"fixed" it. Fix (src/platform/supabase/auth-fetch.ts): 5 s limit per call to
+the login service, an overall deadline (proxy 3 s, page 6 s, then "try
+again"), public pages treat a slow check as signed out, and every slow or
+failed call is logged ("Supabase login service" in Vercel logs). Verified by
+running the built app against a login service that never answers. If freezes
+continue, search the Vercel logs for "login service". Notifications (eb58da4
+revert) can be brought back once this has held for a while.
+
 ## 25 November 2026 (latest session): read this first
 
 Shipped and live: forms point to what is missing (a11af60); security update

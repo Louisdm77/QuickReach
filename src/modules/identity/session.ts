@@ -4,9 +4,14 @@ import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import type { Actor } from "@/modules/access";
 import { db } from "@/platform/db";
-import { supabaseServer } from "@/platform/supabase";
+import { AppError } from "@/platform/errors";
+import { AuthDeadlineError, supabaseServer, withinDeadline } from "@/platform/supabase";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { buildActor, mfaVerifiedAtFromClaims } from "./actor";
 import { loadActorRows } from "./actor-repository";
+
+/** Longest a page waits to learn who is signed in before showing "try again". */
+export const SESSION_CHECK_DEADLINE_MS = 6_000;
 
 export type Session = {
   userId: string;
@@ -23,7 +28,14 @@ export type Session = {
  */
 export const getSession = cache(async (): Promise<Session | null> => {
   const supabase = await supabaseServer();
-  const { data, error } = await supabase.auth.getClaims();
+  // The login service was slow or unreachable: say "try again" rather than
+  // treating the person as signed out (which would send them to sign in).
+  const unavailable = (cause: unknown) =>
+    new AppError("integration", "auth.unavailable", "We couldn't check that you're signed in. Please try again in a moment.", { cause });
+  const { data, error } = await withinDeadline(supabase.auth.getClaims(), SESSION_CHECK_DEADLINE_MS, "session check").catch((e: unknown) => {
+    throw e instanceof AuthDeadlineError ? unavailable(e) : e;
+  });
+  if (error && isAuthRetryableFetchError(error)) throw unavailable(error);
   if (error || !data?.claims?.sub) return null;
   const claims = data.claims as { sub: string; email?: string; aal?: string; amr?: unknown };
   return {

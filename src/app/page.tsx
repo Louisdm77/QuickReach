@@ -7,7 +7,8 @@ import { RiderWithParcel, ShoppingBag } from "./_components/illustrations";
 import { LegalLinks } from "./_components/legal-page";
 
 export default async function LandingPage() {
-  if (await getSession()) redirect("/home");
+  // If the login service is slow, show the page as signed out instead of waiting.
+  if (await getSession().catch(() => null)) redirect("/home");
   return (
     <div className="flex min-h-full flex-1 flex-col bg-surface">
       <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-4">
