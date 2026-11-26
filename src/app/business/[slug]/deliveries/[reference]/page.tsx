@@ -100,6 +100,11 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
         </Alert>
       )}
       {d.missed && d.status === "returned" && <Alert tone="info" title="Returned to you">It couldn&apos;t be delivered: {d.missed.reason.toLowerCase()}.</Alert>}
+      {d.hasPhoto && (
+        <a href={`/deliveries/${d.reference}/photo`} target="_blank" rel="noopener" className="font-bold text-primary underline">
+          See the delivery photo
+        </a>
+      )}
 
       {d.pickupCode && (
         <Card className="flex flex-col gap-1">

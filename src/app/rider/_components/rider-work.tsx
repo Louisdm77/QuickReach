@@ -17,7 +17,7 @@ import {
 } from "../job-actions";
 import { ActionButton, AutoRefresh, SecondsLeft } from "../../_components/action-button";
 import { EmptyBox } from "../../_components/illustrations";
-import { CantDeliverForm, CodeForm, ReleaseForm } from "./job-forms";
+import { CantDeliverForm, CodeForm, DropoffForm, ReleaseForm } from "./job-forms";
 import { LocationReporter } from "./location-reporter";
 
 const missedReasons = Object.entries(MISSED_REASONS).map(([value, label]) => ({ value, label }));
@@ -28,7 +28,7 @@ const minutesAgo = (d: Date) => Math.max(0, Math.round((Date.now() - d.getTime()
 const reasons = Object.entries(RELEASE_REASONS).map(([value, label]) => ({ value, label }));
 
 /** Server-rendered rider work area: online switch, open jobs, and the current job step by step. */
-export function RiderWork({ dashboard }: { dashboard: RiderDashboard }) {
+export function RiderWork({ dashboard, photoRequired = false }: { dashboard: RiderDashboard; photoRequired?: boolean }) {
   const { online, activeJob, openJobs, cityOpen, completedToday } = dashboard;
   return (
     <div className="flex flex-col gap-5">
@@ -72,7 +72,7 @@ export function RiderWork({ dashboard }: { dashboard: RiderDashboard }) {
         )}
       </section>
 
-      {activeJob ? <ActiveJob job={activeJob} /> : online && <OpenJobs jobs={openJobs} />}
+      {activeJob ? <ActiveJob job={activeJob} photoRequired={photoRequired} /> : online && <OpenJobs jobs={openJobs} />}
     </div>
   );
 }
@@ -163,7 +163,7 @@ function StopCard({ title, stop, showNote }: { title: string; stop: RiderJob["pi
   );
 }
 
-function ActiveJob({ job }: { job: RiderJob }) {
+function ActiveJob({ job, photoRequired }: { job: RiderJob; photoRequired: boolean }) {
   if (job.status === "returning") return <ReturningJob job={job} />;
   const collecting = job.status === "assigned" || job.status === "at_pickup";
   const locked = job.codeAttemptsLeft <= 0;
@@ -235,13 +235,7 @@ function ActiveJob({ job }: { job: RiderJob }) {
             </Alert>
           ) : (
             <Card>
-              <CodeForm
-                action={confirmDropoffAction}
-                reference={job.reference}
-                label="Delivery code"
-                hint="Ask the customer for their 4-digit delivery code, then hand over the package."
-                button="Confirm delivery"
-              />
+              <DropoffForm action={confirmDropoffAction} reference={job.reference} photoRequired={photoRequired} />
             </Card>
           )}
           {job.status === "failed" && job.missed ? (

@@ -8,6 +8,7 @@ import { type CurrencyCode, money, type MoneyDto } from "@/platform/money";
 import type { DeliveryStatus } from "./delivery-machine";
 import { sendRefundAfterCancel, settleOnCancel } from "./delivery-payment";
 import { advanceDispatch, offerToNearest } from "./auto-dispatch";
+import { requirePhoto } from "./delivery-photos";
 import { notifyPickedUp, pushDeliveryStage } from "./notify";
 import { MISSED_REASONS, type MissedReason, returnAllowedAt } from "./missed";
 import { onOrderDelivered, onOrderPickedUp, onOrderReturned } from "./order-deliveries";
@@ -370,14 +371,18 @@ export async function confirmPickup(actor: Actor, reference: string, code: strin
   if (!result.ok) codeError(result, "the business");
 }
 
-/** Hand over the package: the recipient tells the rider the delivery code. */
-/** Returns what the rider earned for the job. */
-export async function confirmDropoff(actor: Actor, reference: string, code: string, requestId: string): Promise<{ pay: MoneyDto | null }> {
+/**
+ * Hand over the package: the recipient tells the rider the delivery code, and
+ * (once delivery photos are set up) the rider has uploaded a photo of the
+ * receiver with the package. Returns what the rider earned for the job.
+ */
+export async function confirmDropoff(actor: Actor, reference: string, code: string, requestId: string, photoPath: string | null = null): Promise<{ pay: MoneyDto | null }> {
   const driverId = requireRiderId(actor);
   const result = await withTransaction<CodeResult>({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
     const d = await lockOwnJob(tx, actor, reference);
     if (d.status === "delivered") return { ok: true };
     if (d.status !== "picked_up" && d.status !== "in_transit" && d.status !== "failed") throw ConflictError("job.wrong_step", "Collect the package with the pickup code first.");
+    const photo = await requirePhoto(tx, d.id, photoPath);
     const [c] = await tx<{ dropoff_code: string; dropoff_attempts: number }[]>`
       select dropoff_code, dropoff_attempts from logistics.delivery_codes where delivery_id = ${d.id} for update`;
     if (!c) throw new AppError("internal", "job.code_missing", "This job has no delivery code. Call Deliverr.");
@@ -390,8 +395,8 @@ export async function confirmDropoff(actor: Actor, reference: string, code: stri
       update logistics.delivery_stops set arrived_at = coalesce(arrived_at, now()), completed_at = now()
       where delivery_id = ${d.id} and kind = 'dropoff' returning contact_name as name`;
     await tx`
-      insert into logistics.proof_of_delivery (delivery_id, organization_id, method, otp_verified, recipient_name, captured_by_driver_id)
-      values (${d.id}, ${d.organization_id}, 'otp', true, ${stop?.name ?? null}, ${driverId})`;
+      insert into logistics.proof_of_delivery (delivery_id, organization_id, method, otp_verified, photo_path, recipient_name, captured_by_driver_id)
+      values (${d.id}, ${d.organization_id}, 'otp', true, ${photo}, ${stop?.name ?? null}, ${driverId})`;
     await tx`
       update logistics.delivery_assignments set status = 'completed', ended_at = now()
       where delivery_id = ${d.id} and driver_id = ${driverId} and status = 'accepted'`;
@@ -401,7 +406,7 @@ export async function confirmDropoff(actor: Actor, reference: string, code: stri
     await onOrderDelivered(tx, d.id);
     const [pay] = await tx<{ pay: bigint | null; currency: string }[]>`select rider_pay_minor as pay, currency from logistics.deliveries where id = ${d.id}`;
     if (pay?.pay) await recordRiderEarning(tx, { deliveryId: d.id, driverId, pay: money(pay.pay, pay.currency as CurrencyCode) });
-    await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.delivered", resourceType: "delivery", resourceId: d.id, after: { proof: "otp" } });
+    await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.delivered", resourceType: "delivery", resourceId: d.id, after: { proof: photo ? "otp+photo" : "otp" } });
     const eventId = await emitEvent(tx, { type: "delivery.delivered", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
     await pushDeliveryStage(tx, d.id, "delivered", eventId);
     return { ok: true };

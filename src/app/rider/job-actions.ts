@@ -18,6 +18,7 @@ import {
   reportCantDeliver,
   reportRiderPosition,
   setRiderOnline,
+  startDeliveryPhotoUpload,
   startReturn,
 } from "@/modules/logistics/server";
 import { MISSED_REASONS } from "@/modules/logistics";
@@ -74,9 +75,10 @@ export async function confirmDropoffAction(_prev: FormState, form: FormData): Pr
   const code = readCode(form);
   if (!code) return { fieldErrors: { code: "Enter the 4-digit delivery code." } };
   const ref = reference(form);
+  const photo = formText(form, "photo") || null;
   sendTextsSoon(); // tells the customer (and the shop) it was delivered
   const result = await run("rider_confirm_dropoff", async (actor, rid) => {
-    await confirmDropoff(actor, ref, code, rid);
+    await confirmDropoff(actor, ref, code, rid, photo);
   });
   // The job card disappears once it's done, so show the result on the page itself.
   if (result.ok) redirect(`/rider?delivered=${encodeURIComponent(ref)}` as Route);
@@ -145,5 +147,20 @@ export async function reportLocationAction(report: { latitude: number; longitude
     return { ok: stored };
   } catch {
     return { ok: false };
+  }
+}
+
+/** A one-time link to upload the proof-of-delivery photo for the rider's current job. */
+export async function startDeliveryPhotoUploadAction(
+  ref: string,
+  mimeType: string,
+  size: number,
+): Promise<{ ok: true; uploadUrl: string; path: string } | { ok: false; error: string }> {
+  const actor = await getActor();
+  if (!actor) return { ok: false, error: "Please sign in again." };
+  try {
+    return { ok: true, ...(await startDeliveryPhotoUpload(actor, String(ref), String(mimeType), Number(size))) };
+  } catch (error) {
+    return { ok: false, error: errorToFormState(error, { operation: "rider_delivery_photo" }).error ?? "The photo didn't upload. Please try again." };
   }
 }

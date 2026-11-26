@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { VEHICLE_LABELS, type VehicleType } from "@/modules/fleet";
 import { getMyRiderProfile, myDocuments } from "@/modules/fleet/server";
 import { getActor, requireSession } from "@/modules/identity/server";
-import { getRiderDashboard, HANDED_BACK_HIDDEN_MIN } from "@/modules/logistics/server";
+import { deliveryPhotosRequired, getRiderDashboard, HANDED_BACK_HIDDEN_MIN } from "@/modules/logistics/server";
 import { pushPublicKey } from "@/modules/notifications/server";
 import { getRiderEarnings } from "@/modules/payments/server";
 import { format, fromDto } from "@/platform/money";
@@ -23,7 +23,9 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
   const [profile, query] = await Promise.all([getMyRiderProfile(session.userId), searchParams]);
   if (!profile || profile.status === "offboarded") redirect("/rider/apply");
   const actor = profile.status === "active" ? await getActor() : null;
-  const [dashboard, earnings] = actor ? await Promise.all([getRiderDashboard(actor), getRiderEarnings(actor)]) : [null, null];
+  const [dashboard, earnings, photoRequired] = actor
+    ? await Promise.all([getRiderDashboard(actor), getRiderEarnings(actor), deliveryPhotosRequired().catch(() => false)])
+    : [null, null, false];
   const pushKey = actor ? await pushPublicKey().catch(() => null) : null;
   const justDelivered = typeof query.delivered === "string" ? earnings?.completed.find((c) => c.reference === query.delivered) : undefined;
   const vehicle = profile.vehicle;
@@ -99,7 +101,7 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
           <span className="text-sm font-semibold text-primary">Earnings →</span>
         </Link>
       )}
-      {dashboard && <RiderWork dashboard={dashboard} />}
+      {dashboard && <RiderWork dashboard={dashboard} photoRequired={photoRequired} />}
 
       {profile.status === "active" && (
         <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-4">

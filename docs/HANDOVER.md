@@ -45,6 +45,15 @@ APP_ENV "staging", and DATABASE_URL uses the session pooler (5432; the code
 switches it to 6543). Ask the owner to set APP_ENV=production and a 6543
 DATABASE_URL in Vercel (never paste values in chat).
 
+26 Nov: proof-of-delivery photos shipped (rider photo of the receiver with the
+package + code; sender/business + staff see it for 90 days). Needs migration
+20261126002300 run with the "Deploy database migrations" workflow before it
+switches on. Photo files are hidden after 90 days but not deleted (needs the
+Supabase service role key; ask the owner). The owner also wants the delivery
+code removed from the tracking link and sent only by SMS once Termii is set
+up (no SMS provider yet), and the business page wording fixed ("we also text
+it to them" is not true without Termii).
+
 Also open: admins blocking/unblocking any account (owner chose block only, no
 delete). The mobile repo (quickreach-mobile) is a mock-up that does not start:
 missing ProfileScreen, a bad import in TrackingScreen, react-native-screens
