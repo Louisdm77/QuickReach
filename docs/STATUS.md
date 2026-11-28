@@ -1,6 +1,6 @@
 # Build status
 
-Last updated: 28 September 2026, Google and Apple sign-in, new brand mark.
+Last updated: 28 November 2026, Account keeps its header while loading. Previously: 28 September 2026, Google and Apple sign-in, new brand mark.
 
 > 30 Sept 2026: the code was rolled back to 29 Sept at the owner's request. Everything below is the 29 Sept state. See HANDOVER.md, "Rollback".
 

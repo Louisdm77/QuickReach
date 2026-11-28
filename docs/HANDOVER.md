@@ -8,6 +8,13 @@ not) is in [STATUS.md](STATUS.md); the rules are in
 
 Last updated: 25 November 2026.
 
+## 28 November 2026
+
+Account now has a layout (src/app/account/layout.tsx) holding its header, so the
+header stays on screen while the page loads (it used to go blank with only
+the spinner). Header data (area, tabs) is worked out there; AREA moved to
+account/area.ts. Nothing else changed since the rollback below.
+
 ## 26 November 2026, 13:00: ROLLED BACK at the owner's request (read first)
 
 The owner asked to go back to the version that was working. The code is now

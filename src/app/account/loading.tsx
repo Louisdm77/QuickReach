@@ -1,9 +1,6 @@
 import { PageLoading } from "../_components/page-loading";
 
+/** Shown under the Account header (kept by the layout) while the page loads. */
 export default function Loading() {
-  return (
-    <div className="mx-auto w-full max-w-2xl px-4 py-6">
-      <PageLoading />
-    </div>
-  );
+  return <PageLoading />;
 }

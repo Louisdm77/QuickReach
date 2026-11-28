@@ -138,8 +138,13 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const { default: Branches } = await import("./business/[slug]/branches/page");
     expect(await render(Branches({ params: Promise.resolve({ slug }) } as never))).toContain("Beside the bank");
     const { default: Account } = await import("./account/page");
+    const { default: AccountLayout } = await import("./account/layout");
     const account = await render(Account({ searchParams: Promise.resolve({}) } as never));
     expect(account).toContain("Business");
+    // The Account frame shows the business header, kept on screen while the page loads.
+    const frame = await render(AccountLayout({ children: "page" } as never));
+    expect(frame).toContain(">Business<");
+    expect(frame).toContain('href="/home"');
 
     // One role per account: the owner can't also apply as a rider.
     const { default: RiderApply } = await import("./rider/apply/page");
@@ -199,6 +204,8 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     expect(await render(RiderApply())).toContain("This is a Deliverr admin account");
     const { default: Account } = await import("./account/page");
     expect(await render(Account({ searchParams: Promise.resolve({}) } as never))).toContain("Deliverr admin");
+    const { default: AccountLayout } = await import("./account/layout");
+    expect(await render(AccountLayout({ children: "page" } as never))).toContain(">Admin<");
   });
 
   it("the business requests a delivery and sees its progress", async () => {

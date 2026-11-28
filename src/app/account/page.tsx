@@ -10,16 +10,12 @@ import { db } from "@/platform/db";
 import { supabaseServer } from "@/platform/supabase";
 import { Alert, buttonClasses, Card, SubmitButton } from "@/ui";
 import { signOutAction } from "../(auth)/actions";
-import { AppShell, type Area, PageTitle } from "../_components/app-shell";
-import { customerTabs, riderTabs } from "../_components/area-tab-counts";
+import { PageTitle } from "../_components/app-shell";
 import { helpCount } from "../_components/help-count";
 import { PushToggle } from "../_components/push-toggle";
 import { updateBusinessAction, updateProfileAction } from "./actions";
+import { AREA } from "./area";
 import { DetailsForm } from "./profile-forms";
-
-async function riderApproved(userId: string): Promise<boolean> {
-  return (await getMyRiderProfile(userId))?.status === "active";
-}
 
 async function firstBusiness(actor: NonNullable<Awaited<ReturnType<typeof getActor>>>, userId: string) {
   const mine = (await listMyBusinesses(userId)).filter((b) => b.status !== "closed");
@@ -28,13 +24,6 @@ async function firstBusiness(actor: NonNullable<Awaited<ReturnType<typeof getAct
 
 export const metadata: Metadata = { title: "Account" };
 
-
-const AREA: Record<"staff" | "business" | "rider" | "customer", { area: Area; home: string; label: string; kind: string }> = {
-  staff: { area: "Admin", home: "/ops", label: "Back to admin", kind: "Deliverr admin" },
-  business: { area: "Business", home: "/home", label: "Back to your business", kind: "Business" },
-  rider: { area: "Rider", home: "/rider", label: "Back to rider page", kind: "Rider" },
-  customer: { area: "Shop", home: "/shop", label: "Back to the shop", kind: "Customer" },
-};
 
 const NOTIFY_REASON: Record<"staff" | "business" | "rider" | "customer", string> = {
   staff: "Get an alert on this device when something needs Deliverr's attention.",
@@ -61,13 +50,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
   ]);
 
   return (
-    <AppShell
-      {...(info ? { area: info.area } : {})}
-      homeHref={info?.home ?? "/start"}
-      help={role !== "staff"}
-      helpCount={unreadHelp}
-      {...(role === "customer" ? { tabs: await customerTabs(actor) } : role === "rider" && (await riderApproved(session.userId)) ? { tabs: await riderTabs(actor) } : {})}
-    >
+    <>
       <PageTitle back={{ href: info?.home ?? "/start", label: info?.label ?? "Back" }}>Account</PageTitle>
       {params.password_updated && <Alert tone="success">Your password has been updated.</Alert>}
 
@@ -191,7 +174,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
           Sign out
         </SubmitButton>
       </form>
-    </AppShell>
+    </>
   );
 }
 
