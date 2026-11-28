@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getActor } from "@/modules/identity/server";
-import { acceptOrder, markOrderReady, rejectOrder } from "@/modules/orders/server";
+import { acceptOrder, markOrderReady, newShopOrders, rejectOrder } from "@/modules/orders/server";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText } from "../_lib/form-state";
 import { sendTextsSoon } from "../_lib/send-texts";
@@ -49,4 +49,18 @@ export async function orderReadyAction(organizationId: string, slug: string, _pr
   revalidatePath(`/business/${slug}/orders`);
   revalidatePath(`/business/${slug}`);
   return { ok: true };
+}
+
+/**
+ * The quick check the business pages make every 20 seconds: new orders
+ * waiting to be accepted. Never throws (a failed check just waits for the next).
+ */
+export async function checkNewOrdersAction(organizationId: string): Promise<{ count: number; newest: string | null; newestAt: string | null } | null> {
+  try {
+    const actor = await getActor();
+    if (!actor) return null;
+    return await newShopOrders(actor, String(organizationId));
+  } catch {
+    return null;
+  }
 }

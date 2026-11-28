@@ -311,6 +311,29 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect(balances.find((b) => b.organizationId === orgId)?.owed.amount_minor).toBe("200000");
   });
 
+  it("tells an open business page about new paid orders (count and newest), and not about older ones", async () => {
+    // Clear what other tests left waiting, so the numbers here are exact.
+    for (const o of await orders.listShopOrders(owner, orgId)) if (o.stage === "awaiting_shop") await orders.rejectOrder(owner, orgId, o.reference, "Test clean-up", "req");
+    expect(await orders.newShopOrders(owner, orgId)).toEqual({ count: 0, newest: null, newestAt: null });
+    const { reference: unpaid } = await orders.placeOrder(customer, (await orders.quoteOrder(customer, checkout(1), "req")).quoteId, checkout(1), "req");
+    expect((await orders.newShopOrders(owner, orgId)).count).toBe(0); // not paid: not waiting for the shop
+    const first = await placePaid(customer, 1);
+    await sql`update commerce.orders set placed_at = now() - interval '1 minute' where reference = ${first.reference}`;
+    const second = await placePaid(customer, 1);
+    const both = await orders.newShopOrders(owner, orgId);
+    expect(both).toMatchObject({ count: 2, newest: second.reference });
+    // Accepting the newest leaves the older one waiting: it is the "newest" now, but placed earlier, so no new alert.
+    await orders.acceptOrder(owner, orgId, second.reference, 10, "req");
+    const after = await orders.newShopOrders(owner, orgId);
+    expect(after).toMatchObject({ count: 1, newest: first.reference });
+    expect(Date.parse(after.newestAt!)).toBeLessThan(Date.parse(both.newestAt!));
+    // Another business can't look.
+    await expect(orders.newShopOrders(customer, orgId)).rejects.toThrow();
+    await orders.rejectOrder(owner, orgId, first.reference, "Test clean-up", "req");
+    await orders.rejectOrder(owner, orgId, second.reference, "Test clean-up", "req").catch(() => undefined);
+    void unpaid;
+  });
+
   it("refunds the customer in full when the business can't do the order", async () => {
     const { reference } = await placePaid(customer, 1);
     const before = paystack.refunds;

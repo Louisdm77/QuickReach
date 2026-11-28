@@ -637,6 +637,21 @@ export async function countNewShopOrders(actor: Actor, organizationId: string): 
   return row?.n ?? 0;
 }
 
+/**
+ * New orders waiting for the business to accept (paid, not yet accepted):
+ * how many, and the newest one (reference and when it was placed). The business pages check this
+ * every few seconds, to update "Orders (n)" and pop up an alert.
+ */
+export async function newShopOrders(actor: Actor, organizationId: string): Promise<{ count: number; newest: string | null; newestAt: string | null }> {
+  authorize(actor, "orders.view", { organizationId });
+  const [row] = await db()<{ n: number; newest: string | null; newest_at: Date | null }[]>`
+    select count(*)::int as n, (array_agg(o.reference order by o.placed_at desc))[1] as newest, max(o.placed_at) as newest_at
+    from commerce.orders o
+    where o.organization_id = ${organizationId} and o.channel = 'marketplace' and o.status = 'pending'
+      and exists (select 1 from finance.payment_intents i where i.order_id = o.id and i.status = 'successful')`;
+  return { count: row?.n ?? 0, newest: row?.newest ?? null, newestAt: row?.newest_at ? new Date(row.newest_at).toISOString() : null };
+}
+
 /** The customer's orders still on their way (shown beside their Orders tab). */
 export async function countMyLiveOrders(actor: Actor): Promise<number> {
   if (!actor.customerId) return 0;

@@ -5,6 +5,7 @@ export {
   confirmOrderPayment,
   countMyLiveOrders,
   countNewShopOrders,
+  newShopOrders,
   expireUnpaidOrders,
   getMyOrder,
   listMyOrders,

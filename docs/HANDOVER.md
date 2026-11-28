@@ -10,6 +10,13 @@ Last updated: 25 November 2026.
 
 ## 28 November 2026
 
+Businesses see new orders live: NewOrderWatcher (business/_components) in the
+business layout calls checkNewOrdersAction every 20 s (newShopOrders in the
+orders module), refreshes when the count changes and shows a banner for orders
+placed after the newest known one. Owner noted alerts never came because no
+business phone had push turned on (QR-YFJ2MJH is paid and still pending: the
+business's cancel on 25 Nov never saved, during the freeze).
+
 Account now has a layout (src/app/account/layout.tsx) holding its header, so the
 header stays on screen while the page loads (it used to go blank with only
 the spinner). Header data (area, tabs) is worked out there; AREA moved to

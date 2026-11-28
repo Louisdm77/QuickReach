@@ -1,12 +1,13 @@
 import { notFound } from "next/navigation";
 import { getActor, requireSession } from "@/modules/identity/server";
 import { countDeliveriesAwaitingPayment } from "@/modules/logistics/server";
-import { countNewShopOrders } from "@/modules/orders/server";
+import { newShopOrders } from "@/modules/orders/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
 import { isAppError } from "@/platform/errors";
 import { BusinessBadge } from "@/ui";
 import { AppShell } from "../../_components/app-shell";
 import { helpCount } from "../../_components/help-count";
+import { NewOrderWatcher } from "../_components/new-order-watcher";
 
 /** Every business page: the business name and its two tabs. */
 export default async function BusinessLayout({ children, params }: LayoutProps<"/business/[slug]">) {
@@ -20,8 +21,8 @@ export default async function BusinessLayout({ children, params }: LayoutProps<"
   });
   const base = `/business/${business.slug}`;
   // "(n)" beside tabs: new shop orders to accept, deliveries waiting for payment.
-  const [newOrders, unpaid, help] = await Promise.all([
-    countNewShopOrders(actor, business.id).catch(() => 0),
+  const [waiting, unpaid, help] = await Promise.all([
+    newShopOrders(actor, business.id).catch(() => ({ count: 0, newest: null, newestAt: null })),
     countDeliveriesAwaitingPayment(actor, business.id).catch(() => 0),
     helpCount(actor.userId),
   ]);
@@ -38,13 +39,14 @@ export default async function BusinessLayout({ children, params }: LayoutProps<"
       }
       tabs={[
         { href: base, label: "Deliveries", exact: true, alsoFor: [`${base}/deliveries`], icon: "send", count: unpaid },
-        { href: `${base}/orders`, label: "Orders", icon: "orders", count: newOrders },
+        { href: `${base}/orders`, label: "Orders", icon: "orders", count: waiting.count },
         { href: `${base}/products`, label: "Products", icon: "products" },
         { href: `${base}/money`, label: "Money", icon: "wallet" },
         { href: `${base}/branches`, label: "Branches", icon: "branches" },
       ]}
     >
       {children}
+      <NewOrderWatcher organizationId={business.id} slug={business.slug} count={waiting.count} newestAt={waiting.newestAt} />
     </AppShell>
   );
 }
