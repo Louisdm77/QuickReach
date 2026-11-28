@@ -18,6 +18,8 @@ and, for 30 minutes, a "Job QD-... was cancelled by ..." box on the rider page
 that phone). When a business cancels a shop order's delivery, the customer gets
 a "cancelled, full refund" alert (it already cancelled the order and refunded).
 Phone alerts only reach phones with "Get alerts on this phone" turned on.
+Fix (same day): the business and sender cancel actions now call sendTextsSoon();
+before, their alerts sat queued until someone opened a busy page.
 
 Businesses see new orders live: NewOrderWatcher (business/_components) in the
 business layout calls checkNewOrdersAction every 20 s (newShopOrders in the

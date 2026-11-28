@@ -100,6 +100,7 @@ export async function cancelSendAction(_prev: FormState, form: FormData): Promis
   } catch (error) {
     return errorToFormState(error, { operation: "cancel_send" });
   }
+  sendTextsSoon(); // tells the rider
   revalidatePath(`/send/${reference}`);
   return { ok: true };
 }

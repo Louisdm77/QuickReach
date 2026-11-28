@@ -101,6 +101,7 @@ export async function cancelDeliveryAction(organizationId: string, slug: string,
   } catch (error) {
     return errorToFormState(error, { operation: "cancel_delivery" });
   }
+  sendTextsSoon(); // tells the rider (and the customer, for a shop order)
   revalidatePath(`/business/${slug}/deliveries/${reference}`);
   return { ok: true };
 }
