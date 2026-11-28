@@ -17,6 +17,7 @@ import {
 } from "../job-actions";
 import { ActionButton, AutoRefresh, SecondsLeft } from "../../_components/action-button";
 import { EmptyBox } from "../../_components/illustrations";
+import { CancelledNotice } from "./cancelled-notice";
 import { CantDeliverForm, CodeForm, ReleaseForm } from "./job-forms";
 import { LocationReporter } from "./location-reporter";
 
@@ -29,9 +30,10 @@ const reasons = Object.entries(RELEASE_REASONS).map(([value, label]) => ({ value
 
 /** Server-rendered rider work area: online switch, open jobs, and the current job step by step. */
 export function RiderWork({ dashboard }: { dashboard: RiderDashboard }) {
-  const { online, activeJob, openJobs, cityOpen, completedToday } = dashboard;
+  const { online, activeJob, openJobs, cityOpen, completedToday, cancelledJob } = dashboard;
   return (
     <div className="flex flex-col gap-5">
+      {cancelledJob && cancelledJob.reference !== activeJob?.reference && <CancelledNotice {...cancelledJob} />}
       {/* Online and free: job offers last half a minute, so look for them often. */}
       {(online || activeJob) && <AutoRefresh seconds={activeJob ? 30 : 6} />}
       {(online || activeJob) && <LocationReporter />}

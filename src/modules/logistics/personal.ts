@@ -12,6 +12,7 @@ import { referenceCode } from "@/platform/ids";
 import { applyBasisPoints, type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money";
 import { twoDifferentCodes } from "./codes";
 import { confirmChargeByReference, openDeliveryCheckout, type PendingDelivery, paymentsRequired, sendRefundAfterCancel, settleOnCancel } from "./delivery-payment";
+import { pushRiderJobCancelled } from "./notify";
 import { type DeliveryDetail, deliveryDetail } from "./requests";
 import { transition } from "./transitions";
 import type { SendPackageInput } from "./validation";
@@ -256,7 +257,8 @@ export async function cancelMySend(actor: Actor, reference: string, requestId: s
     await tx`update logistics.delivery_assignments set status = 'cancelled', ended_at = now(), responded_at = coalesce(responded_at, now()) where delivery_id = ${d.id} and status in ('accepted', 'offered')`;
     await transition(tx, d.id, "cancel", { status: "cancelled" }, "cancelled_by_sender");
     await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.cancelled_by_sender", resourceType: "delivery", resourceId: d.id, before: { status: d.status } });
-    await emitEvent(tx, { type: "delivery.cancelled", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
+    const eventId = await emitEvent(tx, { type: "delivery.cancelled", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
+    await pushRiderJobCancelled(tx, d.id, "sender", eventId);
     return settleOnCancel(tx, d.id, actor.userId, "Cancelled by the sender before pickup");
   });
   await sendRefundAfterCancel(refund, requestId);

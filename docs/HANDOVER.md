@@ -10,6 +10,15 @@ Last updated: 25 November 2026.
 
 ## 28 November 2026
 
+Cancel alerts: when a job is cancelled (business cancelDelivery, sender
+cancelMySend, admin opsCancelDelivery) the assigned rider gets a
+"rider.job_cancelled" phone alert (pushRiderJobCancelled in logistics/notify.ts)
+and, for 30 minutes, a "Job QD-... was cancelled by ..." box on the rider page
+(getRiderDashboard().cancelledJob, CancelledNotice; OK hides it for that job on
+that phone). When a business cancels a shop order's delivery, the customer gets
+a "cancelled, full refund" alert (it already cancelled the order and refunded).
+Phone alerts only reach phones with "Get alerts on this phone" turned on.
+
 Businesses see new orders live: NewOrderWatcher (business/_components) in the
 business layout calls checkNewOrdersAction every 20 s (newShopOrders in the
 orders module), refreshes when the count changes and shows a banner for orders

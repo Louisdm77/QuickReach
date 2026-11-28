@@ -8,7 +8,7 @@ import { type CurrencyCode, money, type MoneyDto } from "@/platform/money";
 import type { DeliveryStatus } from "./delivery-machine";
 import { sendRefundAfterCancel, settleOnCancel } from "./delivery-payment";
 import { advanceDispatch, offerToNearest } from "./auto-dispatch";
-import { notifyPickedUp, pushDeliveryStage } from "./notify";
+import { type CancelledBy, notifyPickedUp, pushDeliveryStage, pushRiderJobCancelled } from "./notify";
 import { MISSED_REASONS, type MissedReason, returnAllowedAt } from "./missed";
 import { onOrderDelivered, onOrderPickedUp, onOrderReturned } from "./order-deliveries";
 import { type Locked, lockDelivery, transition } from "./transitions";
@@ -77,7 +77,18 @@ export type RiderDashboard = {
   activeJob: RiderJob | null;
   openJobs: OpenJob[];
   completedToday: number;
+  /** A job this rider had accepted that was cancelled in the last CANCELLED_NOTICE_MINUTES. */
+  cancelledJob: { reference: string; by: CancelledBy; at: Date } | null;
 };
+
+/** How long the rider screen keeps saying a job was cancelled. */
+export const CANCELLED_NOTICE_MINUTES = 30;
+
+function cancelledBy(reason: string | null): CancelledBy {
+  if (reason === "cancelled_by_sender") return "sender";
+  if (reason === "cancelled_by_business") return "business";
+  return "deliverr";
+}
 
 export async function setRiderOnline(actor: Actor, online: boolean, requestId: string): Promise<void> {
   authorize(actor, "driver.location.report");
@@ -153,18 +164,27 @@ export async function getRiderDashboard(actor: Actor): Promise<RiderDashboard> {
   const approved = rider.status === "active";
   const online = approved && rider.availability === "online";
   const cityOpen = rider.city_status === "pilot" || rider.city_status === "live";
-  const [activeJob, [{ count } = { count: 0 }]] = await Promise.all([
+  const [activeJob, [{ count } = { count: 0 }], [cancelled]] = await Promise.all([
     approved ? findActiveJob(driverId) : Promise.resolve(null),
     sql<{ count: number }[]>`
       select count(*)::int as count from logistics.deliveries
       where assigned_driver_id = ${driverId} and status = 'delivered'
         and delivered_at >= date_trunc('day', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos'`,
+    sql<{ reference: string; reason: string | null; at: Date }[]>`
+      select d.reference, d.status_changed_at as at,
+             (select h.reason from logistics.delivery_status_history h
+              where h.delivery_id = d.id and h.to_status = 'cancelled' order by h.occurred_at desc limit 1) as reason
+      from logistics.deliveries d
+      where d.assigned_driver_id = ${driverId} and d.status = 'cancelled'
+        and d.status_changed_at > now() - make_interval(mins => ${CANCELLED_NOTICE_MINUTES})
+      order by d.status_changed_at desc limit 1`,
   ]);
+  const cancelledJob = cancelled ? { reference: cancelled.reference, by: cancelledBy(cancelled.reason), at: cancelled.at } : null;
   const looking = online && !activeJob && cityOpen;
   // Offers that ran out move on to the next riders when someone's page loads (there is no background worker).
   if (looking) await advanceDispatch(null, rider.city_id).catch(() => undefined);
   const openJobs = looking ? await listOpenJobs(rider) : [];
-  return { approved, online, cityOpen, activeJob, openJobs, completedToday: count };
+  return { approved, online, cityOpen, activeJob, openJobs, completedToday: count, cancelledJob };
 }
 
 async function listOpenJobs(rider: RiderRow): Promise<OpenJob[]> {
@@ -590,7 +610,11 @@ export async function cancelDelivery(actor: Actor, organizationId: string, refer
       where delivery_id = ${d.id} and status in ('accepted', 'offered')`;
     await transition(tx, d.id, "cancel", { status: "cancelled" }, "cancelled_by_business");
     await recordAudit(tx, { actorId: actor.userId, organizationId, action: "delivery.cancelled", resourceType: "delivery", resourceId: d.id, before: { status: d.status } });
-    await emitEvent(tx, { type: "delivery.cancelled", aggregateType: "delivery", aggregateId: d.id, organizationId, payload: { reference } });
+    const eventId = await emitEvent(tx, { type: "delivery.cancelled", aggregateType: "delivery", aggregateId: d.id, organizationId, payload: { reference } });
+    await pushRiderJobCancelled(tx, d.id, "business", eventId);
+    // A shop order's delivery: the customer is told (the business itself pressed cancel).
+    const [forOrder] = await tx<{ yes: boolean }[]>`select fulfillment_id is not null as yes from logistics.deliveries where id = ${d.id}`;
+    if (forOrder?.yes) await pushDeliveryStage(tx, d.id, "cancelled", eventId);
     // A paid delivery is refunded in full.
     return settleOnCancel(tx, d.id, actor.userId, "Cancelled by the business before pickup");
   });

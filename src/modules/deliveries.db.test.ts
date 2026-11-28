@@ -294,11 +294,22 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await logistics.acceptJob(next, reference, "req");
     expect((await logistics.getOrganizationDelivery(owner, orgId, reference)).handedBack).toBe(false);
 
+    // The rider has phone alerts on, so they hear about the cancel straight away.
+    await sql`insert into engagement.push_subscriptions (user_id, endpoint, p256dh, auth)
+              values (${next.userId}, ${"https://push.example/" + crypto.randomUUID()}, ${"p".repeat(60)}, ${"a".repeat(20)})`;
     const stranger: Actor = { ...owner, userId: crypto.randomUUID(), memberships: [] };
     await expect(logistics.cancelDelivery(stranger, orgId, reference, "req")).rejects.toThrow();
     await logistics.cancelDelivery(owner, orgId, reference, "req");
     expect((await logistics.getOrganizationDelivery(owner, orgId, reference)).status).toBe("cancelled");
-    expect((await logistics.getRiderDashboard(next)).activeJob).toBeNull();
+    const after = await logistics.getRiderDashboard(next);
+    expect(after.activeJob).toBeNull();
+    expect(after.cancelledJob).toMatchObject({ reference, by: "business" });
+    const [alert] = await sql<{ n: number }[]>`
+      select count(*)::int as n from engagement.notifications
+      where template_code = 'rider.job_cancelled' and recipient_user_id = ${next.userId}`;
+    expect(alert?.n).toBe(1);
+    // The other rider (who handed it back earlier) isn't told about a job that isn't theirs.
+    expect((await logistics.getRiderDashboard(rider)).cancelledJob).toBeNull();
     const [assignment] = await sql<{ status: string }[]>`
       select a.status from logistics.delivery_assignments a join logistics.deliveries d on d.id = a.delivery_id
       where d.reference = ${reference} and a.driver_id = ${next.driverId}`;

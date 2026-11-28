@@ -362,6 +362,21 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect((await orders.getMyOrder(customer, reference)).stage).toBe("cancelled");
   });
 
+  it("tells the customer when the business cancels their order's delivery", async () => {
+    const buyer = await makeCustomer();
+    await sql`insert into engagement.push_subscriptions (user_id, endpoint, p256dh, auth)
+              values (${buyer.userId}, ${"https://push.example/" + crypto.randomUUID()}, ${"p".repeat(60)}, ${"a".repeat(20)})`;
+    const { reference } = await placePaid(buyer, 1);
+    await orders.acceptOrder(owner, orgId, reference, 10, "req");
+    const { deliveryReference } = await orders.markOrderReady(owner, orgId, reference, "req");
+    await logistics.cancelDelivery(owner, orgId, deliveryReference, "req");
+    expect((await orders.getMyOrder(buyer, reference)).stage).toBe("cancelled");
+    const [told] = await sql<{ n: number }[]>`
+      select count(*)::int as n from engagement.notifications
+      where template_code = 'delivery.cancelled' and recipient_user_id = ${buyer.userId}`;
+    expect(told?.n).toBe(1);
+  });
+
   it("keeps each customer's orders private", async () => {
     const { reference } = await placePaid(customer, 1);
     const stranger = await makeCustomer();

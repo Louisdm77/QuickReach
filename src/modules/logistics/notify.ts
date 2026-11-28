@@ -112,6 +112,7 @@ export async function pushDeliveryStage(tx: Tx, deliveryId: string, stage: Deliv
       missed: ["Your rider is at your address", `${who} couldn't reach you. Call them now from your order page, or the order goes back to the shop.`],
       returning: ["Couldn't be delivered", "Your rider couldn't reach you, so the order is going back to the shop. You'll get the item money back."],
       returned: ["Refund on its way", "Your order went back to the shop and was cancelled. We're refunding the item money; the delivery fee isn't refunded."],
+      cancelled: ["Cancelled", "Your order's delivery was cancelled, so the order is cancelled too. You'll get all your money back."],
     };
     const [title, body] = forCustomer[stage] ?? [text.title, text.body(who)];
     await queuePush(tx, { userIds: [d.order_user], template, sourceEventId, message: { title: `Order ${d.order_ref}: ${title.toLowerCase()}`, body, url: `/orders/${d.order_ref}` } });
@@ -136,5 +137,28 @@ export async function pushDeliveryStage(tx: Tx, deliveryId: string, stage: Deliv
   await queuePush(tx, {
     userIds: await businessUserIds(tx, d.organization_id), template, sourceEventId, organizationId: d.organization_id,
     message: { title: `${d.reference}: ${text.title.toLowerCase()}`, body: text.body(d.rider ? `Rider ${d.rider}` : "The rider"), url: `/business/${d.org_slug}/deliveries/${d.reference}` },
+  });
+}
+
+/** Who cancelled a job, as the rider is told. */
+export type CancelledBy = "business" | "sender" | "deliverr";
+const CANCELLED_BY: Record<CancelledBy, string> = { business: "the business", sender: "the sender", deliverr: "Deliverr" };
+
+/**
+ * The rider who had accepted a job is told it was cancelled, so they don't
+ * ride to a pickup for nothing. (Riders only offered the job lose the offer
+ * quietly; they hadn't set off.)
+ */
+export async function pushRiderJobCancelled(tx: Tx, deliveryId: string, by: CancelledBy, sourceEventId: string): Promise<void> {
+  const [r] = await tx<{ user_id: string; reference: string }[]>`
+    select dr.user_id, d.reference from logistics.deliveries d
+    join fleet.drivers dr on dr.id = d.assigned_driver_id
+    where d.id = ${deliveryId}`;
+  if (!r) return;
+  await queuePush(tx, {
+    userIds: [r.user_id],
+    template: "rider.job_cancelled",
+    sourceEventId,
+    message: { title: `Job ${r.reference} cancelled`, body: `It was cancelled by ${CANCELLED_BY[by]}. You don't need to go to the pickup.`, url: "/rider" },
   });
 }
