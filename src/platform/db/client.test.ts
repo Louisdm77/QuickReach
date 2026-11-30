@@ -16,3 +16,13 @@ describe("Supabase pooler URL", () => {
     expect(toServerlessPoolerUrl("not a url")).toEqual({ url: "not a url", switched: false });
   });
 });
+
+
+describe("fresh database connections after an idle pause", () => {
+  it("reuses a pool only within the short freshness window", async () => {
+    const { stillFresh, REUSE_WITHIN_MS } = await import("./client");
+    expect(stillFresh(1_000, 1_000 + REUSE_WITHIN_MS)).toBe(true);
+    expect(stillFresh(1_000, 1_000 + REUSE_WITHIN_MS + 1)).toBe(false);
+    expect(stillFresh(0, 5)).toBe(false);
+  });
+});
