@@ -543,7 +543,10 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await sql`update fleet.driver_availability set state = 'offline'`; // riders left online by earlier tests
     const a = await makeRider();
     const b = await makeRider();
-    for (const r of [a, b]) await logistics.setRiderOnline(r, true, "req");
+    for (const r of [a, b]) {
+      await logistics.setRiderOnline(r, true, "req");
+      await standNear(r, 100);
+    }
     const reference = await newDelivery();
     // For the first minute the app looks by itself: nobody to choose yet.
     const early = await logistics.ridersToChoose(owner, reference, { organizationId: orgId });
