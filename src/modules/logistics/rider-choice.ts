@@ -22,7 +22,7 @@ const MAX_REQUESTS_PER_DELIVERY = 5;
 /** A rider's location counts for the distance only if it's this recent. */
 const POSITION_FRESH_MINUTES = 30;
 
-export type AvailableRider = { driverId: string; firstName: string; deliveries: number; vehicle: string; distanceKm: number | null };
+export type AvailableRider = { driverId: string; firstName: string; deliveries: number; vehicle: string; distanceKm: number | null; ratingAverage: number | null; ratingCount: number };
 /** The latest request: still waiting, or it ran out, or the rider said no. */
 export type RiderRequest = { firstName: string; until: Date; state: "waiting" | "ran_out" | "declined" } | null;
 
@@ -54,12 +54,13 @@ async function loadBooking(sql: Sql | Tx, reference: string, scope: ReturnType<t
 
 /** Free riders who could take this job now, nearest first (at most 10). */
 async function freeRiders(sql: Sql | Tx, d: Booking): Promise<AvailableRider[]> {
-  const rows = await sql<{ id: string; name: string; deliveries: number; vehicle: string | null; km: number | null }[]>`
+  const rows = await sql<{ id: string; name: string; deliveries: number; vehicle: string | null; km: number | null; rating_average: number | null; rating_count: number }[]>`
     select dr.id, split_part(u.display_name, ' ', 1) as name,
            (select count(*)::int from logistics.deliveries x where x.assigned_driver_id = dr.id and x.status = 'delivered') as deliveries,
            nullif(concat_ws(' ', v.color, v.make, v.type), '') as vehicle,
            case when p.recorded_at > now() - make_interval(mins => ${POSITION_FRESH_MINUTES})
-                then round((extensions.st_distance(p.point::extensions.geography, s.point::extensions.geography) / 1000)::numeric, 1)::float8 end as km
+                then round((extensions.st_distance(p.point::extensions.geography, s.point::extensions.geography) / 1000)::numeric, 1)::float8 end as km,
+           rr.average as rating_average, rr.count as rating_count
     from fleet.drivers dr
     join identity.users u on u.id = dr.user_id
     join fleet.driver_availability a on a.driver_id = dr.id and a.state = 'online'
@@ -67,6 +68,11 @@ async function freeRiders(sql: Sql | Tx, d: Booking): Promise<AvailableRider[]> 
     left join fleet.driver_positions p on p.driver_id = dr.id
     left join fleet.driver_vehicles dv on dv.driver_id = dr.id and dv.ended_at is null
     left join fleet.vehicles v on v.id = dv.vehicle_id
+    left join lateral (
+      select round(avg(r.rating)::numeric, 1)::float8 as average, count(*)::int as count
+      from engagement.reviews r
+      where r.driver_id = dr.id and r.target = 'driver' and r.status = 'published'
+    ) rr on true
     where dr.status = 'active' and dr.home_city_id = ${d.city_id}
       and (${d.required_vehicle_type}::text is null or v.type = ${d.required_vehicle_type})
       -- not on a job now
@@ -80,7 +86,7 @@ async function freeRiders(sql: Sql | Tx, d: Booking): Promise<AvailableRider[]> 
                       and o.status = 'offered' and o.offer_expires_at > now())
     order by km nulls last, deliveries desc
     limit 10`;
-  return rows.map((r) => ({ driverId: r.id, firstName: r.name, deliveries: r.deliveries, vehicle: r.vehicle ?? "Rider", distanceKm: r.km }));
+  return rows.map((r) => ({ driverId: r.id, firstName: r.name, deliveries: r.deliveries, vehicle: r.vehicle ?? "Rider", distanceKm: r.km, ratingAverage: r.rating_average, ratingCount: r.rating_count }));
 }
 
 async function latestRequest(sql: Sql | Tx, deliveryId: string): Promise<RiderRequest> {
