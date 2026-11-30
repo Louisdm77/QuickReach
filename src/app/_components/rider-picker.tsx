@@ -1,6 +1,7 @@
 import type { AvailableRider, RiderRequest } from "@/modules/logistics";
 import type { FormState } from "../_lib/form-state";
 import { ActionButton, SecondsLeft } from "./action-button";
+import { RatingBadge } from "./stars";
 
 const TIME = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Africa/Lagos" });
 
@@ -71,7 +72,7 @@ export function RiderPicker({
           {riders.map((r) => (
             <li key={r.driverId} className="flex items-center justify-between gap-3 py-3">
               <span className="flex min-w-0 flex-col">
-                <span className="font-bold">{r.firstName}</span>
+                <span className="flex items-center gap-2 font-bold">{r.firstName} <RatingBadge average={r.ratingAverage} count={r.ratingCount} /></span>
                 <span className="text-sm text-fg-muted">
                   {r.vehicle} · {r.deliveries} {r.deliveries === 1 ? "delivery" : "deliveries"} done
                   {r.distanceKm !== null ? ` · ${r.distanceKm} km away` : ""}
