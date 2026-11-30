@@ -19,6 +19,20 @@ export type Sql = postgres.Sql<{ bigint: bigint }>;
 export type Tx = postgres.TransactionSql<{ bigint: bigint }>;
 
 let client: Sql | undefined;
+let lastUsed = 0;
+
+/**
+ * Vercel can pause a serverless instance between requests. A database socket
+ * may be closed while paused, but remain in the postgres.js pool. Avoid
+ * reusing a pool after an idle pause so the next request establishes fresh
+ * connections instead of hanging on a dead socket.
+ */
+export const REUSE_WITHIN_MS = 4_000;
+
+/** Whether a pool last used at `last` may be reused at `now`. */
+export function stillFresh(last: number, now: number, withinMs = REUSE_WITHIN_MS): boolean {
+  return last > 0 && now - last <= withinMs;
+}
 
 /**
  * Supabase's pooler serves both modes on one host: port 5432 = session mode
@@ -41,6 +55,14 @@ export function toServerlessPoolerUrl(raw: string): { url: string; switched: boo
 }
 
 export function db(): Sql {
+  const now = Date.now();
+  if (client && !stillFresh(lastUsed, now)) {
+    // Allow in-flight work to finish before closing the old pool.
+    const old = client;
+    client = undefined;
+    void old.end({ timeout: 30 }).catch(() => undefined);
+  }
+  lastUsed = now;
   if (!client) {
     const { url, switched } = toServerlessPoolerUrl(coreEnv().DATABASE_URL);
     if (switched) {
