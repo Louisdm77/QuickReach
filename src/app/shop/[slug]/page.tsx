@@ -4,10 +4,12 @@ import { listCities } from "@/modules/geo/server";
 import { getProfile } from "@/modules/identity/server";
 import { paymentsRequired } from "@/modules/logistics/server";
 import { getMyAddress } from "@/modules/orders/server";
+import { shopReviewSummary } from "@/modules/reviews/server";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert } from "@/ui";
 import { PageTitle } from "../../_components/app-shell";
 import { customerOrGate } from "../../_components/customer-gate";
+import { RatingBadge, Stars } from "../../_components/stars";
 import { ShopOrder } from "../_components/shop-order";
 
 export async function generateMetadata({ params }: PageProps<"/shop/[slug]">): Promise<Metadata> {
@@ -15,7 +17,7 @@ export async function generateMetadata({ params }: PageProps<"/shop/[slug]">): P
   return { title: shop?.name ?? "Shop" };
 }
 
-/** One shop: its products, the cart and checkout. */
+/** One shop: its products, ratings, the cart and checkout. */
 export default async function ShopPage({ params }: PageProps<"/shop/[slug]">) {
   const { slug } = await params;
   const { actor, gate } = await customerOrGate(`/shop/${slug}`);
@@ -29,7 +31,12 @@ export default async function ShopPage({ params }: PageProps<"/shop/[slug]">) {
       </>
     );
   }
-  const [cities, profile, home] = await Promise.all([listCities(), getProfile(actor.userId), getMyAddress(actor)]);
+  const [cities, profile, home, ratings] = await Promise.all([
+    listCities(),
+    getProfile(actor.userId),
+    getMyAddress(actor),
+    shopReviewSummary(shop.id, 5).catch(() => null),
+  ]);
   const area = cities.find((c) => c.id === shop.cityId)?.deliveryArea ?? null;
 
   return (
@@ -37,6 +44,24 @@ export default async function ShopPage({ params }: PageProps<"/shop/[slug]">) {
       <PageTitle back={{ href: "/shop", label: "All shops" }} sub={`${shop.kind}${shop.area ? ` · ${shop.area}` : ""}, ${shop.city}`}>
         {shop.name}
       </PageTitle>
+      {ratings && (
+        <section className="flex flex-col gap-2 rounded-[var(--radius-lg)] border border-border bg-bg p-4" aria-label="Customer reviews">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-semibold">Customer reviews</h2>
+            <RatingBadge average={ratings.average} count={ratings.count} />
+          </div>
+          {ratings.reviews.length === 0 ? <p className="text-sm text-fg-muted">No reviews yet.</p> : (
+            <ul className="flex flex-col gap-3">
+              {ratings.reviews.map((review, index) => (
+                <li key={`${review.at.toISOString()}-${index}`} className="border-t border-border pt-2 text-sm">
+                  <div className="flex items-center justify-between gap-2"><Stars rating={review.rating} /><span className="text-xs text-fg-muted">{review.author}</span></div>
+                  {review.comment && <p className="mt-1">{review.comment}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
       <p className="text-sm">
         <span className={`font-bold ${shop.openNow ? "text-success" : "text-danger"}`}>{shop.openNow ? "Open now" : "Closed now"}</span>
         <span className="text-fg-muted"> · {shop.hoursText}</span>
