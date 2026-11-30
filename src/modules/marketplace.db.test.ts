@@ -292,6 +292,22 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     const money = await payments.getBusinessEarnings(owner, orgId);
     expect(money.owed.amount_minor).toBe("500000");
     expect(money.sales.find((s) => s.reference === reference)?.status).toBe("fulfilled");
+    // Ratings are optional post-delivery data and are saved once per target.
+    const reviews = await import("@/modules/reviews/server");
+    const beforeRating = await reviews.orderRatingState(customer, reference);
+    expect(beforeRating.canRate).toBe(true);
+    expect(beforeRating.shopRating).toBeNull();
+    expect(beforeRating.riderRating).toBeNull();
+    await reviews.rateOrder(customer, reference, { shopRating: 5, riderRating: 4, comment: "Delivered promptly." }, "req_rating");
+    await reviews.rateOrder(customer, reference, { shopRating: 2, riderRating: 1, comment: "Duplicate attempt." }, "req_rating_retry");
+    const afterRating = await reviews.orderRatingState(customer, reference);
+    expect(afterRating.shopRating).toBe(5);
+    expect(afterRating.riderRating).toBe(4);
+    const shopSummary = await reviews.shopReviewSummary(orgId, 5);
+    expect(shopSummary.count).toBeGreaterThanOrEqual(1);
+    expect(shopSummary.reviews.some((review) => review.comment === "Delivered promptly.")).toBe(true);
+    await expect(reviews.rateOrder({ ...customer, customerId: crypto.randomUUID() }, reference, { shopRating: 5, riderRating: null, comment: null }, "req_rating_stranger")).rejects.toThrow();
+
     const report = await payments.getMoneyReport(admin);
     expect(BigInt(report.owedToBusinesses.amount_minor)).toBeGreaterThanOrEqual(500_000n);
     expect(report.totals.today.itemSales).toBeGreaterThanOrEqual(500_000n);

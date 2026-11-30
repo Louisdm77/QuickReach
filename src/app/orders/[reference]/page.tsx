@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { confirmOrderPayment, getMyOrder } from "@/modules/orders/server";
+import { orderRatingState } from "@/modules/reviews/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
@@ -11,7 +12,10 @@ import { ActionButton, AutoRefresh } from "../../_components/action-button";
 import { PageTitle } from "../../_components/app-shell";
 import { customerOrGate } from "../../_components/customer-gate";
 import { OrderProgress, OrderStageBadge } from "../../_components/order-stage";
+import { RatingForm } from "../../_components/rating-form";
+import { Stars } from "../../_components/stars";
 import { CodeBox } from "../../_components/tracking-parts";
+import { rateOrderAction } from "../../_lib/rating-actions";
 import { sendTextsSoon } from "../../_lib/send-texts";
 import { payOrderAgainAction } from "../../shop/actions";
 
@@ -43,6 +47,10 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
   }
   const live = !["delivered", "cancelled"].includes(order.stage);
   const readyBy = order.acceptedAt && order.prepMinutes !== null ? new Date(order.acceptedAt.getTime() + order.prepMinutes * 60_000) : null;
+  // Reviews are optional page data: if this query fails, the order screen still renders.
+  const rating = order.stage === "delivered" ? await orderRatingState(actor, reference).catch(() => null) : null;
+  const showShopRating = Boolean(rating?.canRate && rating.shopRating === null);
+  const showRiderRating = Boolean(rating?.canRate && rating.riderName && rating.riderRating === null);
 
   return (
     <>
@@ -98,14 +106,28 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         )}
       </Card>
 
+      {showShopRating || showRiderRating ? (
+        <RatingForm
+          action={rateOrderAction.bind(null, order.reference)}
+          shopName={order.shopName}
+          riderName={rating?.riderName ?? null}
+          showShop={showShopRating}
+          showRider={showRiderRating}
+        />
+      ) : rating && (rating.shopRating !== null || rating.riderRating !== null) ? (
+        <Card className="flex flex-col gap-2">
+          <h2 className="font-semibold">Your rating</h2>
+          {rating.shopRating !== null && <p className="text-sm">{order.shopName} <Stars rating={rating.shopRating} /></p>}
+          {rating.riderRating !== null && <p className="text-sm">Your rider <Stars rating={rating.riderRating} /></p>}
+        </Card>
+      ) : null}
+
       <Card className="flex flex-col gap-2">
         <h2 className="font-semibold">What you ordered</h2>
         <ul className="flex flex-col gap-1 text-sm">
           {order.items.map((i) => (
             <li key={i.name} className="flex justify-between gap-3">
-              <span>
-                {i.quantity} × {i.name}
-              </span>
+              <span>{i.quantity} × {i.name}</span>
               <span className="tabular-nums">{format(fromDto(i.total))}</span>
             </li>
           ))}
@@ -128,10 +150,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
 
       <Card className="flex flex-col gap-1 text-sm">
         <h2 className="font-semibold">Delivering to</h2>
-        <p>
-          {order.recipientName}
-          {order.recipientPhone ? ` · ${formatPhoneNational(order.recipientPhone)}` : ""}
-        </p>
+        <p>{order.recipientName}{order.recipientPhone ? ` · ${formatPhoneNational(order.recipientPhone)}` : ""}</p>
         <p className="text-fg-muted">{order.dropoff}</p>
         {order.note && <p className="text-fg-muted">Your note: &quot;{order.note}&quot;</p>}
       </Card>
