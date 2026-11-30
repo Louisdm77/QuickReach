@@ -140,6 +140,7 @@ describe.skipIf(!url)("sending a package (database)", () => {
     await fleet.reviewRider(admin, driver!.id, { decision: "approve", note: null, checkedInPerson: true }, "req");
     const rider: Actor = { userId: riderUser, platformRoles: [], memberships: [], driverId: driver!.id, customerId: null, mfaVerifiedAt: null };
     await logistics.setRiderOnline(rider, true, "req");
+    await logistics.reportRiderPosition(rider, { latitude: 7.4352, longitude: 3.9133, accuracyM: 10, headingDeg: null, speedKmh: null, recordedAt: new Date() });
     const job = (await logistics.getRiderDashboard(rider)).openJobs.find((j) => j.reference === reference);
     expect(job?.businessName).toBe("Ade Sender (personal send)");
     // The sender can see free riders and ask this one; nobody else can for this send.
