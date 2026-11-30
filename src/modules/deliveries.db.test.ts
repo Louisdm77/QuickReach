@@ -559,6 +559,12 @@ describe.skipIf(!url)("delivery requests (database)", () => {
       await standNear(r, 100);
     }
     await aMinuteLater(reference);
+    // Moving status_changed_at back also moves the dispatch-decision window.
+    // Keep the initial no-candidates decision in that window so the page read
+    // below does not restart automatic dispatch and create offers for A and B.
+    await sql`update logistics.dispatch_decisions x set decided_at = now()
+              from logistics.deliveries d
+              where x.delivery_id = d.id and d.reference = ${reference} and x.outcome = 'no_candidates'`;
     const first = await logistics.ridersToChoose(owner, reference, { organizationId: orgId });
     expect(first.canChoose).toBe(true);
     expect(first.riders.map((r) => r.driverId)).toEqual(expect.arrayContaining([a.driverId, b.driverId]));
