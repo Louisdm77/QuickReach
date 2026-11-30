@@ -541,13 +541,16 @@ describe.skipIf(!url)("delivery requests (database)", () => {
 
   it("lets the business choose a rider: the job is kept for them, and opens again if they say no or don't answer", async () => {
     await sql`update fleet.driver_availability set state = 'offline'`; // riders left online by earlier tests
+    // Create the delivery before these riders come online. That lets the
+    // automatic dispatch complete its initial no-candidate pass; this test is
+    // specifically exercising the later manual-choice fallback.
     const a = await makeRider();
     const b = await makeRider();
+    const reference = await newDelivery();
     for (const r of [a, b]) {
       await logistics.setRiderOnline(r, true, "req");
       await standNear(r, 100);
     }
-    const reference = await newDelivery();
     // For the first minute the app looks by itself: nobody to choose yet.
     const early = await logistics.ridersToChoose(owner, reference, { organizationId: orgId });
     expect(early.canChoose).toBe(false);
