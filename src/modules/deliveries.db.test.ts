@@ -547,15 +547,17 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const a = await makeRider();
     const b = await makeRider();
     const reference = await newDelivery();
-    for (const r of [a, b]) {
-      await logistics.setRiderOnline(r, true, "req");
-      await standNear(r, 100);
-    }
-    // For the first minute the app looks by itself: nobody to choose yet.
+    // The first automatic-dispatch pass must happen before riders come online.
+    // Otherwise this page read creates live automatic offers and correctly
+    // makes those riders unavailable for the later manual-choice test.
     const early = await logistics.ridersToChoose(owner, reference, { organizationId: orgId });
     expect(early.canChoose).toBe(false);
     expect(early.riders).toEqual([]);
     await expect(logistics.requestRider(owner, reference, a.driverId!, "req", { organizationId: orgId })).rejects.toThrow(/in a moment/);
+    for (const r of [a, b]) {
+      await logistics.setRiderOnline(r, true, "req");
+      await standNear(r, 100);
+    }
     await aMinuteLater(reference);
     const first = await logistics.ridersToChoose(owner, reference, { organizationId: orgId });
     expect(first.canChoose).toBe(true);
