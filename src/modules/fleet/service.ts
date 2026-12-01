@@ -147,7 +147,7 @@ export async function reviewRider(
 ): Promise<void> {
   await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const [driver] = await tx<{ id: string; status: string; home_city_id: string }[]>`
-      select id, status, home_city_id from fleet.drivers where id = ${driverId} for update`;
+      select id, status, home_city_id, profile_photo_path from fleet.drivers where id = ${driverId} for update`;
     if (!driver) throw NotFoundError("driver");
 
     const scope = platformCityScope(actor, "platform.drivers.verify");
@@ -158,6 +158,7 @@ export async function reviewRider(
 
     if (decision.decision === "approve") {
       if (!decision.checkedInPerson) throw ValidationError("rider.checks_required", "Confirm the ID and vehicle checks first.");
+      if (!driver.profile_photo_path) throw ValidationError("rider.photo_required", "The rider must upload a profile photo before approval.");
       await tx`
         update fleet.drivers
         set status = 'active', verified_at = now(), verified_by = ${actor.userId}, reviewed_at = now(), review_note = ${decision.note}
