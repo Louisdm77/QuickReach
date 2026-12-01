@@ -9,6 +9,7 @@ import { supabaseServer } from "../supabase";
  * these helpers act as the signed-in person, so those rules always apply.
  */
 export const RIDER_DOCUMENTS_BUCKET = "rider-documents";
+export const RIDER_PHOTOS_BUCKET = "rider-photos";
 
 export class StorageError extends Error {
   override name = "StorageError";
@@ -27,6 +28,12 @@ export async function createSignedDownload(bucket: string, path: string, seconds
   const supabase = await supabaseServer();
   const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, seconds);
   return error || !data ? null : data.signedUrl;
+}
+
+/** Public URL for an object in a public bucket. */
+export async function publicObjectUrl(bucket: string, path: string): Promise<string> {
+  const supabase = await supabaseServer();
+  return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
 }
 
 /** Size and type of an uploaded file, read from storage's own records. Null if it isn't there. */
