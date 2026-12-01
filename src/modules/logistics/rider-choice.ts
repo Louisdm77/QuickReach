@@ -19,8 +19,8 @@ export const REQUEST_RIDER_MINUTES = 2;
 /** How long the automatic search runs before the sender may choose a rider themselves. */
 export const CHOOSE_AFTER_SECONDS = 60;
 const MAX_REQUESTS_PER_DELIVERY = 5;
-/** Match automatic dispatch: a rider must have reported a location within the last 3 minutes. */
-const POSITION_FRESH_MINUTES = 3;
+/** A rider's location counts for the distance only if it's this recent. */
+const POSITION_FRESH_MINUTES = 30;
 
 export type AvailableRider = { driverId: string; firstName: string; deliveries: number; vehicle: string; distanceKm: number | null; ratingAverage: number | null; ratingCount: number };
 /** The latest request: still waiting, or it ran out, or the rider said no. */
@@ -58,14 +58,14 @@ async function freeRiders(sql: Sql | Tx, d: Booking): Promise<AvailableRider[]> 
     select dr.id, split_part(u.display_name, ' ', 1) as name,
            (select count(*)::int from logistics.deliveries x where x.assigned_driver_id = dr.id and x.status = 'delivered') as deliveries,
            nullif(concat_ws(' ', v.color, v.make, v.type), '') as vehicle,
-           round((extensions.st_distance(p.point::extensions.geography, s.point::extensions.geography) / 1000)::numeric, 1)::float8 as km,
+           case when p.recorded_at > now() - make_interval(mins => ${POSITION_FRESH_MINUTES})
+                then round((extensions.st_distance(p.point::extensions.geography, s.point::extensions.geography) / 1000)::numeric, 1)::float8 end as km,
            rr.average as rating_average, rr.count as rating_count
     from fleet.drivers dr
     join identity.users u on u.id = dr.user_id
     join fleet.driver_availability a on a.driver_id = dr.id and a.state = 'online'
     join logistics.delivery_stops s on s.delivery_id = ${d.id} and s.kind = 'pickup'
-    join fleet.driver_positions p on p.driver_id = dr.id
-      and p.recorded_at > now() - make_interval(mins => ${POSITION_FRESH_MINUTES})
+    left join fleet.driver_positions p on p.driver_id = dr.id
     left join fleet.driver_vehicles dv on dv.driver_id = dr.id and dv.ended_at is null
     left join fleet.vehicles v on v.id = dv.vehicle_id
     left join lateral (
