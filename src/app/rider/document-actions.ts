@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { finishDocumentUpload, startDocumentUpload } from "@/modules/fleet/server";
+import { finishDocumentUpload, finishRiderPhotoUpload, startDocumentUpload, startRiderPhotoUpload } from "@/modules/fleet/server";
 import { getSession } from "@/modules/identity/server";
 import { isAppError } from "@/platform/errors";
 import { logger } from "@/platform/logging";
@@ -34,5 +34,28 @@ export async function finishDocumentUploadAction(kind: string, path: string): Pr
     return fail(error, "finish_document_upload");
   }
   revalidatePath("/rider");
+  return { ok: true };
+}
+
+export async function startRiderPhotoUploadAction(mimeType: string, size: number): Promise<Result<{ uploadUrl: string; path: string }>> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Please sign in again." };
+  try {
+    return { ok: true, ...(await startRiderPhotoUpload(session.userId, String(mimeType), Number(size))) };
+  } catch (error) {
+    return fail(error, "start_rider_photo_upload");
+  }
+}
+
+export async function finishRiderPhotoUploadAction(path: string): Promise<Result<object>> {
+  const session = await getSession();
+  if (!session) return { ok: false, error: "Please sign in again." };
+  try {
+    await finishRiderPhotoUpload(session.userId, String(path), await currentRequestId());
+  } catch (error) {
+    return fail(error, "finish_rider_photo_upload");
+  }
+  revalidatePath("/rider");
+  revalidatePath("/riders");
   return { ok: true };
 }
