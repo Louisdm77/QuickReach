@@ -176,6 +176,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const phone = `+23480${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
     await fleet.applyAsRider(userId, { phone, cityId: ibadanId, vehicleType: "motorcycle", plateNumber: `RJ${userId.slice(0, 6).toUpperCase()}`, make: null, model: null, color: "Red" }, "req");
     const [driver] = await sql<{ id: string }[]>`select id from fleet.drivers where user_id = ${userId}`;
+    if (approve) await sql`update fleet.drivers set profile_photo_path = ${driver!.id + "/profile-fixture.jpg"} where id = ${driver!.id}`;
     if (approve) await fleet.reviewRider(admin, driver!.id, { decision: "approve", note: null, checkedInPerson: true }, "req");
     return { userId, platformRoles: [], memberships: [], driverId: driver!.id, customerId: null, mfaVerifiedAt: null };
   };
