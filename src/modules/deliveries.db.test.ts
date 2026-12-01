@@ -194,6 +194,50 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     from logistics.deliveries d where d.id = x.delivery_id and d.reference = ${reference} and x.status = 'offered'`;
   const offerOf = async (rider: Actor, reference: string) => (await logistics.getRiderDashboard(rider)).openJobs.find((j) => j.reference === reference)?.offer;
 
+  it("ranks automatic offers using rating and service history, not distance alone", async () => {
+    await sql`update fleet.driver_availability set state = 'offline'`;
+    const rated = await makeRider();
+    await logistics.setRiderOnline(rated, true, "req");
+    await standNear(rated, 100);
+
+    // Give this rider one completed, highly rated delivery as real history.
+    const historyReference = await newDelivery();
+    await logistics.getRiderDashboard(rated); // starts the automatic offer
+    await logistics.acceptJob(rated, historyReference, "req");
+    const historyDetail = await logistics.getOrganizationDelivery(owner, orgId, historyReference);
+    await logistics.confirmPickup(rated, historyReference, historyDetail.pickupCode!, "req");
+    await logistics.confirmDropoff(rated, historyReference, await dropoffCodeOf(historyReference), "req");
+    const [historyDelivery] = await sql<{ id: string }[]>`
+      select id from logistics.deliveries where reference = ${historyReference}`;
+    await sql`
+      insert into engagement.reviews
+        (organization_id, delivery_id, author_organization_id, target, driver_id, rating, comment, status)
+      values
+        (${orgId}, ${historyDelivery!.id}, ${orgId}, 'driver', ${rated.driverId!}, 5, 'Excellent delivery', 'published')`;
+
+    // Four riders are equally close. The three best candidates receive the first wave.
+    const others = [await makeRider(), await makeRider(), await makeRider()];
+    await standNear(rated, 100);
+    for (const rider of others) {
+      await logistics.setRiderOnline(rider, true, "req");
+      await standNear(rider, 100);
+    }
+    const nextReference = await newDelivery();
+    await logistics.getRiderDashboard(others[0]!); // advances the dispatch wave
+    const [decision] = await sql<{ candidates: { driverId: string; score: number }[] }[]>`
+      select x.candidates
+      from logistics.dispatch_decisions x
+      join logistics.deliveries d on d.id = x.delivery_id
+      where d.reference = ${nextReference} and x.outcome = 'offered'
+      order by x.decided_at desc
+      limit 1`;
+    expect(decision?.candidates).toHaveLength(3);
+    expect(decision?.candidates[0]?.driverId).toBe(rated.driverId);
+    expect(decision?.candidates[0]?.score).toBeGreaterThan(decision?.candidates[1]?.score ?? 0);
+    await logistics.cancelDelivery(owner, orgId, nextReference, "req");
+    await sql`update fleet.driver_availability set state = 'offline'`;
+  });
+
   it("only approved, online riders see and take jobs", async () => {
     const pending = await makeRider(false);
     await expect(logistics.setRiderOnline(pending, true, "req")).rejects.toThrow(/approved/);
@@ -549,7 +593,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const early = await logistics.ridersToChoose(owner, reference, { organizationId: orgId });
     expect(early.canChoose).toBe(false);
     expect(early.riders).toEqual([]);
-    await expect(logistics.requestRider(owner, reference, a.driverId!, "req", { organizationId: orgId })).rejects.toThrow(/in a moment/);
+    await expect(logistics.requestRider(owner, reference, a.driverId!, "req", { organizationId: orgId })).rejects.toThrow(/matching this delivery automatically/);
     await aMinuteLater(reference);
     const first = await logistics.ridersToChoose(owner, reference, { organizationId: orgId });
     expect(first.canChoose).toBe(true);
