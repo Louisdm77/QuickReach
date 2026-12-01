@@ -63,7 +63,7 @@ export async function offerToNearest(tx: Tx, deliveryId: string): Promise<Dispat
     where x.delivery_id = ${deliveryId} and x.outcome = 'no_candidates' and x.decided_at >= d.status_changed_at limit 1`;
   if (open) return "open";
 
-  const candidates = await tx<Candidate[]>\`
+  const candidates = await tx<Candidate[]>`
     select dr.id, dr.user_id, distance.metres,
            greatest(a.changed_at, coalesce((select max(j.delivered_at) from logistics.deliveries j where j.assigned_driver_id = dr.id), a.changed_at)) as free_since,
            coalesce(ratings.average, 4.2)::float8 as rating_average,
@@ -119,7 +119,7 @@ export async function offerToNearest(tx: Tx, deliveryId: string): Promise<Dispat
       and not exists (select 1 from logistics.delivery_assignments o where o.driver_id = dr.id
                       and o.status = 'offered' and o.offer_expires_at > now())
     order by dispatch_score desc, distance.metres asc, free_since asc
-    limit ${WAVE_SIZE}\`;
+    limit ${WAVE_SIZE}`;
 
   if (candidates.length === 0) {
     await tx`
