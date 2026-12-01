@@ -2,6 +2,7 @@ import "server-only";
 import { type Actor, authorize } from "@/modules/access";
 import { queuePush, queueSms } from "@/modules/notifications/server";
 import { db, type Sql, type Tx, withTransaction } from "@/platform/db";
+import { publicObjectUrl, RIDER_PHOTOS_BUCKET } from "@/platform/storage";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/platform/errors";
 import { advanceDispatch } from "./auto-dispatch";
@@ -20,7 +21,7 @@ const MAX_REQUESTS_PER_DELIVERY = 5;
 /** A rider's location counts for the distance only if it's this recent. */
 const POSITION_FRESH_MINUTES = 3;
 
-export type AvailableRider = { driverId: string; firstName: string; deliveries: number; vehicle: string; distanceKm: number | null; ratingAverage: number | null; ratingCount: number };
+export type AvailableRider = { driverId: string; firstName: string; deliveries: number; vehicle: string; distanceKm: number | null; ratingAverage: number | null; ratingCount: number; photoUrl: string };
 /** The latest request: still waiting, or it ran out, or the rider said no. */
 export type RiderRequest = { firstName: string; until: Date; state: "waiting" | "ran_out" | "declined" } | null;
 
@@ -56,8 +57,8 @@ async function loadBooking(sql: Sql | Tx, reference: string, scope: ReturnType<t
 
 /** Free riders who could take this job now, nearest first (at most 10). */
 async function freeRiders(sql: Sql | Tx, d: Booking): Promise<AvailableRider[]> {
-  const rows = await sql<{ id: string; name: string; deliveries: number; vehicle: string | null; km: number | null; rating_average: number | null; rating_count: number }[]>`
-    select dr.id, split_part(u.display_name, ' ', 1) as name,
+  const rows = await sql<{ id: string; name: string; deliveries: number; vehicle: string | null; km: number | null; rating_average: number | null; rating_count: number; photo_path: string }[]>`
+    select dr.id, split_part(u.display_name, ' ', 1) as name, dr.profile_photo_path as photo_path,
            (select count(*)::int from logistics.deliveries x where x.assigned_driver_id = dr.id and x.status = 'delivered') as deliveries,
            nullif(concat_ws(' ', v.color, v.make, v.type), '') as vehicle,
            case when p.recorded_at > now() - make_interval(mins => ${POSITION_FRESH_MINUTES})
@@ -89,7 +90,7 @@ async function freeRiders(sql: Sql | Tx, d: Booking): Promise<AvailableRider[]> 
                       and o.status = 'offered' and o.offer_expires_at > now())
     order by km nulls last, deliveries desc
     limit 10`;
-  return rows.map((r) => ({ driverId: r.id, firstName: r.name, deliveries: r.deliveries, vehicle: r.vehicle ?? "Rider", distanceKm: r.km, ratingAverage: r.rating_average, ratingCount: r.rating_count }));
+  return Promise.all(rows.map(async (r) => ({ driverId: r.id, firstName: r.name, deliveries: r.deliveries, vehicle: r.vehicle ?? "Rider", distanceKm: r.km, ratingAverage: r.rating_average, ratingCount: r.rating_count, photoUrl: await publicObjectUrl(RIDER_PHOTOS_BUCKET, r.photo_path) })));
 }
 
 async function latestRequest(sql: Sql | Tx, deliveryId: string): Promise<RiderRequest> {
