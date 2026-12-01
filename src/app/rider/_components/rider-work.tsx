@@ -60,7 +60,12 @@ export function RiderWork({ dashboard, photoReady }: { dashboard: RiderDashboard
           </p>
         )}
         {!photoReady ? (
-          <p className="rounded-[var(--radius-md)] bg-warning/15 p-3 text-sm font-semibold">Upload your profile photo above before you can go online and receive new jobs.</p>
+          <>
+            <p className="rounded-[var(--radius-md)] bg-warning/15 p-3 text-sm font-semibold">Upload your profile photo above before you can go online and receive new jobs.</p>
+            {online && (
+              <ActionButton action={setOnlineAction} hidden={{ online: "0" }} label="Go offline" pendingLabel="Going offline..." variant="secondary" />
+            )}
+          </>
         ) : !cityOpen && !online ? (
           <p className="text-sm text-fg-muted">Deliverr deliveries have not opened in your city yet.</p>
         ) : (
