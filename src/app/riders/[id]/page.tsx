@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { Route } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import { notFound } from "next/navigation";
@@ -17,7 +18,7 @@ export default async function PublicRiderPage({ params, searchParams }: PageProp
   const backHref = /^[A-Za-z0-9_-]+$/.test(returnReference) ? requestedReturn : "/send";
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
-      <Link href={backHref} className="text-sm font-semibold text-primary hover:underline">← Back to delivery</Link>
+      <Link href={backHref as Route} className="text-sm font-semibold text-primary hover:underline">← Back to delivery</Link>
       <Card className="flex flex-col items-center gap-3 py-7 text-center">
         {rider.photoUrl ? (
           <Image src={rider.photoUrl} alt={rider.name} width={112} height={112} unoptimized className="h-28 w-28 rounded-full object-cover" />
