@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 
 export function RiderSelfieCamera({
@@ -93,7 +94,7 @@ export function RiderSelfieCamera({
     <div className="flex flex-col gap-3">
       {previewUrl ? (
         <div className="flex items-center gap-3">
-          <img src={previewUrl} alt="Captured selfie preview" className="h-20 w-20 rounded-full border border-border object-cover" />
+          <Image src={previewUrl} alt="Captured selfie preview" width={80} height={80} unoptimized className="h-20 w-20 rounded-full border border-border object-cover" />
           <div className="flex flex-col gap-1">
             <p className="text-sm font-semibold">Selfie captured</p>
             <button type="button" disabled={disabled} onClick={retake} className="text-left text-sm font-semibold text-primary underline disabled:opacity-50">
