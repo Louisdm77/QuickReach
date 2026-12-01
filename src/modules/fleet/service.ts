@@ -5,6 +5,7 @@ import { db, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 import { normalizePhone } from "@/platform/phone";
+import { riderPhotoUrl } from "./documents";
 import type { RiderApplicationInput, VehicleType } from "./validation";
 
 /**
@@ -25,21 +26,22 @@ export type RiderProfile = {
   reviewNote: string | null;
   city: string;
   phone: string | null;
+  photoUrl: string | null;
   vehicle: { type: string; plateNumber: string | null; make: string | null; model: string | null; color: string | null } | null;
 };
 
 export async function getMyRiderProfile(userId: string): Promise<RiderProfile | null> {
-  const [row] = await db()<(Omit<RiderProfile, "vehicle"> & { v_type: string | null; plate: string | null; make: string | null; model: string | null; color: string | null })[]>`
+  const [row] = await db()<(Omit<RiderProfile, "vehicle" | "photoUrl"> & { photo_path: string | null; v_type: string | null; plate: string | null; make: string | null; model: string | null; color: string | null })[]>`
     select d.id, d.status, d.review_note as "reviewNote", c.name as city, d.contact_phone_e164 as phone,
-           v.type as v_type, v.plate_number::text as plate, v.make, v.model, v.color
+           d.profile_photo_path as photo_path, v.type as v_type, v.plate_number::text as plate, v.make, v.model, v.color
     from fleet.drivers d
     join geo.cities c on c.id = d.home_city_id
     left join fleet.driver_vehicles dv on dv.driver_id = d.id and dv.ended_at is null
     left join fleet.vehicles v on v.id = dv.vehicle_id
     where d.user_id = ${userId}`;
   if (!row) return null;
-  const { v_type, plate, make, model, color, ...rest } = row;
-  return { ...rest, vehicle: v_type ? { type: v_type, plateNumber: plate, make, model, color } : null };
+  const { v_type, plate, make, model, color, photo_path, ...rest } = row;
+  return { ...rest, photoUrl: await riderPhotoUrl(photo_path), vehicle: v_type ? { type: v_type, plateNumber: plate, make, model, color } : null };
 }
 
 export async function applyAsRider(userId: string, input: RiderApplicationInput, requestId: string): Promise<void> {
@@ -207,13 +209,14 @@ export type PublicRiderProfile = {
   ratingAverage: number | null;
   ratingCount: number;
   reviews: { rating: number; comment: string; at: Date }[];
+  photoUrl: string | null;
 };
 
 /** Public reputation profile. Only active riders and published, non-empty reviews are exposed. */
 export async function getPublicRiderProfile(driverId: string): Promise<PublicRiderProfile | null> {
   const sql = db();
-  const [rider] = await sql<{ id: string; name: string; city: string; vehicle: string | null; deliveries: number }[]>`
-    select d.id, u.display_name as name, c.name as city,
+  const [rider] = await sql<{ id: string; name: string; city: string; vehicle: string | null; deliveries: number; photo_path: string | null }[]>`
+    select d.id, u.display_name as name, c.name as city, d.profile_photo_path as photo_path,
            nullif(concat_ws(' ', v.color, v.make, v.model, v.type), '') as vehicle,
            (select count(*)::int from logistics.deliveries x
             where x.assigned_driver_id = d.id and x.status = 'delivered') as deliveries
@@ -239,5 +242,5 @@ export async function getPublicRiderProfile(driverId: string): Promise<PublicRid
       order by created_at desc limit 20
     `,
   ]);
-  return { ...rider, ratingAverage: summary[0]?.average ?? null, ratingCount: summary[0]?.count ?? 0, reviews };
+  return { id: rider.id, name: rider.name, city: rider.city, vehicle: rider.vehicle, deliveries: rider.deliveries, photoUrl: await riderPhotoUrl(rider.photo_path), ratingAverage: summary[0]?.average ?? null, ratingCount: summary[0]?.count ?? 0, reviews };
 }
