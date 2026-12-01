@@ -74,7 +74,7 @@ export type TrackingView = {
   status: DeliveryStatus;
   createdAt: Date;
   deliveredAt: Date | null;
-  rider: { firstName: string; vehicle: string | null; ratingAverage: number | null; ratingCount: number } | null;
+  rider: { driverId: string; firstName: string; vehicle: string | null; ratingAverage: number | null; ratingCount: number } | null;
   riderPosition: LivePosition | null;
   pickup: { latitude: number; longitude: number };
   dropoff: { area: string; latitude: number; longitude: number };
@@ -100,6 +100,7 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
   const sql = db();
   const [d] = await sql<{
     id: string;
+    rider_id: string | null;
     status: DeliveryStatus;
     business: string;
     created_at: Date;
@@ -119,7 +120,7 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
     rider_phone: string | null;
   }[]>`
     select d.id, d.status, case when o.slug = 'personal-sends' then p.contact_name else o.display_name end as business, d.created_at, d.delivered_at, d.status_changed_at,
-           u.display_name as rider_name, nullif(concat_ws(' ', v.color, v.make, v.model), '') as vehicle,
+           dr.id as rider_id, u.display_name as rider_name, nullif(concat_ws(' ', v.color, v.make, v.model), '') as vehicle,
            rr.average as rider_rating_average, rr.count as rider_rating_count,
            extensions.st_y(p.point) as p_lat, extensions.st_x(p.point) as p_lng,
            x.area, x.line1, extensions.st_y(x.point) as x_lat, extensions.st_x(x.point) as x_lng, k.dropoff_code as code, dr.contact_phone_e164 as rider_phone
@@ -146,7 +147,7 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
     status: d.status,
     createdAt: d.created_at,
     deliveredAt: d.delivered_at,
-    rider: onJob && d.rider_name ? { firstName: d.rider_name.split(/\s+/)[0] ?? d.rider_name, vehicle: d.vehicle, ratingAverage: d.rider_rating_average, ratingCount: d.rider_rating_count } : null,
+    rider: onJob && d.rider_name && d.rider_id ? { driverId: d.rider_id, firstName: d.rider_name.split(/\s+/)[0] ?? d.rider_name, vehicle: d.vehicle, ratingAverage: d.rider_rating_average, ratingCount: d.rider_rating_count } : null,
     riderPosition: onJob ? await riderPositionFor(d.id) : null,
     pickup: { latitude: d.p_lat, longitude: d.p_lng },
     dropoff: { area: d.area ?? d.line1, latitude: d.x_lat, longitude: d.x_lng },

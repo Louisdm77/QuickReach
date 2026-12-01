@@ -13,6 +13,7 @@ import { signOutAction } from "../(auth)/actions";
 import { PageTitle } from "../_components/app-shell";
 import { helpCount } from "../_components/help-count";
 import { PushToggle } from "../_components/push-toggle";
+import { RiderPhotoUpload } from "../rider/_components/rider-photo-upload";
 import { updateBusinessAction, updateProfileAction } from "./actions";
 import { AREA } from "./area";
 import { DetailsForm } from "./profile-forms";
@@ -111,6 +112,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
       {rider && (
         <Card className="flex flex-col gap-3">
           <h2 className="font-semibold">Your rider details</h2>
+          <RiderPhotoUpload photoUrl={rider.photoUrl} />
           <Row label="City" value={rider.city} />
           <Row label="Vehicle" value={rider.vehicle ? [rider.vehicle.color, rider.vehicle.make, rider.vehicle.model].filter(Boolean).join(" ") || rider.vehicle.type : "Not set"} />
           <Row label="Plate number" value={rider.vehicle?.plateNumber ?? "Not set"} />

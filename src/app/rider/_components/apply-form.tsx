@@ -1,28 +1,17 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { VEHICLE_LABELS, type VehicleType } from "@/modules/fleet";
 import type { CityOption } from "@/modules/geo";
 import { Alert, Field, SelectField } from "@/ui";
 import { finishRiderPhotoUploadAction } from "../document-actions";
+import { RiderSelfieCamera } from "./rider-selfie-camera";
 import { applyAsRiderAction } from "../actions";
-
-async function preparePhoto(file: File): Promise<Blob> {
-  const bitmap = await createImageBitmap(file).catch(() => null);
-  if (!bitmap) return file;
-  const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
-  return blob ?? file;
-}
 
 export function RiderApplyForm({ cities, vehicleTypes }: { cities: CityOption[]; vehicleTypes: VehicleType[] }) {
   const router = useRouter();
-  const photoInput = useRef<HTMLInputElement>(null);
+  const [photo, setPhoto] = useState<Blob | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string> | null>(null);
   const [pending, setPending] = useState(false);
@@ -31,22 +20,19 @@ export function RiderApplyForm({ cities, vehicleTypes }: { cities: CityOption[];
     event.preventDefault();
     if (pending) return;
     const formElement = event.currentTarget;
-    const file = photoInput.current?.files?.[0];
-    if (!file) {
-      setError("A clear photo of your face is required to apply.");
-      photoInput.current?.focus();
+    const capturedPhoto = photo;
+    if (!capturedPhoto) {
+      setError("Take a selfie with your camera before submitting.");
       return;
     }
     setError(null);
     setFieldErrors(null);
     setPending(true);
     try {
-      const photo = await preparePhoto(file);
-      if (photo.size > 5 * 1024 * 1024) throw new Error("Your photo must be 5 MB or smaller.");
+      if (capturedPhoto.size > 5 * 1024 * 1024) throw new Error("Your selfie must be 5 MB or smaller.");
       const data = new FormData(formElement);
-      data.delete("photo"); // Upload the prepared blob directly to storage, not through the server action.
-      data.set("photoType", photo.type || "image/jpeg");
-      data.set("photoSize", String(photo.size));
+      data.set("photoType", capturedPhoto.type || "image/jpeg");
+      data.set("photoSize", String(capturedPhoto.size));
       const result = await applyAsRiderAction(data);
       if (!result.ok) {
         setFieldErrors(result.fieldErrors ?? null);
@@ -54,8 +40,8 @@ export function RiderApplyForm({ cities, vehicleTypes }: { cities: CityOption[];
       }
       const uploaded = await fetch(result.uploadUrl, {
         method: "PUT",
-        headers: { "content-type": photo.type || "image/jpeg", "x-upsert": "false" },
-        body: photo,
+        headers: { "content-type": capturedPhoto.type || "image/jpeg", "x-upsert": "false" },
+        body: capturedPhoto,
       });
       if (!uploaded.ok) {
         router.replace("/rider?photoRequired=1");
@@ -106,21 +92,12 @@ export function RiderApplyForm({ cities, vehicleTypes }: { cities: CityOption[];
         <Field label="Colour (optional)" name="color" />
       </div>
       <div className="flex flex-col gap-2 rounded-[var(--radius-lg)] border border-border bg-bg p-4">
-        <label htmlFor="rider-signup-photo" className="font-semibold">Your face photo <span className="text-danger">*</span></label>
-        <p className="text-sm text-fg-muted">Required. Upload a clear, recent photo showing your face. Customers will see this on your rider profile. JPG, PNG or WebP, up to 5 MB.</p>
-        <input
-          ref={photoInput}
-          id="rider-signup-photo"
-          name="photo"
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          capture="user"
-          required
-          className="block w-full text-sm file:mr-3 file:min-h-10 file:rounded-[var(--radius-md)] file:border-0 file:bg-surface file:px-3 file:font-semibold"
-        />
+        <p className="font-semibold">Take your rider selfie <span className="text-danger">*</span></p>
+        <p className="text-sm text-fg-muted">A live camera selfie is required for your public rider profile. Position your face clearly in the frame.</p>
+        <RiderSelfieCamera onCapture={setPhoto} disabled={pending} />
       </div>
       <button type="submit" disabled={pending} className="inline-flex min-h-12 items-center justify-center rounded-[var(--radius-md)] bg-primary px-5 font-semibold text-primary-fg disabled:cursor-not-allowed disabled:opacity-60">
-        {pending ? "Submitting application and photo..." : "Submit application"}
+        {pending ? "Submitting application and selfie..." : "Submit application"}
       </button>
       <p className="text-sm text-fg-muted">
         Next, Deliverr will contact you to check your ID, rider&apos;s permit and vehicle papers in person.

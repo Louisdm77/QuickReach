@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { MISSED_REASONS, SIZE_OPTIONS } from "@/modules/logistics";
 import { RELEASE_REASONS, type RiderDashboard, type RiderJob } from "@/modules/logistics/server";
 import { format, fromDto } from "@/platform/money";
@@ -61,7 +62,7 @@ export function RiderWork({ dashboard, photoReady }: { dashboard: RiderDashboard
         )}
         {!photoReady ? (
           <>
-            <p className="rounded-[var(--radius-md)] bg-warning/15 p-3 text-sm font-semibold">Upload your profile photo above before you can go online and receive new jobs.</p>
+            <p className="rounded-[var(--radius-md)] bg-warning/15 p-3 text-sm font-semibold">Take your rider selfie in Account before you can go online and receive new jobs. <Link href="/account" className="underline">Open Account</Link></p>
             {online && (
               <ActionButton action={setOnlineAction} hidden={{ online: "0" }} label="Go offline" pendingLabel="Going offline..." variant="secondary" />
             )}
