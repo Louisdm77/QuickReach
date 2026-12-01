@@ -5,6 +5,7 @@ import { db, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 import { normalizePhone } from "@/platform/phone";
+import { riderPhotoUrl } from "./documents";
 import type { RiderApplicationInput, VehicleType } from "./validation";
 
 /**
@@ -25,21 +26,22 @@ export type RiderProfile = {
   reviewNote: string | null;
   city: string;
   phone: string | null;
+  photoUrl: string | null;
   vehicle: { type: string; plateNumber: string | null; make: string | null; model: string | null; color: string | null } | null;
 };
 
 export async function getMyRiderProfile(userId: string): Promise<RiderProfile | null> {
-  const [row] = await db()<(Omit<RiderProfile, "vehicle"> & { v_type: string | null; plate: string | null; make: string | null; model: string | null; color: string | null })[]>`
+  const [row] = await db()<(Omit<RiderProfile, "vehicle" | "photoUrl"> & { photo_path: string | null; v_type: string | null; plate: string | null; make: string | null; model: string | null; color: string | null })[]>`
     select d.id, d.status, d.review_note as "reviewNote", c.name as city, d.contact_phone_e164 as phone,
-           v.type as v_type, v.plate_number::text as plate, v.make, v.model, v.color
+           d.profile_photo_path as photo_path, v.type as v_type, v.plate_number::text as plate, v.make, v.model, v.color
     from fleet.drivers d
     join geo.cities c on c.id = d.home_city_id
     left join fleet.driver_vehicles dv on dv.driver_id = d.id and dv.ended_at is null
     left join fleet.vehicles v on v.id = dv.vehicle_id
     where d.user_id = ${userId}`;
   if (!row) return null;
-  const { v_type, plate, make, model, color, ...rest } = row;
-  return { ...rest, vehicle: v_type ? { type: v_type, plateNumber: plate, make, model, color } : null };
+  const { v_type, plate, make, model, color, photo_path, ...rest } = row;
+  return { ...rest, photoUrl: await riderPhotoUrl(photo_path), vehicle: v_type ? { type: v_type, plateNumber: plate, make, model, color } : null };
 }
 
 export async function applyAsRider(userId: string, input: RiderApplicationInput, requestId: string): Promise<void> {
@@ -112,6 +114,7 @@ export type RiderApplication = {
   submittedAt: Date | null;
   reviewedAt: Date | null;
   reviewNote: string | null;
+  photoUrl: string | null;
 };
 
 export async function listRiderApplications(actor: Actor, status: "pending_verification" | "reviewed"): Promise<RiderApplication[]> {
@@ -119,9 +122,9 @@ export async function listRiderApplications(actor: Actor, status: "pending_verif
   if (scope === "none") throw ForbiddenError("rider.review_forbidden");
   const all = scope === "all";
   const sql = db();
-  const rows = await sql<RiderApplication[]>`
+  const rows = await sql<(Omit<RiderApplication, "photoUrl"> & { photo_path: string | null })[]>`
     select d.id, d.status, u.display_name as name, u.email::text as email, d.contact_phone_e164 as phone,
-           c.name as city, c.id as "cityId", v.type as "vehicleType", v.plate_number::text as "plateNumber",
+           d.profile_photo_path as photo_path, c.name as city, c.id as "cityId", v.type as "vehicleType", v.plate_number::text as "plateNumber",
            nullif(concat_ws(' ', v.color, v.make, v.model), '') as "vehicleDescription",
            d.submitted_at as "submittedAt", d.reviewed_at as "reviewedAt", d.review_note as "reviewNote"
     from fleet.drivers d
@@ -134,7 +137,7 @@ export async function listRiderApplications(actor: Actor, status: "pending_verif
       and (${all} or d.home_city_id = any(${sql.array(all ? [] : scope)}::uuid[]))
     order by ${status === "pending_verification" ? sql`d.submitted_at asc` : sql`d.reviewed_at desc`}
     limit 100`;
-  return [...rows];
+  return Promise.all(rows.map(async ({ photo_path, ...row }) => ({ ...row, photoUrl: await riderPhotoUrl(photo_path) })));
 }
 
 export async function reviewRider(
@@ -144,8 +147,8 @@ export async function reviewRider(
   requestId: string,
 ): Promise<void> {
   await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
-    const [driver] = await tx<{ id: string; status: string; home_city_id: string }[]>`
-      select id, status, home_city_id from fleet.drivers where id = ${driverId} for update`;
+    const [driver] = await tx<{ id: string; status: string; home_city_id: string; profile_photo_path: string | null }[]>`
+      select id, status, home_city_id, profile_photo_path from fleet.drivers where id = ${driverId} for update`;
     if (!driver) throw NotFoundError("driver");
 
     const scope = platformCityScope(actor, "platform.drivers.verify");
@@ -156,6 +159,7 @@ export async function reviewRider(
 
     if (decision.decision === "approve") {
       if (!decision.checkedInPerson) throw ValidationError("rider.checks_required", "Confirm the ID and vehicle checks first.");
+      if (!driver.profile_photo_path) throw ValidationError("rider.photo_required", "The rider must upload a profile photo before approval.");
       await tx`
         update fleet.drivers
         set status = 'active', verified_at = now(), verified_by = ${actor.userId}, reviewed_at = now(), review_note = ${decision.note}
@@ -195,4 +199,50 @@ export async function updateMyRiderPhone(userId: string, phoneInput: string, req
     await tx`update fleet.drivers set contact_phone_e164 = ${phone} where id = ${d.id}`;
     await recordAudit(tx, { actorId: userId, organizationId: null, action: "rider.phone_updated", resourceType: "driver", resourceId: d.id, before: { phone: d.phone }, after: { phone } });
   });
+}
+
+
+export type PublicRiderProfile = {
+  id: string;
+  name: string;
+  city: string;
+  vehicle: string | null;
+  deliveries: number;
+  ratingAverage: number | null;
+  ratingCount: number;
+  reviews: { rating: number; comment: string; at: Date }[];
+  photoUrl: string | null;
+};
+
+/** Public reputation profile. Only active riders and published, non-empty reviews are exposed. */
+export async function getPublicRiderProfile(driverId: string): Promise<PublicRiderProfile | null> {
+  const sql = db();
+  const [rider] = await sql<{ id: string; name: string; city: string; vehicle: string | null; deliveries: number; photo_path: string | null }[]>`
+    select d.id, u.display_name as name, c.name as city, d.profile_photo_path as photo_path,
+           nullif(concat_ws(' ', v.color, v.make, v.model, v.type), '') as vehicle,
+           (select count(*)::int from logistics.deliveries x
+            where x.assigned_driver_id = d.id and x.status = 'delivered') as deliveries
+    from fleet.drivers d
+    join identity.users u on u.id = d.user_id
+    join geo.cities c on c.id = d.home_city_id
+    left join fleet.driver_vehicles dv on dv.driver_id = d.id and dv.ended_at is null
+    left join fleet.vehicles v on v.id = dv.vehicle_id
+    where d.id = ${driverId} and d.status = 'active' and d.is_demo = false
+    limit 1
+  `;
+  if (!rider) return null;
+  const [summary, reviews] = await Promise.all([
+    sql<{ average: number | null; count: number }[]>`
+      select round(avg(rating)::numeric, 1)::float8 as average, count(*)::int as count
+      from engagement.reviews where driver_id = ${driverId} and target = 'driver' and status = 'published'
+    `,
+    sql<{ rating: number; comment: string; at: Date }[]>`
+      select rating, comment, created_at as at
+      from engagement.reviews
+      where driver_id = ${driverId} and target = 'driver' and status = 'published'
+        and comment is not null and length(trim(comment)) > 0
+      order by created_at desc limit 20
+    `,
+  ]);
+  return { id: rider.id, name: rider.name, city: rider.city, vehicle: rider.vehicle, deliveries: rider.deliveries, photoUrl: await riderPhotoUrl(rider.photo_path), ratingAverage: summary[0]?.average ?? null, ratingCount: summary[0]?.count ?? 0, reviews };
 }

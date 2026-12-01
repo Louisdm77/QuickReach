@@ -137,6 +137,7 @@ describe.skipIf(!url)("sending a package (database)", () => {
     await sql`insert into auth.users (id, email, email_confirmed_at) values (${riderUser}, ${`srider-${riderUser.slice(0, 8)}@example.com`}, now())`;
     await fleet.applyAsRider(riderUser, { phone: `+23482${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`, cityId: ibadanId, vehicleType: "motorcycle", plateNumber: `SP${riderUser.slice(0, 6).toUpperCase()}`, make: null, model: null, color: "Green" }, "req");
     const [driver] = await sql<{ id: string }[]>`select id from fleet.drivers where user_id = ${riderUser}`;
+    await sql`update fleet.drivers set profile_photo_path = ${driver!.id + "/profile-fixture.jpg"} where id = ${driver!.id}`;
     await fleet.reviewRider(admin, driver!.id, { decision: "approve", note: null, checkedInPerson: true }, "req");
     const rider: Actor = { userId: riderUser, platformRoles: [], memberships: [], driverId: driver!.id, customerId: null, mfaVerifiedAt: null };
     await logistics.setRiderOnline(rider, true, "req");

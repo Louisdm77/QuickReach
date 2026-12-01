@@ -4,7 +4,7 @@ import { type Actor, authorize, platformCityScope } from "@/modules/access";
 import { db, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
-import { createSignedDownload, createSignedUpload, RIDER_DOCUMENTS_BUCKET, storedObject } from "@/platform/storage";
+import { createSignedDownload, createSignedUpload, publicObjectUrl, RIDER_DOCUMENTS_BUCKET, RIDER_PHOTOS_BUCKET, storedObject } from "@/platform/storage";
 
 /**
  * Rider documents: riders upload photos or PDFs of their papers; staff view
@@ -67,6 +67,39 @@ export async function finishDocumentUpload(userId: string, kind: string, path: s
   });
 }
 
+
+const PHOTO_EXTENSIONS: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+
+/** A rider's face photo is public on their customer-facing profile, separate from private ID documents. */
+export async function startRiderPhotoUpload(userId: string, mimeType: string, size: number): Promise<{ uploadUrl: string; path: string }> {
+  const ext = PHOTO_EXTENSIONS[mimeType];
+  if (!ext) throw ValidationError("rider.photo_type", "Upload a JPG, PNG or WebP photo.");
+  if (!Number.isFinite(size) || size <= 0 || size > MAX_BYTES) throw ValidationError("rider.photo_size", "Your photo must be 5 MB or smaller.");
+  const driver = await myDriver(userId);
+  const path = `${driver.id}/profile-${randomUUID()}.${ext}`;
+  const { uploadUrl } = await createSignedUpload(RIDER_PHOTOS_BUCKET, path);
+  return { uploadUrl, path };
+}
+
+/** Save a completed photo upload as the rider's current public profile photo. */
+export async function finishRiderPhotoUpload(userId: string, path: string, requestId: string): Promise<void> {
+  const driver = await myDriver(userId);
+  const pattern = new RegExp("^" + driver.id + "/profile-[0-9a-f-]{36}\\.(jpg|png|webp)$");
+  if (!pattern.test(path)) throw ForbiddenError("rider.photo_path_invalid");
+  await withTransaction({ actorId: userId, actorType: "driver", requestId }, async (tx) => {
+    const object = await storedObject(tx, RIDER_PHOTOS_BUCKET, path);
+    if (!object || object.size <= 0 || object.size > MAX_BYTES || !PHOTO_EXTENSIONS[object.mimeType]) {
+      throw ConflictError("rider.photo_upload_incomplete", "The photo upload didn't finish. Please try again.");
+    }
+    await tx`update fleet.drivers set profile_photo_path = ${path} where id = ${driver.id}`;
+    await recordAudit(tx, { actorId: userId, organizationId: null, action: "rider.profile_photo_updated", resourceType: "driver", resourceId: driver.id });
+  });
+}
+
+/** Resolve the current photo for a public profile. */
+export async function riderPhotoUrl(path: string | null): Promise<string | null> {
+  return path ? publicObjectUrl(RIDER_PHOTOS_BUCKET, path) : null;
+}
 export type DocumentStatus = { kind: DocumentKind; label: string; required: boolean; status: "missing" | "submitted" | "approved" | "rejected"; rejectionReason: string | null };
 
 /** The rider's checklist: latest document of each kind. */

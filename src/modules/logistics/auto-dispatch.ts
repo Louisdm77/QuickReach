@@ -124,6 +124,7 @@ export async function offerToNearest(tx: Tx, deliveryId: string): Promise<Dispat
         and x.release_reason is distinct from 'job_taken'
     ) history on true
     where dr.status = 'active' and dr.home_city_id = ${d.city_id}
+       and dr.profile_photo_path is not null
       and (${d.required_vehicle_type}::text is null or v.type = ${d.required_vehicle_type})
       -- not on a job now
       and not exists (select 1 from logistics.deliveries j where j.assigned_driver_id = dr.id

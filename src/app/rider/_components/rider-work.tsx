@@ -29,7 +29,7 @@ const minutesAgo = (d: Date) => Math.max(0, Math.round((Date.now() - d.getTime()
 const reasons = Object.entries(RELEASE_REASONS).map(([value, label]) => ({ value, label }));
 
 /** Server-rendered rider work area: online switch, open jobs, and the current job step by step. */
-export function RiderWork({ dashboard }: { dashboard: RiderDashboard }) {
+export function RiderWork({ dashboard, photoReady }: { dashboard: RiderDashboard; photoReady: boolean }) {
   const { online, activeJob, openJobs, cityOpen, completedToday, cancelledJob } = dashboard;
   return (
     <div className="flex flex-col gap-5">
@@ -59,7 +59,14 @@ export function RiderWork({ dashboard }: { dashboard: RiderDashboard }) {
             Delivered today: {completedToday}
           </p>
         )}
-        {!cityOpen && !online ? (
+        {!photoReady ? (
+          <>
+            <p className="rounded-[var(--radius-md)] bg-warning/15 p-3 text-sm font-semibold">Upload your profile photo above before you can go online and receive new jobs.</p>
+            {online && (
+              <ActionButton action={setOnlineAction} hidden={{ online: "0" }} label="Go offline" pendingLabel="Going offline..." variant="secondary" />
+            )}
+          </>
+        ) : !cityOpen && !online ? (
           <p className="text-sm text-fg-muted">Deliverr deliveries have not opened in your city yet.</p>
         ) : (
           !activeJob && (
@@ -74,7 +81,7 @@ export function RiderWork({ dashboard }: { dashboard: RiderDashboard }) {
         )}
       </section>
 
-      {activeJob ? <ActiveJob job={activeJob} /> : online && <OpenJobs jobs={openJobs} />}
+      {activeJob ? <ActiveJob job={activeJob} /> : photoReady && online ? <OpenJobs jobs={openJobs} /> : null}
     </div>
   );
 }

@@ -12,6 +12,7 @@ import { formatPhoneNational } from "@/platform/phone";
 import { Alert, buttonClasses, Card } from "@/ui";
 import { DocumentUpload } from "./_components/document-upload";
 import { RiderWork } from "./_components/rider-work";
+import { RiderPhotoUpload } from "./_components/rider-photo-upload";
 import { PushToggle } from "../_components/push-toggle";
 import { sendTextsSoon } from "../_lib/send-texts";
 
@@ -28,10 +29,10 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
   const justDelivered = typeof query.delivered === "string" ? earnings?.completed.find((c) => c.reference === query.delivered) : undefined;
   const vehicle = profile.vehicle;
   const documents = await myDocuments(session.userId);
-  const missing = documents.filter((d) => d.required && (d.status === "missing" || d.status === "rejected")).length;
+  const missing = documents.filter((d) => d.kind !== "photo" && d.required && (d.status === "missing" || d.status === "rejected")).length;
   const docList = (
     <ul className="flex flex-col overflow-hidden rounded-[var(--radius-lg)] border border-border bg-bg">
-      {documents.map((d) => (
+      {documents.filter((d) => d.kind !== "photo").map((d) => (
         <DocumentUpload key={d.kind} kind={d.kind} label={d.label} status={d.status} reason={d.rejectionReason} required={d.required} />
       ))}
     </ul>
@@ -39,6 +40,8 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
 
   return (
     <>
+      <RiderPhotoUpload photoUrl={profile.photoUrl} />
+      {!profile.photoUrl && <Alert tone="warning" title="Photo required">Upload your face photo before going online or receiving new delivery offers.</Alert>}
       {pushKey && <PushToggle publicKey={pushKey} variant="banner" reason="Hear about new jobs near you straight away, even when Deliverr is closed." />}
       {query.applied && <Alert tone="success" title="Application sent">Next, upload your documents below.</Alert>}
       {query.returned && (
@@ -99,7 +102,7 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
           <span className="text-sm font-semibold text-primary">Earnings →</span>
         </Link>
       )}
-      {dashboard && <RiderWork dashboard={dashboard} />}
+      {dashboard && <RiderWork dashboard={dashboard} photoReady={Boolean(profile.photoUrl)} />}
 
       {profile.status === "active" && (
         <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-4">

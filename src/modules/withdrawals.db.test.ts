@@ -70,6 +70,7 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     const fleet = await import("@/modules/fleet/server");
     await fleet.applyAsRider(userId, { phone: `+23483${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`, cityId: city!.id, vehicleType: "motorcycle", plateNumber: `WD${userId.slice(0, 6).toUpperCase()}`, make: null, model: null, color: "Black" }, "req");
     const [driver] = await sql<{ id: string }[]>`select id from fleet.drivers where user_id = ${userId}`;
+    await sql`update fleet.drivers set profile_photo_path = ${driver!.id + "/profile-fixture.jpg"} where id = ${driver!.id}`;
     await fleet.reviewRider(admin, driver!.id, { decision: "approve", note: null, checkedInPerson: true }, "req");
     rider = { userId, platformRoles: [], memberships: [], driverId: driver!.id, customerId: null, mfaVerifiedAt: null };
     // ₦5,000 earned on two (made-up) jobs.

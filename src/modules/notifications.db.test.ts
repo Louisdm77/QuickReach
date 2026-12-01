@@ -79,6 +79,7 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
     const fleet = await import("@/modules/fleet/server");
     await fleet.applyAsRider(riderId, { phone: `+23481${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`, cityId: city!.id, vehicleType: "motorcycle", plateNumber: `SMS${riderId.slice(0, 5).toUpperCase()}`, make: null, model: null, color: null }, "req");
     const [driver] = await sql<{ id: string }[]>`select id from fleet.drivers where user_id = ${riderId}`;
+    await sql`update fleet.drivers set profile_photo_path = ${driver!.id + "/profile-fixture.jpg"} where id = ${driver!.id}`;
     await fleet.reviewRider(admin, driver!.id, { decision: "approve", note: null, checkedInPerson: true }, "req");
     rider = { userId: riderId, platformRoles: [], memberships: [], driverId: driver!.id, customerId: null, mfaVerifiedAt: null };
     await logistics.setRiderOnline(rider, true, "req");

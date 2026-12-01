@@ -132,6 +132,7 @@ describe.skipIf(!url)("business and rider onboarding (database)", () => {
     expect((await fleet.getMyRiderProfile(riderUserId))?.status).toBe("rejected");
 
     await fleet.applyAsRider(riderUserId, input, "req_test_reapply");
+    await sql`update fleet.drivers set profile_photo_path = ${app!.id + "/profile-fixture.jpg"} where id = ${app!.id}`;
     await fleet.reviewRider(manager, app!.id, { decision: "approve", note: null, checkedInPerson: true }, "req");
     const approved = await fleet.getMyRiderProfile(riderUserId);
     expect(approved?.status).toBe("active");

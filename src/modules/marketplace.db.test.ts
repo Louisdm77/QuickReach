@@ -89,6 +89,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     const phone = `+23481${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
     await fleet.applyAsRider(userId, { phone, cityId: ibadanId, vehicleType: "motorcycle", plateNumber: `MK${userId.slice(0, 6).toUpperCase()}`, make: null, model: null, color: "Blue" }, "req");
     const [driver] = await sql<{ id: string }[]>`select id from fleet.drivers where user_id = ${userId}`;
+    await sql`update fleet.drivers set profile_photo_path = ${driver!.id + "/profile-fixture.jpg"} where id = ${driver!.id}`;
     await fleet.reviewRider(admin, driver!.id, { decision: "approve", note: null, checkedInPerson: true }, "req");
     return { userId, platformRoles: [], memberships: [], driverId: driver!.id, customerId: null, mfaVerifiedAt: null };
   };

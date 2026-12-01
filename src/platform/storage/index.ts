@@ -1,5 +1,6 @@
 import "server-only";
 import type { Sql, Tx } from "../db";
+import { coreEnv } from "../config/env";
 import { supabaseServer } from "../supabase";
 
 /**
@@ -9,6 +10,7 @@ import { supabaseServer } from "../supabase";
  * these helpers act as the signed-in person, so those rules always apply.
  */
 export const RIDER_DOCUMENTS_BUCKET = "rider-documents";
+export const RIDER_PHOTOS_BUCKET = "rider-photos";
 
 export class StorageError extends Error {
   override name = "StorageError";
@@ -27,6 +29,15 @@ export async function createSignedDownload(bucket: string, path: string, seconds
   const supabase = await supabaseServer();
   const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, seconds);
   return error || !data ? null : data.signedUrl;
+}
+
+/** Public URL for an object in a public bucket. */
+export async function publicObjectUrl(bucket: string, path: string): Promise<string> {
+  // Public object URLs do not need an authenticated Supabase client or request cookies.
+  const { SUPABASE_URL } = coreEnv();
+  const base = SUPABASE_URL.replace(/\/+$/, "");
+  const objectPath = path.split("/").map(encodeURIComponent).join("/");
+  return `${base}/storage/v1/object/public/${encodeURIComponent(bucket)}/${objectPath}`;
 }
 
 /** Size and type of an uploaded file, read from storage's own records. Null if it isn't there. */

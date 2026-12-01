@@ -186,6 +186,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const { reviewBusiness } = await import("@/modules/organizations/server");
     await reviewBusiness(admin, orgId, { decision: "approve", note: null }, "req_screens");
     const [driver] = await sql<{ id: string }[]>`select id from fleet.drivers where user_id = ${riderId}`;
+    await sql`update fleet.drivers set profile_photo_path = ${driver!.id + "/profile-fixture.jpg"} where id = ${driver!.id}`;
     const { reviewRider } = await import("@/modules/fleet/server");
     await reviewRider(admin, driver!.id, { decision: "approve", note: null, checkedInPerson: true }, "req_screens");
 
