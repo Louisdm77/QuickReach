@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Image from "next/image";
 import { notFound } from "next/navigation";
 import { getPublicRiderProfile } from "@/modules/fleet/server";
 import { RatingBadge, Stars } from "../../_components/stars";
@@ -18,9 +19,13 @@ export default async function PublicRiderPage({ params, searchParams }: PageProp
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
       <Link href={backHref} className="text-sm font-semibold text-primary hover:underline">← Back to delivery</Link>
       <Card className="flex flex-col items-center gap-3 py-7 text-center">
-        <span className="flex h-20 w-20 items-center justify-center rounded-full bg-accent-soft font-display text-3xl font-extrabold" aria-hidden>
-          {rider.name.slice(0, 1).toUpperCase()}
-        </span>
+        {rider.photoUrl ? (
+          <Image src={rider.photoUrl} alt={rider.name} width={112} height={112} unoptimized className="h-28 w-28 rounded-full object-cover" />
+        ) : (
+          <span className="flex h-20 w-20 items-center justify-center rounded-full bg-accent-soft font-display text-3xl font-extrabold" aria-hidden>
+            {rider.name.slice(0, 1).toUpperCase()}
+          </span>
+        )}
         <div className="flex flex-col items-center gap-1">
           <h1 className="text-2xl font-bold">{rider.name}</h1>
           <p className="text-sm text-fg-muted">Deliverr rider · {rider.city}</p>
