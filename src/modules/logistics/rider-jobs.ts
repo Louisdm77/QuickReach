@@ -29,12 +29,12 @@ const MAX_ACTIVE_JOBS = 1;
 // Still the rider's job while they wait for the receiver ("failed") and while bringing it back ("returning").
 const ACTIVE: readonly DeliveryStatus[] = ["assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning"];
 
-type RiderRow = { id: string; status: string; city_id: string; city_status: string; vehicle_id: string | null; vehicle_type: string | null; availability: string | null };
+type RiderRow = { id: string; status: string; city_id: string; city_status: string; vehicle_id: string | null; vehicle_type: string | null; availability: string | null; profile_photo_path: string | null };
 
 async function loadRider(sql: ReturnType<typeof db> | Tx, driverId: string, lock = false): Promise<RiderRow> {
   const rows = lock
     ? await sql<RiderRow[]>`
-        select d.id, d.status, d.home_city_id as city_id, c.status as city_status,
+        select d.id, d.status, d.home_city_id as city_id, c.status as city_status, d.profile_photo_path,
                v.id as vehicle_id, v.type as vehicle_type, a.state as availability
         from fleet.drivers d
         join geo.cities c on c.id = d.home_city_id
@@ -97,6 +97,7 @@ export async function setRiderOnline(actor: Actor, online: boolean, requestId: s
     const rider = await loadRider(tx, driverId, true);
     if (online) {
       assertApproved(rider);
+      if (!rider.profile_photo_path) throw new AppError("forbidden", "rider.photo_required", "Upload your profile photo before going online.");
       if (rider.city_status !== "pilot" && rider.city_status !== "live") {
         throw new AppError("forbidden", "rider.city_not_open", "Deliverr deliveries have not opened in your city yet.");
       }
