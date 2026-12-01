@@ -11,7 +11,6 @@ import { createSignedDownload, createSignedUpload, publicObjectUrl, RIDER_DOCUME
  * them with short-lived links and approve or reject each one.
  */
 export const DOCUMENT_KINDS = {
-  photo: { label: "A clear photo of your face", required: true },
   government_id: { label: "ID card or NIN slip", required: true },
   drivers_license: { label: "Rider's permit or driver's licence", required: true },
   vehicle_registration: { label: "Motorcycle papers", required: true },
