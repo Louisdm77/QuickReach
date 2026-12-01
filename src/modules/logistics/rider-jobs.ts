@@ -163,7 +163,7 @@ export async function getRiderDashboard(actor: Actor): Promise<RiderDashboard> {
   const sql = db();
   const rider = await loadRider(sql, driverId);
   const approved = rider.status === "active";
-  const online = approved && rider.availability === "online";
+  const online = approved && Boolean(rider.profile_photo_path) && rider.availability === "online";
   const cityOpen = rider.city_status === "pilot" || rider.city_status === "live";
   const [activeJob, [{ count } = { count: 0 }], [cancelled]] = await Promise.all([
     approved ? findActiveJob(driverId) : Promise.resolve(null),
