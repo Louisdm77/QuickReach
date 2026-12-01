@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { finishRiderPhotoUploadAction, startRiderPhotoUploadAction } from "../document-actions";
