@@ -114,6 +114,7 @@ export type RiderApplication = {
   submittedAt: Date | null;
   reviewedAt: Date | null;
   reviewNote: string | null;
+  photoUrl: string | null;
 };
 
 export async function listRiderApplications(actor: Actor, status: "pending_verification" | "reviewed"): Promise<RiderApplication[]> {
@@ -121,9 +122,9 @@ export async function listRiderApplications(actor: Actor, status: "pending_verif
   if (scope === "none") throw ForbiddenError("rider.review_forbidden");
   const all = scope === "all";
   const sql = db();
-  const rows = await sql<RiderApplication[]>`
+  const rows = await sql<(Omit<RiderApplication, "photoUrl"> & { photo_path: string | null })[]>`
     select d.id, d.status, u.display_name as name, u.email::text as email, d.contact_phone_e164 as phone,
-           c.name as city, c.id as "cityId", v.type as "vehicleType", v.plate_number::text as "plateNumber",
+           d.profile_photo_path as photo_path, c.name as city, c.id as "cityId", v.type as "vehicleType", v.plate_number::text as "plateNumber",
            nullif(concat_ws(' ', v.color, v.make, v.model), '') as "vehicleDescription",
            d.submitted_at as "submittedAt", d.reviewed_at as "reviewedAt", d.review_note as "reviewNote"
     from fleet.drivers d
@@ -136,7 +137,7 @@ export async function listRiderApplications(actor: Actor, status: "pending_verif
       and (${all} or d.home_city_id = any(${sql.array(all ? [] : scope)}::uuid[]))
     order by ${status === "pending_verification" ? sql`d.submitted_at asc` : sql`d.reviewed_at desc`}
     limit 100`;
-  return [...rows];
+  return Promise.all(rows.map(async ({ photo_path, ...row }) => ({ ...row, photoUrl: await riderPhotoUrl(photo_path) })));
 }
 
 export async function reviewRider(
