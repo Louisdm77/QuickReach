@@ -29,7 +29,7 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
   const justDelivered = typeof query.delivered === "string" ? earnings?.completed.find((c) => c.reference === query.delivered) : undefined;
   const vehicle = profile.vehicle;
   const documents = await myDocuments(session.userId);
-  const missing = documents.filter((d) => d.required && (d.status === "missing" || d.status === "rejected")).length;
+  const missing = documents.filter((d) => d.kind !== "photo" && d.required && (d.status === "missing" || d.status === "rejected")).length;
   const docList = (
     <ul className="flex flex-col overflow-hidden rounded-[var(--radius-lg)] border border-border bg-bg">
       {documents.filter((d) => d.kind !== "photo").map((d) => (
