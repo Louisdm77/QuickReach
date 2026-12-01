@@ -44,7 +44,7 @@ async function loadRider(sql: ReturnType<typeof db> | Tx, driverId: string, lock
         where d.id = ${driverId}
         for update of d`
     : await sql<RiderRow[]>`
-        select d.id, d.status, d.home_city_id as city_id, c.status as city_status,
+        select d.id, d.status, d.home_city_id as city_id, c.status as city_status, d.profile_photo_path,
                v.id as vehicle_id, v.type as vehicle_type, a.state as availability
         from fleet.drivers d
         join geo.cities c on c.id = d.home_city_id
