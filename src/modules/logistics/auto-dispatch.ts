@@ -40,7 +40,7 @@ type Candidate = {
   reliability_score: number;
   rating_score: number;
   workload_score: number;
-  cancellation_score: number;
+  retention_score: number;
   rating_average: number;
   rating_count: number;
 };
@@ -88,7 +88,7 @@ export async function offerToNearest(tx: Tx, deliveryId: string): Promise<Dispat
            (100.0 * (history.accepted + 2.4) / (history.accepted + history.declined + history.no_answer + 3))::float8 as reliability_score,
            (100.0 * ((coalesce(ratings.average, 4.2) * coalesce(ratings.count, 0) + 4.2 * 3) / (coalesce(ratings.count, 0) + 3)) / 5)::float8 as rating_score,
            greatest(40.0, 100.0 - history.completed_7d * 12.0)::float8 as workload_score,
-           (100.0 * (history.completed + 2.85) / (history.completed + history.released + 3))::float8 as cancellation_score,
+           (100.0 * (history.completed + 2.85) / (history.completed + history.released + 3))::float8 as retention_score,
            (
              0.35 * (100.0 * exp(-distance.metres / 5000.0)) +
              0.25 * (100.0 * (history.accepted + 2.4) / (history.accepted + history.declined + history.no_answer + 3)) +
@@ -158,7 +158,7 @@ export async function offerToNearest(tx: Tx, deliveryId: string): Promise<Dispat
                 reliability: Number(c.reliability_score.toFixed(2)),
                 rating: Number(c.rating_score.toFixed(2)),
                 workload: Number(c.workload_score.toFixed(2)),
-                completion: Number(c.cancellation_score.toFixed(2)),
+                retention: Number(c.retention_score.toFixed(2)),
               },
               ratingAverage: c.rating_count > 0 ? Number(c.rating_average.toFixed(1)) : null,
               ratingCount: c.rating_count,
