@@ -61,6 +61,7 @@ export default async function TrackingPage({ params }: PageProps<"/t/[token]">) 
                 <RiderCard
                   name={t.rider.firstName}
                   vehicle={t.rider.vehicle}
+                  profileHref={`/riders/${t.rider.driverId}?from=${encodeURIComponent(`/t/${token}`)}`}
                   phone={t.riderPhone}
                   ratingAverage={t.rider.ratingAverage}
                   ratingCount={t.rider.ratingCount}
