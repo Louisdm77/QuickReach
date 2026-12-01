@@ -24,6 +24,7 @@ export function RiderApplyForm({ cities, vehicleTypes }: { cities: CityOption[];
   const router = useRouter();
   const photoInput = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string> | null>(null);
   const [pending, setPending] = useState(false);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -37,6 +38,7 @@ export function RiderApplyForm({ cities, vehicleTypes }: { cities: CityOption[];
       return;
     }
     setError(null);
+    setFieldErrors(null);
     setPending(true);
     try {
       const photo = await preparePhoto(file);
@@ -46,7 +48,10 @@ export function RiderApplyForm({ cities, vehicleTypes }: { cities: CityOption[];
       data.set("photoType", photo.type || "image/jpeg");
       data.set("photoSize", String(photo.size));
       const result = await applyAsRiderAction(data);
-      if (!result.ok) throw new Error(result.error);
+      if (!result.ok) {
+        setFieldErrors(result.fieldErrors ?? null);
+        throw new Error(result.error);
+      }
       const uploaded = await fetch(result.uploadUrl, {
         method: "PUT",
         headers: { "content-type": photo.type || "image/jpeg", "x-upsert": "false" },
@@ -67,7 +72,7 @@ export function RiderApplyForm({ cities, vehicleTypes }: { cities: CityOption[];
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
       {error && <Alert tone="danger">{error}</Alert>}
-      <Field label="Phone number" name="phone" type="tel" autoComplete="tel" required hint="We'll call this number to arrange your checks." />
+      <Field label="Phone number" name="phone" type="tel" autoComplete="tel" required hint="We'll call this number to arrange your checks." error={fieldErrors?.phone} />
       <SelectField
         label="City you will ride in"
         name="cityId"
@@ -75,6 +80,7 @@ export function RiderApplyForm({ cities, vehicleTypes }: { cities: CityOption[];
         placeholder="Choose a city"
         options={cities.map((city) => ({ value: city.id, label: `${city.name}, ${city.region}` }))}
         defaultValue={cities.length === 1 ? cities[0]?.id : undefined}
+        error={fieldErrors?.cityId}
       />
       <SelectField
         label="Vehicle"
@@ -83,8 +89,9 @@ export function RiderApplyForm({ cities, vehicleTypes }: { cities: CityOption[];
         options={vehicleTypes.map((type) => ({ value: type, label: VEHICLE_LABELS[type] }))}
         defaultValue={vehicleTypes[0]}
         hint={vehicleTypes.length === 1 ? "We're starting with motorcycles only." : undefined}
+        error={fieldErrors?.vehicleType}
       />
-      <Field label="Plate number" name="plateNumber" required autoCapitalize="characters" hint="As on the plate, for example ABC-123DE." />
+      <Field label="Plate number" name="plateNumber" required autoCapitalize="characters" hint="As on the plate, for example ABC-123DE." error={fieldErrors?.plateNumber} />
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="Make (optional)" name="make" hint="e.g. Bajaj" />
         <Field label="Model (optional)" name="model" hint="e.g. Boxer" />
