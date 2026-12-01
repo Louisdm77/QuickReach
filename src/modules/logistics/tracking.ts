@@ -147,7 +147,7 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
     status: d.status,
     createdAt: d.created_at,
     deliveredAt: d.delivered_at,
-    rider: onJob && d.rider_name ? { firstName: d.rider_name.split(/\s+/)[0] ?? d.rider_name, vehicle: d.vehicle, ratingAverage: d.rider_rating_average, ratingCount: d.rider_rating_count } : null,
+    rider: onJob && d.rider_name && d.rider_id ? { driverId: d.rider_id, firstName: d.rider_name.split(/\s+/)[0] ?? d.rider_name, vehicle: d.vehicle, ratingAverage: d.rider_rating_average, ratingCount: d.rider_rating_count } : null,
     riderPosition: onJob ? await riderPositionFor(d.id) : null,
     pickup: { latitude: d.p_lat, longitude: d.p_lng },
     dropoff: { area: d.area ?? d.line1, latitude: d.x_lat, longitude: d.x_lng },
