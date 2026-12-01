@@ -292,6 +292,7 @@ export async function acceptJob(actor: Actor, reference: string, requestId: stri
     // Lock the rider first, then the job, so two taps cannot take two jobs.
     const rider = await loadRider(tx, driverId, true);
     assertApproved(rider);
+    if (!rider.profile_photo_path) throw new AppError("forbidden", "rider.photo_required", "Upload your profile photo before accepting a job.");
     if (rider.availability !== "online") throw ConflictError("rider.offline", "Go online to take jobs.");
     const d = await lockDelivery(tx, reference);
     if (d.assigned_driver_id === driverId && ACTIVE.includes(d.status)) return; // pressed twice: already yours
