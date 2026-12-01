@@ -12,7 +12,7 @@ export default async function PublicRiderPage({ params, searchParams }: PageProp
   const rider = await getPublicRiderProfile(id);
   if (!rider) notFound();
   const requestedReturn = typeof query.from === "string" ? query.from : "";
-  const backHref = /^\\/send\\/[A-Za-z0-9_-]+$/.test(requestedReturn) ? requestedReturn : "/send";
+  const returnReference = requestedReturn.startsWith("/send/") ? requestedReturn.slice(6) : "";\n  const backHref = /^[A-Za-z0-9_-]+$/.test(returnReference) ? requestedReturn : "/send";
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
       <Link href={backHref} className="text-sm font-semibold text-primary hover:underline">← Back to delivery</Link>
