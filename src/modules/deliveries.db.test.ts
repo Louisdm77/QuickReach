@@ -541,30 +541,16 @@ describe.skipIf(!url)("delivery requests (database)", () => {
 
   it("lets the business choose a rider: the job is kept for them, and opens again if they say no or don't answer", async () => {
     await sql`update fleet.driver_availability set state = 'offline'`; // riders left online by earlier tests
-    // Create the delivery before these riders come online. That lets the
-    // automatic dispatch complete its initial no-candidate pass; this test is
-    // specifically exercising the later manual-choice fallback.
     const a = await makeRider();
     const b = await makeRider();
+    for (const r of [a, b]) await logistics.setRiderOnline(r, true, "req");
     const reference = await newDelivery();
-    // The first automatic-dispatch pass must happen before riders come online.
-    // Otherwise this page read creates live automatic offers and correctly
-    // makes those riders unavailable for the later manual-choice test.
+    // For the first minute the app looks by itself: nobody to choose yet.
     const early = await logistics.ridersToChoose(owner, reference, { organizationId: orgId });
     expect(early.canChoose).toBe(false);
     expect(early.riders).toEqual([]);
     await expect(logistics.requestRider(owner, reference, a.driverId!, "req", { organizationId: orgId })).rejects.toThrow(/in a moment/);
-    for (const r of [a, b]) {
-      await logistics.setRiderOnline(r, true, "req");
-      await standNear(r, 100);
-    }
     await aMinuteLater(reference);
-    // Moving status_changed_at back also moves the dispatch-decision window.
-    // Keep the initial no-candidates decision in that window so the page read
-    // below does not restart automatic dispatch and create offers for A and B.
-    await sql`update logistics.dispatch_decisions x set decided_at = now()
-              from logistics.deliveries d
-              where x.delivery_id = d.id and d.reference = ${reference} and x.outcome = 'no_candidates'`;
     const first = await logistics.ridersToChoose(owner, reference, { organizationId: orgId });
     expect(first.canChoose).toBe(true);
     expect(first.riders.map((r) => r.driverId)).toEqual(expect.arrayContaining([a.driverId, b.driverId]));
