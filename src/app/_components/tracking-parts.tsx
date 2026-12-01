@@ -77,14 +77,15 @@ export function TrackingSteps({ status }: { status: string }) {
 }
 
 /** The rider, with a big call button. */
-export function RiderCard({ name, vehicle, phone, note, ratingAverage, ratingCount }: { name: string; vehicle: string | null; phone?: string | null; note?: string; ratingAverage?: number | null; ratingCount?: number }) {
+export function RiderCard({ name, vehicle, phone, note, ratingAverage, ratingCount, profileHref }: { name: string; vehicle: string | null; phone?: string | null; note?: string; ratingAverage?: number | null; ratingCount?: number; profileHref?: string }) {
   return (
     <div className="flex items-center gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-3.5">
       <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-accent-soft font-display text-xl font-extrabold" aria-hidden>
         {name.slice(0, 1)}
       </span>
       <span className="flex min-w-0 flex-1 flex-col leading-snug">
-        <span className="flex flex-wrap items-center gap-2 text-base font-bold">{name}{ratingAverage !== undefined && ratingCount !== undefined && <RatingBadge average={ratingAverage} count={ratingCount} />}</span>
+        <span className="flex flex-wrap items-center gap-2 text-base font-bold">{profileHref ? <Link href={profileHref as Route} className="hover:underline focus-visible:underline">{name}</Link> : name}{ratingAverage !== undefined && ratingCount !== undefined && <RatingBadge average={ratingAverage} count={ratingCount} />}</span>
+        {profileHref && <Link href={profileHref as Route} className="mt-0.5 w-fit text-xs font-semibold text-primary hover:underline">View rider profile →</Link>}
         {vehicle && <span className="truncate text-sm text-fg-muted">{vehicle}</span>}
         {note && <span className="text-xs text-fg-muted">{note}</span>}
       </span>
