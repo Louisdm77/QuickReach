@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import Image from "next/image";
 import { getMyRiderProfile } from "@/modules/fleet/server";
 import { getAccountRole, getActor, getProfile, requireSession } from "@/modules/identity/server";
 import { pushPublicKey } from "@/modules/notifications/server";
@@ -57,9 +58,17 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
 
       <Card className="flex flex-col gap-4">
         <div className="flex items-center gap-3">
-          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-accent font-display text-2xl font-extrabold text-accent-fg" aria-hidden>
-            {(profile?.displayName ?? "?").slice(0, 1).toUpperCase()}
-          </span>
+          {rider ? (
+            rider.photoUrl ? (
+              <Image src={rider.photoUrl} alt="Your rider profile photo" width={56} height={56} unoptimized className="h-14 w-14 shrink-0 rounded-full object-cover" />
+            ) : (
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-surface text-fg-muted" aria-hidden>📷</span>
+            )
+          ) : (
+            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-accent font-display text-2xl font-extrabold text-accent-fg" aria-hidden>
+              {(profile?.displayName ?? "?").slice(0, 1).toUpperCase()}
+            </span>
+          )}
           <div className="min-w-0">
             <p className="truncate font-display text-xl font-extrabold">{profile?.displayName ?? "Not set"}</p>
             <p className="truncate text-sm text-fg-muted">
@@ -67,6 +76,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
             </p>
           </div>
         </div>
+        {rider && <RiderPhotoUpload photoUrl={rider.photoUrl} showPhoto={false} compact />}
         <h2 className="font-semibold">Your details</h2>
         <DetailsForm
           action={updateProfileAction}
@@ -82,6 +92,16 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
             },
           ]}
         />
+        {rider && (
+          <>
+            <h2 className="font-semibold">Your rider details</h2>
+            <Row label="City" value={rider.city} />
+            <Row label="Vehicle" value={rider.vehicle ? [rider.vehicle.color, rider.vehicle.make, rider.vehicle.model].filter(Boolean).join(" ") || rider.vehicle.type : "Not set"} />
+            <Row label="Plate number" value={rider.vehicle?.plateNumber ?? "Not set"} />
+            <Row label="Status" value={rider.status === "active" ? "Approved" : rider.status === "pending_verification" ? "Waiting for approval" : rider.status} />
+            <p className="text-xs text-fg-muted">To change your vehicle, contact Deliverr (it needs checking again).</p>
+          </>
+        )}
       </Card>
 
       {business && (
@@ -109,17 +129,6 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
         </Card>
       )}
 
-      {rider && (
-        <Card className="flex flex-col gap-3">
-          <h2 className="font-semibold">Your rider details</h2>
-          <RiderPhotoUpload photoUrl={rider.photoUrl} />
-          <Row label="City" value={rider.city} />
-          <Row label="Vehicle" value={rider.vehicle ? [rider.vehicle.color, rider.vehicle.make, rider.vehicle.model].filter(Boolean).join(" ") || rider.vehicle.type : "Not set"} />
-          <Row label="Plate number" value={rider.vehicle?.plateNumber ?? "Not set"} />
-          <Row label="Status" value={rider.status === "active" ? "Approved" : rider.status === "pending_verification" ? "Waiting for approval" : rider.status} />
-          <p className="text-xs text-fg-muted">To change your vehicle, contact Deliverr (it needs checking again).</p>
-        </Card>
-      )}
 
       {role === "customer" && (
         <Card className="flex flex-col gap-3">

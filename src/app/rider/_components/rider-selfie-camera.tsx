@@ -112,8 +112,8 @@ export function RiderSelfieCamera({
               </button>
             </div>
           ) : (
-            <button type="button" disabled={disabled} onClick={() => void openCamera()} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-[var(--radius-md)] bg-primary px-5 font-semibold text-primary-fg disabled:opacity-60">
-              <span aria-hidden>◎</span> Open front camera
+            <button type="button" disabled={disabled} onClick={() => void openCamera()} className="inline-flex min-h-9 w-fit items-center justify-center gap-2 rounded-full border border-border bg-surface px-3 text-sm font-semibold text-fg disabled:opacity-60">
+              <span aria-hidden>◎</span> Take selfie with camera
             </button>
           )}
         </>
