@@ -6,9 +6,11 @@ export {
   type DocumentStatus,
   documentViewUrl,
   finishDocumentUpload,
+  finishRiderPhotoUpload,
   listRiderDocuments,
   myDocuments,
   reviewDocument,
   type RiderDocumentForReview,
   startDocumentUpload,
+  startRiderPhotoUpload,
 } from "./documents";
