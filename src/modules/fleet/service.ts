@@ -196,3 +196,48 @@ export async function updateMyRiderPhone(userId: string, phoneInput: string, req
     await recordAudit(tx, { actorId: userId, organizationId: null, action: "rider.phone_updated", resourceType: "driver", resourceId: d.id, before: { phone: d.phone }, after: { phone } });
   });
 }
+
+
+export type PublicRiderProfile = {
+  id: string;
+  name: string;
+  city: string;
+  vehicle: string | null;
+  deliveries: number;
+  ratingAverage: number | null;
+  ratingCount: number;
+  reviews: { rating: number; comment: string; at: Date }[];
+};
+
+/** Public reputation profile. Only active riders and published, non-empty reviews are exposed. */
+export async function getPublicRiderProfile(driverId: string): Promise<PublicRiderProfile | null> {
+  const sql = db();
+  const [rider] = await sql<{ id: string; name: string; city: string; vehicle: string | null; deliveries: number }[]>`
+    select d.id, u.display_name as name, c.name as city,
+           nullif(concat_ws(' ', v.color, v.make, v.model, v.type), '') as vehicle,
+           (select count(*)::int from logistics.deliveries x
+            where x.assigned_driver_id = d.id and x.status = 'delivered') as deliveries
+    from fleet.drivers d
+    join identity.users u on u.id = d.user_id
+    join geo.cities c on c.id = d.home_city_id
+    left join fleet.driver_vehicles dv on dv.driver_id = d.id and dv.ended_at is null
+    left join fleet.vehicles v on v.id = dv.vehicle_id
+    where d.id = ${driverId} and d.status = 'active' and d.is_demo = false
+    limit 1
+  `;
+  if (!rider) return null;
+  const [summary, reviews] = await Promise.all([
+    sql<{ average: number | null; count: number }[]>`
+      select round(avg(rating)::numeric, 1)::float8 as average, count(*)::int as count
+      from engagement.reviews where driver_id = ${driverId} and target = 'driver' and status = 'published'
+    `,
+    sql<{ rating: number; comment: string; at: Date }[]>`
+      select rating, comment, created_at as at
+      from engagement.reviews
+      where driver_id = ${driverId} and target = 'driver' and status = 'published'
+        and comment is not null and length(trim(comment)) > 0
+      order by created_at desc limit 20
+    `,
+  ]);
+  return { ...rider, ratingAverage: summary[0]?.average ?? null, ratingCount: summary[0]?.count ?? 0, reviews };
+}

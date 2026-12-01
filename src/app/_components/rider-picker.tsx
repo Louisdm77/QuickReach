@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { AvailableRider, RiderRequest } from "@/modules/logistics";
 import type { FormState } from "../_lib/form-state";
 import { ActionButton, SecondsLeft } from "./action-button";
@@ -72,11 +73,19 @@ export function RiderPicker({
           {riders.map((r) => (
             <li key={r.driverId} className="flex items-center justify-between gap-3 py-3">
               <span className="flex min-w-0 flex-col">
-                <span className="flex items-center gap-2 font-bold">{r.firstName} <RatingBadge average={r.ratingAverage} count={r.ratingCount} /></span>
+                <span className="flex flex-wrap items-center gap-2 font-bold">
+                  <Link href={`/riders/${r.driverId}?from=${encodeURIComponent(`/send/${reference}`)}`} className="text-primary underline-offset-2 hover:underline focus-visible:underline">
+                    {r.firstName}
+                  </Link>
+                  <RatingBadge average={r.ratingAverage} count={r.ratingCount} />
+                </span>
                 <span className="text-sm text-fg-muted">
                   {r.vehicle} · {r.deliveries} {r.deliveries === 1 ? "delivery" : "deliveries"} done
                   {r.distanceKm !== null ? ` · ${r.distanceKm} km away` : ""}
                 </span>
+                <Link href={`/riders/${r.driverId}?from=${encodeURIComponent(`/send/${reference}`)}`} className="mt-1 text-xs font-semibold text-primary hover:underline">
+                  View rider profile →
+                </Link>
               </span>
               <ActionButton action={action} hidden={{ reference, driverId: r.driverId }} label="Ask" pendingLabel="Asking..." variant="secondary" fullWidth={false} />
             </li>
