@@ -24,17 +24,33 @@ export const OFFER_SECONDS = 30;
 export const WAVE_SIZE = 3;
 /** A rider's location only counts if it was reported this recently (phones report every 15 seconds while the page is open). */
 const POSITION_FRESH_MINUTES = 3;
-/** Riders this close together count as equally near: the one who has waited longest goes first. */
-const SAME_DISTANCE_METRES = 300;
 /** A rider who lets this many offers run out in a row is set to offline. */
 const MISSED_OFFERS_BEFORE_OFFLINE = 2;
 const STRATEGY = "balanced_rider_score";
 
 export type DispatchStep = "offered" | "waiting" | "open" | "not_searching";
 
-type Candidate = { id: string; user_id: string; metres: number; free_since: Date; dispatch_score: number; distance_score: number; reliability_score: number; rating_score: number; workload_score: number; cancellation_score: number; rating_average: number; rating_count: number };
+type Candidate = {
+  id: string;
+  user_id: string;
+  metres: number;
+  free_since: Date;
+  dispatch_score: number;
+  distance_score: number;
+  reliability_score: number;
+  rating_score: number;
+  workload_score: number;
+  cancellation_score: number;
+  rating_average: number;
+  rating_count: number;
+};
 
 /**
+ * Candidate score weights: proximity 35%, 30-day offer reliability 25%,
+ * published customer rating 20%, seven-day workload 10%, and rider hand-backs
+ * 10%. Sparse histories are smoothed toward neutral defaults so a new rider
+ * is not unfairly penalised for having little data.
+ *
  * One step for one delivery. The caller's transaction must already hold the
  * delivery's row lock (or have just created or moved it), so two steps for the
  * same delivery never overlap.
@@ -124,7 +140,7 @@ export async function offerToNearest(tx: Tx, deliveryId: string): Promise<Dispat
   if (candidates.length === 0) {
     await tx`
       insert into logistics.dispatch_decisions (delivery_id, strategy, strategy_version, candidates, outcome)
-      values (${deliveryId}, ${STRATEGY}, 1, ${tx.json([])}, 'no_candidates')`;
+      values (${deliveryId}, ${STRATEGY}, 2, ${tx.json([])}, 'no_candidates')`;
     const eventId = await emitEvent(tx, { type: "delivery.opened_to_all_riders", aggregateType: "delivery", aggregateId: deliveryId, organizationId: d.organization_id, payload: { reference: d.reference } });
     await alertFreeRiders(tx, deliveryId, eventId);
     return "open";
