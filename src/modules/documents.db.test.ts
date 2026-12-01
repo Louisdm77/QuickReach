@@ -11,6 +11,8 @@ const url = process.env.TEST_DATABASE_URL;
 const uploaded = new Map<string, { size: number; mimeType: string }>();
 vi.mock("@/platform/storage", () => ({
   RIDER_DOCUMENTS_BUCKET: "rider-documents",
+  RIDER_PHOTOS_BUCKET: "rider-photos",
+  publicObjectUrl: async (_bucket: string, path: string) => "https://storage.test/public/" + path,
   createSignedUpload: async (_bucket: string, path: string) => ({ uploadUrl: `https://storage.test/upload/${path}?token=t` }),
   createSignedDownload: async (_bucket: string, path: string) => `https://storage.test/view/${path}?token=v`,
   storedObject: async (_sql: unknown, _bucket: string, path: string) => uploaded.get(path) ?? null,
@@ -58,6 +60,15 @@ describe.skipIf(!url)("rider documents (database)", () => {
     expect(path.startsWith(`${driverId}/government_id-`)).toBe(true);
   });
 
+  it("stores a rider profile photo only after the upload reaches storage", async () => {
+    await expect(fleet.startRiderPhotoUpload(riderUser, "application/pdf", 1000)).rejects.toThrow(/JPG/);
+    const photo = await fleet.startRiderPhotoUpload(riderUser, "image/jpeg", 80_000);
+    expect(photo.path.startsWith(driverId + "/profile-")).toBe(true);
+    uploaded.set(photo.path, { size: 80_000, mimeType: "image/jpeg" });
+    await fleet.finishRiderPhotoUpload(riderUser, photo.path, "req");
+    const [saved] = await sql<{ profile_photo_path: string | null }[]>`select profile_photo_path from fleet.drivers where id = ${driverId}`;
+    expect(saved?.profile_photo_path).toBe(photo.path);
+  });
   it("records a document only once the file has really arrived, in the rider's own folder", async () => {
     const { path } = await fleet.startDocumentUpload(riderUser, "government_id", "image/jpeg", 120_000);
     await expect(fleet.finishDocumentUpload(riderUser, "government_id", path, "req")).rejects.toThrow(/didn't finish/);
