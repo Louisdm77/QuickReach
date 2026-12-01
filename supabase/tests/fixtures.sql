@@ -74,9 +74,9 @@ begin
   insert into org.member_branch_scopes (member_id, branch_id) values (tests.id('ee02'), tests.id('ab1'));
 
   -- Riders
-  insert into fleet.drivers (id, user_id, home_city_id, status, verified_at) values
-    (tests.id('dd01'), tests.id('d1'), ibadan, 'active', now()),
-    (tests.id('dd02'), tests.id('d2'), ibadan, 'active', now());
+  insert into fleet.drivers (id, user_id, home_city_id, status, verified_at, profile_photo_path) values
+    (tests.id('dd01'), tests.id('d1'), ibadan, 'active', now(), tests.id('dd01')::text || '/profile-fixture.jpg'),
+    (tests.id('dd02'), tests.id('d2'), ibadan, 'active', now(), tests.id('dd02')::text || '/profile-fixture.jpg');
   insert into fleet.driver_positions (driver_id, point, recorded_at) values
     (tests.id('dd01'), pt, now()), (tests.id('dd02'), pt, now());
 
