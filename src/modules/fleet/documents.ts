@@ -11,6 +11,7 @@ import { createSignedDownload, createSignedUpload, publicObjectUrl, RIDER_DOCUME
  * them with short-lived links and approve or reject each one.
  */
 export const DOCUMENT_KINDS = {
+  photo: { label: "A clear photo of your face", required: true },
   government_id: { label: "ID card or NIN slip", required: true },
   drivers_license: { label: "Rider's permit or driver's licence", required: true },
   vehicle_registration: { label: "Motorcycle papers", required: true },
@@ -108,7 +109,7 @@ export async function myDocuments(userId: string): Promise<DocumentStatus[]> {
   const rows = await db()<{ kind: string; status: string; rejection_reason: string | null }[]>`
     select distinct on (kind) kind, status, rejection_reason from fleet.driver_documents
     where driver_id = ${d.id} and status <> 'expired' order by kind, submitted_at desc`;
-  return (Object.keys(DOCUMENT_KINDS) as DocumentKind[]).map((kind) => {
+  return (Object.keys(DOCUMENT_KINDS) as DocumentKind[]).filter((kind) => kind !== "photo").map((kind) => {
     const r = rows.find((x) => x.kind === kind);
     return {
       kind,
