@@ -1,6 +1,7 @@
 import type { Route } from "next";
 import Link from "next/link";
 import { type MapMarker, MapView } from "@/ui";
+import { RatingBadge } from "./stars";
 
 /**
  * The pieces of a tracking screen: a big map across the top, then a panel
@@ -76,14 +77,14 @@ export function TrackingSteps({ status }: { status: string }) {
 }
 
 /** The rider, with a big call button. */
-export function RiderCard({ name, vehicle, phone, note }: { name: string; vehicle: string | null; phone?: string | null; note?: string }) {
+export function RiderCard({ name, vehicle, phone, note, ratingAverage, ratingCount }: { name: string; vehicle: string | null; phone?: string | null; note?: string; ratingAverage?: number | null; ratingCount?: number }) {
   return (
     <div className="flex items-center gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-3.5">
       <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-accent-soft font-display text-xl font-extrabold" aria-hidden>
         {name.slice(0, 1)}
       </span>
       <span className="flex min-w-0 flex-1 flex-col leading-snug">
-        <span className="text-base font-bold">{name}</span>
+        <span className="flex flex-wrap items-center gap-2 text-base font-bold">{name}{ratingAverage !== undefined && ratingCount !== undefined && <RatingBadge average={ratingAverage} count={ratingCount} />}</span>
         {vehicle && <span className="truncate text-sm text-fg-muted">{vehicle}</span>}
         {note && <span className="text-xs text-fg-muted">{note}</span>}
       </span>
