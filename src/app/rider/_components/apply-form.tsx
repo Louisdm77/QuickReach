@@ -29,6 +29,7 @@ export function RiderApplyForm({ cities, vehicleTypes }: { cities: CityOption[];
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
+    const formElement = event.currentTarget;
     const file = photoInput.current?.files?.[0];
     if (!file) {
       setError("A clear photo of your face is required to apply.");
@@ -40,7 +41,7 @@ export function RiderApplyForm({ cities, vehicleTypes }: { cities: CityOption[];
     try {
       const photo = await preparePhoto(file);
       if (photo.size > 5 * 1024 * 1024) throw new Error("Your photo must be 5 MB or smaller.");
-      const data = new FormData(event.currentTarget);
+      const data = new FormData(formElement);
       data.set("photoType", photo.type || "image/jpeg");
       data.set("photoSize", String(photo.size));
       const result = await applyAsRiderAction(data);
