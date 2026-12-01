@@ -109,7 +109,7 @@ export async function myDocuments(userId: string): Promise<DocumentStatus[]> {
   const rows = await db()<{ kind: string; status: string; rejection_reason: string | null }[]>`
     select distinct on (kind) kind, status, rejection_reason from fleet.driver_documents
     where driver_id = ${d.id} and status <> 'expired' order by kind, submitted_at desc`;
-  return (Object.keys(DOCUMENT_KINDS) as DocumentKind[]).filter((kind) => kind !== "photo").map((kind) => {
+  return (Object.keys(DOCUMENT_KINDS) as DocumentKind[]).map((kind) => {
     const r = rows.find((x) => x.kind === kind);
     return {
       kind,
