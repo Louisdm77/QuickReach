@@ -32,7 +32,7 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
   const missing = documents.filter((d) => d.required && (d.status === "missing" || d.status === "rejected")).length;
   const docList = (
     <ul className="flex flex-col overflow-hidden rounded-[var(--radius-lg)] border border-border bg-bg">
-      {documents.map((d) => (
+      {documents.filter((d) => d.kind !== "photo").map((d) => (
         <DocumentUpload key={d.kind} kind={d.kind} label={d.label} status={d.status} reason={d.rejectionReason} required={d.required} />
       ))}
     </ul>
