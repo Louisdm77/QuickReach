@@ -12,6 +12,7 @@ import { formatPhoneNational } from "@/platform/phone";
 import { Alert, buttonClasses, Card } from "@/ui";
 import { DocumentUpload } from "./_components/document-upload";
 import { RiderWork } from "./_components/rider-work";
+import { RiderPhotoUpload } from "./_components/rider-photo-upload";
 import { PushToggle } from "../_components/push-toggle";
 import { sendTextsSoon } from "../_lib/send-texts";
 
@@ -39,6 +40,8 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
 
   return (
     <>
+      <RiderPhotoUpload photoUrl={profile.photoUrl} />
+      {!profile.photoUrl && <Alert tone="warning" title="Photo required">Upload your face photo before going online or receiving new delivery offers.</Alert>}
       {pushKey && <PushToggle publicKey={pushKey} variant="banner" reason="Hear about new jobs near you straight away, even when Deliverr is closed." />}
       {query.applied && <Alert tone="success" title="Application sent">Next, upload your documents below.</Alert>}
       {query.returned && (
@@ -99,7 +102,7 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
           <span className="text-sm font-semibold text-primary">Earnings →</span>
         </Link>
       )}
-      {dashboard && <RiderWork dashboard={dashboard} />}
+      {dashboard && <RiderWork dashboard={dashboard} photoReady={Boolean(profile.photoUrl)} />}
 
       {profile.status === "active" && (
         <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-4">
