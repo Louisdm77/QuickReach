@@ -217,7 +217,8 @@ describe.skipIf(!url)("delivery requests (database)", () => {
 
     // Four riders are equally close. The three best candidates receive the first wave.
     const others = [await makeRider(), await makeRider(), await makeRider()];
-    for (const rider of [rated, ...others]) {
+    await standNear(rated, 100);
+    for (const rider of others) {
       await logistics.setRiderOnline(rider, true, "req");
       await standNear(rider, 100);
     }
@@ -592,7 +593,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const early = await logistics.ridersToChoose(owner, reference, { organizationId: orgId });
     expect(early.canChoose).toBe(false);
     expect(early.riders).toEqual([]);
-    await expect(logistics.requestRider(owner, reference, a.driverId!, "req", { organizationId: orgId })).rejects.toThrow(/in a moment/);
+    await expect(logistics.requestRider(owner, reference, a.driverId!, "req", { organizationId: orgId })).rejects.toThrow(/matching this delivery automatically/);
     await aMinuteLater(reference);
     const first = await logistics.ridersToChoose(owner, reference, { organizationId: orgId });
     expect(first.canChoose).toBe(true);
