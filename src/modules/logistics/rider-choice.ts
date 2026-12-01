@@ -8,12 +8,10 @@ import { advanceDispatch } from "./auto-dispatch";
 import { lockDelivery } from "./transitions";
 
 /**
- * Choosing a rider yourself. The app first offers a job to the nearest riders
- * by itself (auto-dispatch.ts). If nobody has taken it after about a minute,
- * whoever booked it (the sender of a personal send, or the business) also sees
- * the free riders online nearby and can ask one. The job is then kept for that
- * rider for a couple of minutes; if they say no or don't answer in time, the
- * automatic search carries on. Requests simply run out at their time.
+ * Manual rider choice is a last-resort fallback, not part of normal dispatch.
+ * Automatic matching must first exhaust riders with fresh locations and open
+ * the delivery to the city; only then, and after the initial minute, can the
+ * sender or business ask an available rider directly.
  */
 export const REQUEST_RIDER_MINUTES = 2;
 /** How long the automatic search runs before the sender may choose a rider themselves. */
