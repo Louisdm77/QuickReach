@@ -76,6 +76,7 @@ async function freeRiders(sql: Sql | Tx, d: Booking): Promise<AvailableRider[]> 
       where r.driver_id = dr.id and r.target = 'driver' and r.status = 'published'
     ) rr on true
     where dr.status = 'active' and dr.home_city_id = ${d.city_id}
+       and dr.profile_photo_path is not null
       and (${d.required_vehicle_type}::text is null or v.type = ${d.required_vehicle_type})
       -- not on a job now
       and not exists (select 1 from logistics.deliveries j where j.assigned_driver_id = dr.id
