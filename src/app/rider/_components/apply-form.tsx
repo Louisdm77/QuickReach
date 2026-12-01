@@ -42,6 +42,7 @@ export function RiderApplyForm({ cities, vehicleTypes }: { cities: CityOption[];
       const photo = await preparePhoto(file);
       if (photo.size > 5 * 1024 * 1024) throw new Error("Your photo must be 5 MB or smaller.");
       const data = new FormData(formElement);
+      data.delete("photo"); // Upload the prepared blob directly to storage, not through the server action.
       data.set("photoType", photo.type || "image/jpeg");
       data.set("photoSize", String(photo.size));
       const result = await applyAsRiderAction(data);
