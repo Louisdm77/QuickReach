@@ -57,9 +57,17 @@ export function RiderApplyForm({ cities, vehicleTypes }: { cities: CityOption[];
         headers: { "content-type": photo.type || "image/jpeg", "x-upsert": "false" },
         body: photo,
       });
-      if (!uploaded.ok) throw new Error("Your application was created, but the photo upload failed. Sign in and upload it from your rider dashboard.");
+      if (!uploaded.ok) {
+        router.replace("/rider?photoRequired=1");
+        router.refresh();
+        return;
+      }
       const saved = await finishRiderPhotoUploadAction(result.path);
-      if (!saved.ok) throw new Error("Your application was created, but we couldn't save the photo. Sign in and upload it from your rider dashboard.");
+      if (!saved.ok) {
+        router.replace("/rider?photoRequired=1");
+        router.refresh();
+        return;
+      }
       router.replace("/rider?applied=1");
       router.refresh();
     } catch (cause) {
