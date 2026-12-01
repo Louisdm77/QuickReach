@@ -65,7 +65,7 @@ export default async function PublicRiderPage({ params, searchParams }: PageProp
           </div>
         )}
       </section>
-      <Link href={backHref} className={buttonClasses("primary", true)}>Back to delivery</Link>
+      <Link href={backHref as Route} className={buttonClasses("primary", true)}>Back to delivery</Link>
     </div>
   );
 }
