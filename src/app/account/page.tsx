@@ -92,6 +92,16 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
             },
           ]}
         />
+        {rider && (
+          <>
+            <h2 className="font-semibold">Your rider details</h2>
+            <Row label="City" value={rider.city} />
+            <Row label="Vehicle" value={rider.vehicle ? [rider.vehicle.color, rider.vehicle.make, rider.vehicle.model].filter(Boolean).join(" ") || rider.vehicle.type : "Not set"} />
+            <Row label="Plate number" value={rider.vehicle?.plateNumber ?? "Not set"} />
+            <Row label="Status" value={rider.status === "active" ? "Approved" : rider.status === "pending_verification" ? "Waiting for approval" : rider.status} />
+            <p className="text-xs text-fg-muted">To change your vehicle, contact Deliverr (it needs checking again).</p>
+          </>
+        )}
       </Card>
 
       {business && (
@@ -119,16 +129,6 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
         </Card>
       )}
 
-      {rider && (
-        <Card className="flex flex-col gap-3">
-          <h2 className="font-semibold">Your rider details</h2>
-          <Row label="City" value={rider.city} />
-          <Row label="Vehicle" value={rider.vehicle ? [rider.vehicle.color, rider.vehicle.make, rider.vehicle.model].filter(Boolean).join(" ") || rider.vehicle.type : "Not set"} />
-          <Row label="Plate number" value={rider.vehicle?.plateNumber ?? "Not set"} />
-          <Row label="Status" value={rider.status === "active" ? "Approved" : rider.status === "pending_verification" ? "Waiting for approval" : rider.status} />
-          <p className="text-xs text-fg-muted">To change your vehicle, contact Deliverr (it needs checking again).</p>
-        </Card>
-      )}
 
       {role === "customer" && (
         <Card className="flex flex-col gap-3">
