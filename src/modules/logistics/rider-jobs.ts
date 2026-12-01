@@ -311,8 +311,8 @@ export async function acceptJob(actor: Actor, reference: string, requestId: stri
     if (held.length > 0 && !mine) {
       throw ConflictError("job.held", "This job is being offered to other riders right now. It comes to you if they don't take it.");
     }
-    const strategy = !mine ? "rider_claims_open_job" : mine.auto ? "nearest_riders" : "chosen_by_sender";
-    const why = !mine ? "first rider to accept" : mine.auto ? "one of the nearest riders, first to accept" : "the sender chose this rider";
+    const strategy = !mine ? "rider_claims_open_job" : mine.auto ? "balanced_rider_score" : "chosen_by_sender";
+    const why = !mine ? "first rider to accept" : mine.auto ? "one of the highest-ranked riders, first to accept" : "the sender chose this rider";
     // Every offer for this job is now finished: answered by this acceptance, or the job has gone to someone else.
     await tx`
       update logistics.delivery_assignments set status = 'expired', responded_at = now(), release_reason = 'job_taken'
