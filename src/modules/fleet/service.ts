@@ -147,7 +147,7 @@ export async function reviewRider(
   requestId: string,
 ): Promise<void> {
   await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
-    const [driver] = await tx<{ id: string; status: string; home_city_id: string }[]>`
+    const [driver] = await tx<{ id: string; status: string; home_city_id: string; profile_photo_path: string | null }[]>`
       select id, status, home_city_id, profile_photo_path from fleet.drivers where id = ${driverId} for update`;
     if (!driver) throw NotFoundError("driver");
 
