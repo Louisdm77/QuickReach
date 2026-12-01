@@ -62,6 +62,8 @@ export default async function TrackingPage({ params }: PageProps<"/t/[token]">) 
                   name={t.rider.firstName}
                   vehicle={t.rider.vehicle}
                   phone={t.riderPhone}
+                  ratingAverage={t.rider.ratingAverage}
+                  ratingCount={t.rider.ratingCount}
                   note={t.riderPosition ? `Location updated ${time.format(t.riderPosition.updatedAt)}` : "Live location not available right now"}
                 />
               )}
