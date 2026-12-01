@@ -1,5 +1,6 @@
 import "server-only";
 import type { Sql, Tx } from "../db";
+import { coreEnv } from "../config/env";
 import { supabaseServer } from "../supabase";
 
 /**
@@ -32,8 +33,11 @@ export async function createSignedDownload(bucket: string, path: string, seconds
 
 /** Public URL for an object in a public bucket. */
 export async function publicObjectUrl(bucket: string, path: string): Promise<string> {
-  const supabase = await supabaseServer();
-  return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
+  // Public object URLs do not need an authenticated Supabase client or request cookies.
+  const { SUPABASE_URL } = coreEnv();
+  const base = SUPABASE_URL.replace(/\/+$/, "");
+  const objectPath = path.split("/").map(encodeURIComponent).join("/");
+  return `${base}/storage/v1/object/public/${encodeURIComponent(bucket)}/${objectPath}`;
 }
 
 /** Size and type of an uploaded file, read from storage's own records. Null if it isn't there. */
