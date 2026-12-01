@@ -222,6 +222,8 @@ describe.skipIf(!url)("delivery requests (database)", () => {
       await logistics.setRiderOnline(rider, true, "req");
       await standNear(rider, 100);
     }
+    await sql`update fleet.driver_availability set changed_at = now()
+              where driver_id = any(${[rated.driverId!, ...others.map((r) => r.driverId!)]}::uuid[])`;
     const nextReference = await newDelivery();
     await logistics.getRiderDashboard(others[0]!); // advances the dispatch wave
     const [decision] = await sql<{ candidates: { driverId: string; score: number }[] }[]>`
