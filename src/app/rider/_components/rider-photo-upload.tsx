@@ -35,7 +35,7 @@ export function RiderPhotoUpload({ photoUrl, compact = false }: { photoUrl: stri
   }
 
   return (
-    <div className={compact ? "flex flex-col gap-2" : "flex flex-col gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4"} aria-label="Rider profile selfie">
+    <div className={compact ? "contents" : "flex flex-col gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4"} aria-label="Rider profile selfie">
       {!compact && (
         <div className="flex items-center gap-3">
           {photoUrl ? (
