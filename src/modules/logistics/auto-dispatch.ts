@@ -28,11 +28,11 @@ const POSITION_FRESH_MINUTES = 3;
 const SAME_DISTANCE_METRES = 300;
 /** A rider who lets this many offers run out in a row is set to offline. */
 const MISSED_OFFERS_BEFORE_OFFLINE = 2;
-const STRATEGY = "nearest_riders";
+const STRATEGY = "balanced_rider_score";
 
 export type DispatchStep = "offered" | "waiting" | "open" | "not_searching";
 
-type Candidate = { id: string; user_id: string; metres: number; free_since: Date };
+type Candidate = { id: string; user_id: string; metres: number; free_since: Date; dispatch_score: number; distance_score: number; reliability_score: number; rating_score: number; workload_score: number; cancellation_score: number; rating_average: number; rating_count: number };
 
 /**
  * One step for one delivery. The caller's transaction must already hold the
@@ -63,16 +63,50 @@ export async function offerToNearest(tx: Tx, deliveryId: string): Promise<Dispat
     where x.delivery_id = ${deliveryId} and x.outcome = 'no_candidates' and x.decided_at >= d.status_changed_at limit 1`;
   if (open) return "open";
 
-  const candidates = await tx<Candidate[]>`
-    select dr.id, dr.user_id,
-           extensions.st_distance(p.point::extensions.geography, s.point::extensions.geography)::float8 as metres,
-           greatest(a.changed_at, coalesce((select max(j.delivered_at) from logistics.deliveries j where j.assigned_driver_id = dr.id), a.changed_at)) as free_since
+  const candidates = await tx<Candidate[]>\`
+    select dr.id, dr.user_id, distance.metres,
+           greatest(a.changed_at, coalesce((select max(j.delivered_at) from logistics.deliveries j where j.assigned_driver_id = dr.id), a.changed_at)) as free_since,
+           coalesce(ratings.average, 4.2)::float8 as rating_average,
+           coalesce(ratings.count, 0)::int as rating_count,
+           (100.0 * exp(-distance.metres / 5000.0))::float8 as distance_score,
+           (100.0 * (history.accepted + 2.4) / (history.accepted + history.declined + history.no_answer + 3))::float8 as reliability_score,
+           (100.0 * ((coalesce(ratings.average, 4.2) * coalesce(ratings.count, 0) + 4.2 * 3) / (coalesce(ratings.count, 0) + 3)) / 5)::float8 as rating_score,
+           greatest(40.0, 100.0 - history.completed_7d * 12.0)::float8 as workload_score,
+           (100.0 * (history.completed + 2.85) / (history.completed + history.released + 3))::float8 as cancellation_score,
+           (
+             0.35 * (100.0 * exp(-distance.metres / 5000.0)) +
+             0.25 * (100.0 * (history.accepted + 2.4) / (history.accepted + history.declined + history.no_answer + 3)) +
+             0.20 * (100.0 * ((coalesce(ratings.average, 4.2) * coalesce(ratings.count, 0) + 4.2 * 3) / (coalesce(ratings.count, 0) + 3)) / 5) +
+             0.10 * greatest(40.0, 100.0 - history.completed_7d * 12.0) +
+             0.10 * (100.0 * (history.completed + 2.85) / (history.completed + history.released + 3))
+           )::float8 as dispatch_score
     from fleet.drivers dr
     join fleet.driver_availability a on a.driver_id = dr.id and a.state = 'online'
     join fleet.driver_positions p on p.driver_id = dr.id and p.recorded_at > now() - make_interval(mins => ${POSITION_FRESH_MINUTES})
     join logistics.delivery_stops s on s.delivery_id = ${deliveryId} and s.kind = 'pickup'
+    cross join lateral (
+      select extensions.st_distance(p.point::extensions.geography, s.point::extensions.geography)::float8 as metres
+    ) distance
     left join fleet.driver_vehicles dv on dv.driver_id = dr.id and dv.ended_at is null
     left join fleet.vehicles v on v.id = dv.vehicle_id
+    left join lateral (
+      select avg(r.rating)::float8 as average, count(*)::int as count
+      from engagement.reviews r
+      where r.driver_id = dr.id and r.target = 'driver' and r.status = 'published'
+    ) ratings on true
+    left join lateral (
+      select
+        count(*) filter (where x.status in ('accepted', 'completed'))::float8 as accepted,
+        count(*) filter (where x.status = 'declined')::float8 as declined,
+        count(*) filter (where x.status = 'expired' and x.release_reason = 'no_answer')::float8 as no_answer,
+        count(*) filter (where x.status = 'completed')::float8 as completed,
+        count(*) filter (where x.status = 'released')::float8 as released,
+        count(*) filter (where x.status = 'completed' and x.ended_at >= now() - interval '7 days')::float8 as completed_7d
+      from logistics.delivery_assignments x
+      where x.driver_id = dr.id and x.dispatch_decision_id is not null
+        and x.offered_at >= now() - interval '30 days'
+        and x.release_reason is distinct from 'job_taken'
+    ) history on true
     where dr.status = 'active' and dr.home_city_id = ${d.city_id}
       and (${d.required_vehicle_type}::text is null or v.type = ${d.required_vehicle_type})
       -- not on a job now
@@ -84,8 +118,8 @@ export async function offerToNearest(tx: Tx, deliveryId: string): Promise<Dispat
       -- isn't being asked about another job right now
       and not exists (select 1 from logistics.delivery_assignments o where o.driver_id = dr.id
                       and o.status = 'offered' and o.offer_expires_at > now())
-    order by floor(extensions.st_distance(p.point::extensions.geography, s.point::extensions.geography) / ${SAME_DISTANCE_METRES}), free_since, metres
-    limit ${WAVE_SIZE}`;
+    order by dispatch_score desc, distance.metres asc, free_since asc
+    limit ${WAVE_SIZE}\`;
 
   if (candidates.length === 0) {
     await tx`
@@ -98,8 +132,22 @@ export async function offerToNearest(tx: Tx, deliveryId: string): Promise<Dispat
 
   const [decision] = await tx<{ id: string }[]>`
     insert into logistics.dispatch_decisions (delivery_id, strategy, strategy_version, candidates, outcome)
-    values (${deliveryId}, ${STRATEGY}, 1,
-            ${tx.json(candidates.map((c) => ({ driverId: c.id, metres: Math.round(c.metres), freeSince: c.free_since.toISOString() })))}, 'offered')
+    values (${deliveryId}, ${STRATEGY}, 2,
+            ${tx.json(candidates.map((c) => ({
+              driverId: c.id,
+              metres: Math.round(c.metres),
+              score: Number(c.dispatch_score.toFixed(2)),
+              factors: {
+                distance: Number(c.distance_score.toFixed(2)),
+                reliability: Number(c.reliability_score.toFixed(2)),
+                rating: Number(c.rating_score.toFixed(2)),
+                workload: Number(c.workload_score.toFixed(2)),
+                completion: Number(c.cancellation_score.toFixed(2)),
+              },
+              ratingAverage: c.rating_count > 0 ? Number(c.rating_average.toFixed(1)) : null,
+              ratingCount: c.rating_count,
+              freeSince: c.free_since.toISOString(),
+            })))}, 'offered')
     returning id`;
   for (const c of candidates) {
     await tx`
