@@ -77,7 +77,7 @@ export function RiderAccountSection({
       ) : (
         <section role="tabpanel" className="flex flex-col gap-2">
           <h2 className="font-semibold">Rider profile selfie</h2>
-          <RiderPhotoUpload photoUrl={photoUrl} />
+          <RiderPhotoUpload />
         </section>
       )}
 
