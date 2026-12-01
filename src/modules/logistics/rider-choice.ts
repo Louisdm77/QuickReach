@@ -20,7 +20,7 @@ export const REQUEST_RIDER_MINUTES = 2;
 export const CHOOSE_AFTER_SECONDS = 60;
 const MAX_REQUESTS_PER_DELIVERY = 5;
 /** A rider's location counts for the distance only if it's this recent. */
-const POSITION_FRESH_MINUTES = 30;
+const POSITION_FRESH_MINUTES = 3;
 
 export type AvailableRider = { driverId: string; firstName: string; deliveries: number; vehicle: string; distanceKm: number | null; ratingAverage: number | null; ratingCount: number };
 /** The latest request: still waiting, or it ran out, or the rider said no. */
