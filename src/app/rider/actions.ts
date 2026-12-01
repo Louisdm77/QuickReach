@@ -1,5 +1,6 @@
 "use server";
 
+import { redirect } from "next/navigation";
 import { riderApplicationSchema } from "@/modules/fleet";
 import { applyAsRider, startRiderPhotoUpload } from "@/modules/fleet/server";
 import { getSession } from "@/modules/identity/server";
@@ -23,11 +24,14 @@ export async function applyAsRiderAction(form: FormData): Promise<ApplyResult> {
     return { ok: false, error: "Choose a clear face photo (5 MB maximum) before submitting." };
   }
 
+  let applicationCreated = false;
   try {
     await applyAsRider(session.userId, parsed.data, await currentRequestId());
+    applicationCreated = true;
     const upload = await startRiderPhotoUpload(session.userId, photoType, photoSize);
     return { ok: true, ...upload };
   } catch (error) {
+    if (applicationCreated) redirect("/rider?photoRequired=1");
     return { ok: false, error: errorToFormState(error, { operation: "apply_as_rider", values }).error ?? "We couldn't submit your application. Please try again.", values };
   }
 }
