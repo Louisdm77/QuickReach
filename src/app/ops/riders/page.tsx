@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import { VEHICLE_LABELS, type VehicleType } from "@/modules/fleet";
 import { listRiderApplications, listRiderDocuments } from "@/modules/fleet/server";
 import { getActor } from "@/modules/identity/server";
@@ -55,9 +56,12 @@ export default async function OpsRidersPage({ searchParams }: PageProps<"/ops/ri
           <li key={r.id}>
             <Card className="flex h-full flex-col gap-3">
               <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h2 className="text-lg font-semibold">{r.name}</h2>
-                  <p className="text-sm text-fg-muted">{r.city}</p>
+                <div className="flex items-center gap-3">
+                  {r.photoUrl ? <Image src={r.photoUrl} alt={r.name} width={64} height={64} unoptimized className="h-16 w-16 rounded-full object-cover" /> : <span className="flex h-16 w-16 items-center justify-center rounded-full bg-surface text-xl font-bold">?</span>}
+                  <div>
+                    <h2 className="text-lg font-semibold">{r.name}</h2>
+                    <p className="text-sm text-fg-muted">{r.city}</p>
+                  </div>
                 </div>
                 <StatusBadge status={r.status} />
               </div>
