@@ -236,6 +236,13 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     expect(decision?.candidates).toHaveLength(3);
     expect(decision?.candidates[0]?.driverId).toBe(rated.driverId);
     expect(decision?.candidates[0]?.score).toBeGreaterThan(decision?.candidates[1]?.score ?? 0);
+
+    await logistics.acceptJob(rated, nextReference, "req");
+    const assigned = await logistics.getOrganizationDelivery(owner, orgId, nextReference);
+    expect(assigned.rider).toMatchObject({ ratingAverage: 5, ratingCount: 1 });
+    const tracking = await logistics.getTrackingView(assigned.trackingToken);
+    expect(tracking?.rider).toMatchObject({ ratingAverage: 5, ratingCount: 1 });
+
     await logistics.cancelDelivery(owner, orgId, nextReference, "req");
     await sql`update fleet.driver_availability set state = 'offline'`;
   });
