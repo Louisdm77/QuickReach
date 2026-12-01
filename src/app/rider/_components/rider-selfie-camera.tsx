@@ -22,6 +22,13 @@ export function RiderSelfieCamera({
   }
 
   useEffect(() => {
+    if (cameraOpen && stream.current && video.current) {
+      video.current.srcObject = stream.current;
+      void video.current.play().catch(() => setError("The camera couldn't start. Please try again."));
+    }
+  }, [cameraOpen]);
+
+  useEffect(() => {
     return () => {
       stream.current?.getTracks().forEach((track) => track.stop());
       if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -41,10 +48,6 @@ export function RiderSelfieCamera({
         video: { facingMode: { ideal: "user" }, width: { ideal: 1280 }, height: { ideal: 1280 } },
       });
       stream.current = active;
-      if (video.current) {
-        video.current.srcObject = active;
-        await video.current.play();
-      }
       setCameraOpen(true);
     } catch {
       setError("Camera access was blocked or unavailable. Allow camera access in your browser settings and try again.");
