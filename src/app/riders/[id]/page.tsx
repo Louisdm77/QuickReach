@@ -23,8 +23,11 @@ export default async function PublicRiderPage({ params, searchParams }: PageProp
         {rider.photoUrl ? (
           <Image src={rider.photoUrl} alt={rider.name} width={112} height={112} unoptimized className="h-28 w-28 rounded-full object-cover" />
         ) : (
-          <span className="flex h-20 w-20 items-center justify-center rounded-full bg-accent-soft font-display text-3xl font-extrabold" aria-hidden>
-            {rider.name.slice(0, 1).toUpperCase()}
+          <span className="flex h-28 w-28 items-center justify-center rounded-full bg-surface text-fg-muted" aria-hidden>
+            <svg viewBox="0 0 24 24" className="h-10 w-10 fill-none stroke-current" strokeWidth="1.6" aria-hidden>
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 21c.8-4.2 3.5-6.3 8-6.3s7.2 2.1 8 6.3" />
+            </svg>
           </span>
         )}
         <div className="flex flex-col items-center gap-1">
