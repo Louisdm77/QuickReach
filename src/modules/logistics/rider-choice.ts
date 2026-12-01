@@ -8,12 +8,10 @@ import { advanceDispatch } from "./auto-dispatch";
 import { lockDelivery } from "./transitions";
 
 /**
- * Choosing a rider yourself. The app first offers a job to the nearest riders
- * by itself (auto-dispatch.ts). If nobody has taken it after about a minute,
- * whoever booked it (the sender of a personal send, or the business) also sees
- * the free riders online nearby and can ask one. The job is then kept for that
- * rider for a couple of minutes; if they say no or don't answer in time, the
- * automatic search carries on. Requests simply run out at their time.
+ * Manual rider choice is a last-resort fallback, not part of normal dispatch.
+ * Automatic matching must first exhaust riders with fresh locations and open
+ * the delivery to the city; only then, and after the initial minute, can the
+ * sender or business ask an available rider directly.
  */
 export const REQUEST_RIDER_MINUTES = 2;
 /** How long the automatic search runs before the sender may choose a rider themselves. */
@@ -26,7 +24,7 @@ export type AvailableRider = { driverId: string; firstName: string; deliveries: 
 /** The latest request: still waiting, or it ran out, or the rider said no. */
 export type RiderRequest = { firstName: string; until: Date; state: "waiting" | "ran_out" | "declined" } | null;
 
-type Booking = { id: string; organization_id: string; city_id: string; required_vehicle_type: string | null; status: string; choose_at: Date; can_choose: boolean };
+type Booking = { id: string; organization_id: string; city_id: string; required_vehicle_type: string | null; status: string; choose_at: Date; can_choose: boolean; dispatch_open: boolean };
 type Who = { organizationId?: string };
 
 function scopeFor(actor: Actor, who: Who): { organizationId: string } | { senderCustomerId: string } {
@@ -44,7 +42,11 @@ async function loadBooking(sql: Sql | Tx, reference: string, scope: ReturnType<t
   const [d] = await sql<Booking[]>`
     select d.id, d.organization_id, d.city_id, d.required_vehicle_type, d.status,
            d.status_changed_at + make_interval(secs => ${CHOOSE_AFTER_SECONDS}) as choose_at,
-           now() >= d.status_changed_at + make_interval(secs => ${CHOOSE_AFTER_SECONDS}) as can_choose
+           now() >= d.status_changed_at + make_interval(secs => ${CHOOSE_AFTER_SECONDS}) as can_choose,
+           exists (
+             select 1 from logistics.dispatch_decisions x
+             where x.delivery_id = d.id and x.outcome = 'no_candidates' and x.decided_at >= d.status_changed_at
+           ) as dispatch_open
     from logistics.deliveries d left join logistics.delivery_requests r on r.id = d.delivery_request_id
     where d.reference = ${reference}
       and ${"organizationId" in scope ? sql`d.organization_id = ${scope.organizationId}` : sql`r.sender_customer_id = ${scope.senderCustomerId}`}`;
@@ -119,8 +121,9 @@ export async function ridersToChoose(actor: Actor, reference: string, who: Who =
   // Offers that ran out move on to the next riders when the sender's page refreshes.
   await advanceDispatch(null, d.city_id).catch(() => undefined);
   const request = await latestRequest(sql, d.id);
-  const riders = !d.can_choose || request?.state === "waiting" ? [] : await freeRiders(sql, d);
-  return { riders, request, chooseAt: d.choose_at, canChoose: d.can_choose };
+  const canChoose = d.can_choose && d.dispatch_open;
+  const riders = !canChoose || request?.state === "waiting" ? [] : await freeRiders(sql, d);
+  return { riders, request, chooseAt: d.choose_at, canChoose };
 }
 
 /** Ask one rider to take the job. It is kept for them for a few minutes. */
@@ -130,7 +133,9 @@ export async function requestRider(actor: Actor, reference: string, driverId: st
     const locked = await lockDelivery(tx, reference);
     const d = await loadBooking(tx, reference, scope);
     if (locked.status !== "searching_for_driver") throw ConflictError("delivery.not_searching", "A rider has already taken this job.");
-    if (!d.can_choose) throw ConflictError("delivery.choose_later", "We're still offering this to the nearest riders. You can choose one yourself in a moment.");
+    if (!d.can_choose || !d.dispatch_open) {
+      throw ConflictError("delivery.choose_later", "Deliverr is still matching this delivery automatically. You can choose a rider only after the automatic search has exhausted nearby riders.");
+    }
     const [{ asked } = { asked: 0 }] = await tx<{ asked: number }[]>`
       select count(*)::int as asked from logistics.delivery_assignments
       where delivery_id = ${d.id} and dispatch_decision_id is null
