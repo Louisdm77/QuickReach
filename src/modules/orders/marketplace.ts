@@ -394,11 +394,11 @@ function stageOf(r: OrderRow): OrderStage {
   return "on_the_way";
 }
 
-async function toView(sql: ReturnType<typeof db>, r: OrderRow): Promise<OrderView> {
+type OrderItemRow = { order_id: string; name: string; quantity: number; total: bigint };
+
+function toOrderView(r: OrderRow, items: OrderItemRow[]): OrderView {
   const c = r.currency as CurrencyCode;
   const commission = applyBasisPoints(money(r.subtotal - r.discount, c), r.commission_bps ?? 0);
-  const items = await sql<{ name: string; quantity: number; total: bigint }[]>`
-    select product_name as name, quantity, line_total_minor as total from commerce.order_items where order_id = ${r.id} order by id`;
   return {
     reference: r.reference,
     shopName: r.shop,
@@ -427,14 +427,37 @@ async function toView(sql: ReturnType<typeof db>, r: OrderRow): Promise<OrderVie
   };
 }
 
+async function toViews(sql: ReturnType<typeof db>, rows: OrderRow[]): Promise<OrderView[]> {
+  if (rows.length === 0) return [];
+  const orderIds = rows.map((r) => r.id);
+  const items = await sql<OrderItemRow[]>`
+    select order_id, product_name as name, quantity, line_total_minor as total
+    from commerce.order_items
+    where order_id = any(${sql.array(orderIds)}::uuid[])
+    order by order_id, id`;
+  const byOrder = new Map<string, OrderItemRow[]>();
+  for (const item of items) {
+    const group = byOrder.get(item.order_id);
+    if (group) group.push(item);
+    else byOrder.set(item.order_id, [item]);
+  }
+  return rows.map((r) => toOrderView(r, byOrder.get(r.id) ?? []));
+}
+
+async function toView(sql: ReturnType<typeof db>, r: OrderRow): Promise<OrderView> {
+  const items = await sql<OrderItemRow[]>`
+    select order_id, product_name as name, quantity, line_total_minor as total
+    from commerce.order_items where order_id = ${r.id} order by id`;
+  return toOrderView(r, items);
+}
+
 export async function listMyOrders(actor: Actor): Promise<OrderView[]> {
   authorize(actor, "customer.orders.view");
   const customerId = requireCustomer(actor);
   const sql = db();
   const rows = await sql<OrderRow[]>`${ORDER_SELECT(sql)} where o.customer_id = ${customerId} order by o.placed_at desc limit 50`;
-  return Promise.all(rows.map((r) => toView(sql, r)));
+  return toViews(sql, rows);
 }
-
 export async function getMyOrder(actor: Actor, reference: string): Promise<OrderView> {
   authorize(actor, "customer.orders.view");
   const customerId = requireCustomer(actor);
@@ -454,8 +477,8 @@ export async function listShopOrders(actor: Actor, organizationId: string): Prom
       and (o.status <> 'pending' or pi.status = 'successful')
       and (o.status in ('pending', 'confirmed', 'preparing', 'ready') or o.placed_at > now() - interval '14 days')
     order by o.placed_at desc limit 100`;
-  // The delivery code is the customer's alone: the shop never gets it.
-  return Promise.all(rows.map(async (r) => ({ ...(await toView(sql, r)), deliveryCode: null })));
+  // Load all line items in one query; the delivery code is the customer's alone.
+  return (await toViews(sql, rows)).map((order) => ({ ...order, deliveryCode: null }));
 }
 
 // ---------------------------------------------------------- the business
