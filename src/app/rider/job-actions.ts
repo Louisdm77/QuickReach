@@ -11,6 +11,7 @@ import {
   confirmPickup,
   confirmReturn,
   declineJob,
+
   RELEASE_REASONS,
   releaseJob,
   type ReleaseReason,
@@ -54,7 +55,7 @@ export async function setOnlineAction(_prev: FormState, form: FormData): Promise
 }
 
 export async function acceptJobAction(_prev: FormState, form: FormData): Promise<FormState> {
-  sendTextsSoon();
+  sendTextsSoon(); // tells the customer a rider is coming
   return run("rider_accept_job", (actor, rid) => acceptJob(actor, reference(form), rid));
 }
 
@@ -70,7 +71,7 @@ function readCode(form: FormData): string | null {
 export async function confirmPickupAction(_prev: FormState, form: FormData): Promise<FormState> {
   const code = readCode(form);
   if (!code) return { fieldErrors: { code: "Enter the 4-digit pickup code." } };
-  sendTextsSoon();
+  sendTextsSoon(); // tells the customer their package is on the way
   return run("rider_confirm_pickup", (actor, rid) => confirmPickup(actor, reference(form), code, rid), "Package collected. Head to the customer.");
 }
 
@@ -78,31 +79,35 @@ export async function confirmDropoffAction(_prev: FormState, form: FormData): Pr
   const code = readCode(form);
   if (!code) return { fieldErrors: { code: "Enter the 4-digit delivery code." } };
   const ref = reference(form);
-  sendTextsSoon();
+  sendTextsSoon(); // tells the customer (and the shop) it was delivered
   const result = await run("rider_confirm_dropoff", async (actor, rid) => {
     await confirmDropoff(actor, ref, code, rid);
   });
+  // The job card disappears once it's done, so show the result on the page itself.
   if (result.ok) redirect(`/rider?delivered=${encodeURIComponent(ref)}` as Route);
   return result;
 }
 
+/** At the drop-off but can't hand it over: tells the sender (or shop and customer) at once. */
 export async function reportCantDeliverAction(_prev: FormState, form: FormData): Promise<FormState> {
   const reason = formText(form, "reason");
   if (!(reason in MISSED_REASONS)) return { fieldErrors: { reason: "Choose what happened." } };
   const calls = Number.parseInt(formText(form, "calls") || "0", 10);
-  sendTextsSoon();
+  sendTextsSoon(); // tells the sender, shop or customer
   return run("rider_cant_deliver", (actor, rid) => reportCantDeliver(actor, reference(form), { reason, calls, note: formText(form, "note") || null }, rid));
 }
 
+/** After waiting: take the package back. */
 export async function startReturnAction(_prev: FormState, form: FormData): Promise<FormState> {
-  sendTextsSoon();
+  sendTextsSoon(); // tells the sender or shop it's coming back
   return run("rider_start_return", (actor, rid) => startReturn(actor, reference(form), rid));
 }
 
+/** Back where it was collected: the sender or shop gives the pickup code again. */
 export async function confirmReturnAction(_prev: FormState, form: FormData): Promise<FormState> {
   const code = readCode(form);
   if (!code) return { fieldErrors: { code: "Enter the 4-digit pickup code." } };
-  sendTextsSoon();
+  sendTextsSoon(); // tells everyone it's back
   const result = await run("rider_confirm_return", (actor, rid) => confirmReturn(actor, reference(form), code, rid));
   if (result.ok) redirect("/rider?returned=1");
   return result;
@@ -115,7 +120,7 @@ export async function declineJobAction(_prev: FormState, form: FormData): Promis
 export async function releaseJobAction(_prev: FormState, form: FormData): Promise<FormState> {
   const reason = formText(form, "reason");
   if (!(reason in RELEASE_REASONS)) return { fieldErrors: { reason: "Choose a reason." } };
-  sendTextsSoon();
+  sendTextsSoon(); // alerts other riders
   const result = await run("rider_release_job", (actor, rid) => releaseJob(actor, reference(form), reason as ReleaseReason, rid));
   if (result.ok) redirect("/rider?handed_back=1");
   return result;
@@ -126,7 +131,7 @@ export async function releaseJobAction(_prev: FormState, form: FormData): Promis
  * Plain values only; the service checks the rider, the time and the numbers.
  */
 export async function reportLocationAction(report: { latitude: number; longitude: number; accuracyM: number | null; headingDeg: number | null; speedKmh: number | null; recordedAt: number }): Promise<{ ok: boolean }> {
-  const actor = await getActor().catch(() => null);
+  const actor = await getActor().catch(() => null); // skip a location update if the login service is slow
   if (!actor?.driverId) return { ok: false };
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
   const latitude = num(report?.latitude);
