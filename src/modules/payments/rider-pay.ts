@@ -205,8 +205,10 @@ export async function recordManualRiderPayout(actor: Actor, driverId: string, am
     const currency = await riderCurrency(tx, driverId);
     // Lock the rider's balance so two admins can't pay the same money twice.
     const owed = await owedTo(tx, driverId, currency, true);
-    if (amountMinor > owed) {
-      throw ConflictError("payout.more_than_owed", "That is more than Deliverr owes this rider. Refresh the page and check the amount.");
+    const pending = await pendingRiderEarnings(tx, driverId, currency);
+    const withdrawable = owed - pending;
+    if (amountMinor > withdrawable) {
+      throw ConflictError("payout.more_than_owed", "That amount exceeds this rider's withdrawable balance. Earnings must settle for 24 hours before payout.");
     }
     const amount = money(amountMinor, currency);
     const [payout] = await tx<{ id: string }[]>`
