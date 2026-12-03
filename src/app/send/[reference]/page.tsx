@@ -4,6 +4,7 @@ import { confirmSendPayment, getMySend, REQUEST_RIDER_MINUTES, ridersToChoose } 
 import { coreEnv } from "@/platform/config/env";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
+import { sendRatingState } from "@/modules/reviews/server";
 import { formatPhoneNational } from "@/platform/phone";
 import { currentRequestId } from "@/platform/request";
 import { smsConfigured } from "@/platform/sms";
@@ -11,8 +12,11 @@ import { Alert, buttonClasses, deliveryStatusLabel } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../_components/action-button";
 import { customerOrGate } from "../../_components/customer-gate";
 import { CodeBox, RiderCard, TrackingHeadline, TrackingMap, TrackingPanel, TrackingSteps } from "../../_components/tracking-parts";
+import { RatingForm } from "../../_components/rating-form";
+import { Stars } from "../../_components/stars";
 import { RiderPicker } from "../../_components/rider-picker";
 import { sendTextsSoon } from "../../_lib/send-texts";
+import { rateSendAction } from "../../_lib/rating-actions";
 import { cancelSendAction, paySendAgainAction, requestSendRiderAction } from "../actions";
 
 export const metadata: Metadata = { title: "Your package" };
@@ -32,6 +36,9 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
     throw error;
   });
   const done = ["delivered", "cancelled", "returned", "dispute_resolved"].includes(d.status);
+  // Personal-send rider ratings are optional page data; a review query must not hide delivery details.
+  const rating = d.status === "delivered" ? await sendRatingState(actor, reference).catch(() => null) : null;
+  const showRiderRating = Boolean(rating?.canRate && rating.riderName && rating.riderRating === null);
   // Choosing a rider is an extra: if it can't load, the page still shows.
   const choice = d.status === "searching_for_driver" ? await ridersToChoose(actor, reference).catch(() => null) : null;
   const trackingUrl = `${coreEnv().APP_URL}/t/${d.trackingToken}`;
@@ -55,6 +62,21 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
       <TrackingPanel>
         <TrackingHeadline kicker={`${d.status === "delivered" ? "Delivered to" : "To"} ${d.recipientName}`}>{HEADLINE[d.status] ?? deliveryStatusLabel(d.status)}</TrackingHeadline>
         <TrackingSteps status={d.status} />
+        {showRiderRating ? (
+          <RatingForm
+            action={rateSendAction.bind(null, d.reference)}
+            shopName="Deliverr"
+            riderName={rating?.riderName ?? null}
+            showShop={false}
+            showRider
+            heading="How was your delivery?"
+          />
+        ) : rating?.riderRating !== null && rating?.riderRating !== undefined ? (
+          <div className="rounded-[var(--radius-lg)] border border-border bg-bg p-4">
+            <h2 className="mb-1 font-semibold">Your rider rating</h2>
+            <p className="text-sm">{rating.riderName ?? "Your rider"} <Stars rating={rating.riderRating} /></p>
+          </div>
+        ) : null}
 
         {paymentCheck === "paid" && d.status !== "pending" && (
           <Alert tone="success" title="Payment received">
