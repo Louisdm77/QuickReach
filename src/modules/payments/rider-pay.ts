@@ -14,13 +14,14 @@ import { PLATFORM_BANK, postJournal, RIDER_PAY_EXPENSE, riderEarningsAccount } f
  */
 
 /** Called inside the delivery's own transaction when it is completed. */
-export async function recordRiderEarning(tx: Tx, input: { deliveryId: string; driverId: string; pay: Money }): Promise<void> {
+export async function recordRiderEarning(tx: Tx, input: { deliveryId: string; driverId: string; pay: Money; occurredAt?: Date }): Promise<void> {
   if (input.pay.amountMinor <= 0n) return;
   await postJournal(tx, {
     kind: "rider_earning",
     referenceType: "delivery",
     referenceId: input.deliveryId,
     idempotencyKey: `rider_earning:${input.deliveryId}`,
+    occurredAt: input.occurredAt,
     entries: [
       { account: RIDER_PAY_EXPENSE, amount: input.pay },
       { account: riderEarningsAccount(input.driverId), amount: money(-input.pay.amountMinor, input.pay.currency) },
