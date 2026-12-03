@@ -251,6 +251,10 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
       select count(*)::int as n from engagement.notifications where template_code = 'order.vendor_new' and variables ->> 'orderId' = (select id::text from commerce.orders where reference = ${reference})`;
     expect(sms?.n).toBe(1);
     expect((await orders.listShopOrders(owner, orgId)).find((o) => o.reference === reference)?.stage).toBe("awaiting_shop");
+    const customerOrder = (await orders.listMyOrders(customer)).find((o) => o.reference === reference);
+    const shopOrder = (await orders.listShopOrders(owner, orgId)).find((o) => o.reference === reference);
+    expect(customerOrder?.items.map(({ name, quantity }) => ({ name, quantity }))).toEqual([{ name: "Jollof rice and chicken", quantity: 2 }]);
+    expect(shopOrder?.items.map(({ name, quantity }) => ({ name, quantity }))).toEqual([{ name: "Jollof rice and chicken", quantity: 2 }]);
 
     await expect(orders.markOrderReady(owner, orgId, reference, "req")).rejects.toThrow(/Accept the order first/);
     await orders.acceptOrder(owner, orgId, reference, 20, "req");
