@@ -81,7 +81,7 @@ describe.skipIf(!url)("withdrawals (database)", () => {
       await payments.recordRiderEarning(tx, { deliveryId: settledDeliveryIds[0]!, driverId: driver!.id, pay: money(300_000n, "NGN") });
       await payments.recordRiderEarning(tx, { deliveryId: settledDeliveryIds[1]!, driverId: driver!.id, pay: money(200_000n, "NGN") });
     });
-    await sql `update finance.ledger_journals set created_at = now() - interval '25 hours'
+    await sql `update finance.ledger_journals set occurred_at = now() - interval '25 hours'
       where idempotency_key = ${`rider_earning:${settledDeliveryIds[0]}`} or idempotency_key = ${`rider_earning:${settledDeliveryIds[1]}`}`;
   });
   afterAll(() => {
@@ -179,7 +179,7 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     await expect(payments.withdraw(rider, me(), 250_000n, "req")).rejects.toThrow(/withdrawable balance/);
     await expect(payments.recordManualRiderPayout(admin, rider.driverId!, 250_000n, "Manual payout fixture", "req")).rejects.toThrow(/withdrawable balance/);
 
-    await sql `update finance.ledger_journals set created_at = now() - interval '25 hours'
+    await sql `update finance.ledger_journals set occurred_at = now() - interval '25 hours'
       where idempotency_key = ${`rider_earning:${deliveryId}`}`;
     const settled = await payments.payoutSummary(rider, me());
     expect(settled.available.amount_minor).toBe("300000");
