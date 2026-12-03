@@ -44,7 +44,7 @@ export async function pendingRiderEarnings(
     join finance.ledger_entries e on e.journal_id = j.id
     join finance.ledger_accounts a on a.id = e.account_id
     where j.kind = 'rider_earning'
-      and j.created_at > now() - interval '24 hours'
+      and j.occurred_at > now() - interval '24 hours'
       and a.owner_type = 'driver'
       and a.owner_id = ${driverId}
       and a.purpose = 'earnings_payable'
