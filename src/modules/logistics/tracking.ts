@@ -3,6 +3,7 @@ import { type Actor, authorize } from "@/modules/access";
 import { db } from "@/platform/db";
 import { ForbiddenError, ValidationError } from "@/platform/errors";
 import type { DeliveryStatus } from "./delivery-machine";
+import { publicDropoffArea } from "./tracking-label";
 
 /**
  * Live location and the customer's tracking page.
@@ -113,7 +114,6 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
     p_lat: number;
     p_lng: number;
     area: string | null;
-    line1: string;
     x_lat: number;
     x_lng: number;
     code: string | null;
@@ -123,7 +123,7 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
            dr.id as rider_id, u.display_name as rider_name, nullif(concat_ws(' ', v.color, v.make, v.model), '') as vehicle,
            rr.average as rider_rating_average, rr.count as rider_rating_count,
            extensions.st_y(p.point) as p_lat, extensions.st_x(p.point) as p_lng,
-           x.area, x.line1, extensions.st_y(x.point) as x_lat, extensions.st_x(x.point) as x_lng, k.dropoff_code as code, dr.contact_phone_e164 as rider_phone
+           x.area, extensions.st_y(x.point) as x_lat, extensions.st_x(x.point) as x_lng, k.dropoff_code as code, dr.contact_phone_e164 as rider_phone
     from logistics.deliveries d
     left join logistics.delivery_codes k on k.delivery_id = d.id
     join org.organizations o on o.id = d.organization_id
@@ -150,7 +150,7 @@ export async function getTrackingView(token: string): Promise<TrackingView | nul
     rider: onJob && d.rider_name && d.rider_id ? { driverId: d.rider_id, firstName: d.rider_name.split(/\s+/)[0] ?? d.rider_name, vehicle: d.vehicle, ratingAverage: d.rider_rating_average, ratingCount: d.rider_rating_count } : null,
     riderPosition: onJob ? await riderPositionFor(d.id) : null,
     pickup: { latitude: d.p_lat, longitude: d.p_lng },
-    dropoff: { area: d.area ?? d.line1, latitude: d.x_lat, longitude: d.x_lng },
+    dropoff: { area: publicDropoffArea(d.area), latitude: d.x_lat, longitude: d.x_lng },
     archived,
     deliveryCode: ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit", "failed"].includes(d.status) ? d.code : null,
     riderPhone: d.status === "failed" ? d.rider_phone : null,
