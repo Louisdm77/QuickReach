@@ -113,6 +113,14 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     await transferEvent("transfer.success", reference); // replay is harmless
     const [first] = await payments.listWithdrawals(rider, me());
     expect(first?.status).toBe("paid");
+    const [payoutSource] = await sql<{ purpose: string; amount: bigint }[]>`
+      select a.purpose, e.amount_minor as amount
+      from finance.ledger_journals j
+      join finance.ledger_entries e on e.journal_id = j.id
+      join finance.ledger_accounts a on a.id = e.account_id
+      where j.reference_id = ${first!.id} and j.idempotency_key = ${`withdrawal:${first!.id}`} and e.amount_minor < 0
+    `;
+    expect(payoutSource).toEqual({ purpose: "paystack_clearing", amount: -300_000n });
     expect(first?.to).toBe("Test Bank ••••6789");
     expect(await balance()).toBe(200_000n);
   });
@@ -124,10 +132,20 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     expect(await balance()).toBe(200_000n);
     const [failed] = await payments.listWithdrawals(rider, me());
     expect(failed?.status).toBe("failed");
+    const [reversalSource] = await sql<{ purpose: string; amount: bigint }[]>`
+      select a.purpose, e.amount_minor as amount
+      from finance.ledger_journals j
+      join finance.ledger_entries e on e.journal_id = j.id
+      join finance.ledger_accounts a on a.id = e.account_id
+      where j.reference_id = ${failed!.id} and j.idempotency_key = ${`payout_reversal:${failed!.id}`} and e.amount_minor > 0
+    `;
+    expect(reversalSource).toEqual({ purpose: "paystack_clearing", amount: 150_000n });
     expect((await payments.listRecentWithdrawals(admin)).some((w) => w.id === failed?.id)).toBe(true);
 
     paystack.transferFails = true;
     await expect(payments.withdraw(rider, me(), 200_000n, "req")).rejects.toThrow(/balance is unchanged/);
+    const [refused] = await payments.listRecentWithdrawals(admin);
+    expect(refused?.failure).toContain("Your balance is not enough");
     paystack.transferFails = false;
     expect(await balance()).toBe(200_000n);
 
