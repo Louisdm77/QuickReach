@@ -157,6 +157,21 @@ describe.skipIf(!url)("sending a package (database)", () => {
     expect((await logistics.getMySend(sender, reference)).status).toBe("delivered");
     const tracking = await logistics.getTrackingView(detail.trackingToken);
     expect(tracking?.businessName).toBe("Ade Sender");
+
+    // The sender can rate the rider on a completed personal send, once only.
+    const reviews = await import("@/modules/reviews/server");
+    const ratingBefore = await reviews.sendRatingState(sender, reference);
+    expect(ratingBefore.canRate).toBe(true);
+    expect(ratingBefore.riderRating).toBeNull();
+    expect(ratingBefore.riderName).toBeTruthy();
+    await reviews.rateSend(sender, reference, { riderRating: 5, comment: "Quick and careful delivery." }, "req");
+    expect((await reviews.sendRatingState(sender, reference)).riderRating).toBe(5);
+    // Repeated submission cannot replace the original rating.
+    await reviews.rateSend(sender, reference, { riderRating: 2, comment: "Changed my mind." }, "req");
+    expect((await reviews.sendRatingState(sender, reference)).riderRating).toBe(5);
+    const stranger = await makeCustomer();
+    await expect(reviews.sendRatingState(stranger, reference)).rejects.toThrow();
+
   });
 
   it("refunds in full when the sender cancels before pickup, and keeps sends private", async () => {
