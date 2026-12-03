@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { getActor } from "@/modules/identity/server";
 import { type PersonalQuote, sendPackageSchema } from "@/modules/logistics";
 import { cancelMySend, createPersonalDelivery, payForSend, quotePersonalDelivery, requestRider } from "@/modules/logistics/server";
+import { consumeRateLimit } from "@/platform/rate-limit/limiter";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText, formValues, zodFieldErrors } from "../_lib/form-state";
 import { sendTextsSoon } from "../_lib/send-texts";
@@ -58,6 +59,8 @@ export async function quoteSendAction(_prev: SendState, form: FormData): Promise
   const { values, parsed } = parse(form);
   if (!parsed.success) return { fieldErrors: zodFieldErrors(parsed.error), values, at: Date.now() };
   try {
+    const rate = await consumeRateLimit("sends.quote", actor.userId, 20, 60);
+    if (!rate.allowed) return { error: "Too many quote requests. Please wait a minute and try again.", values, at: Date.now() };
     return { quote: await quotePersonalDelivery(actor, parsed.data, await currentRequestId()), values, at: Date.now() };
   } catch (error) {
     return { ...errorToFormState(error, { operation: "quote_send", values }), at: Date.now() };
