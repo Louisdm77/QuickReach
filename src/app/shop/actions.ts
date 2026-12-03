@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { getActor, getSession } from "@/modules/identity/server";
 import { checkoutSchema, type OrderQuote } from "@/modules/orders";
 import { becomeCustomer, placeOrder, quoteOrder, resumeOrderPayment } from "@/modules/orders/server";
+import { consumeRateLimit } from "@/platform/rate-limit/limiter";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText, formValues, zodFieldErrors } from "../_lib/form-state";
 
@@ -55,6 +56,8 @@ export async function quoteOrderAction(slug: string, _prev: CheckoutState, form:
   const { values, parsed } = parse(slug, form);
   if (!parsed.success) return { fieldErrors: zodFieldErrors(parsed.error), values, at: Date.now() };
   try {
+    const rate = await consumeRateLimit("orders.quote", actor.userId, 20, 60);
+    if (!rate.allowed) return { error: "Too many quote requests. Please wait a minute and try again.", values, at: Date.now() };
     return { quote: await quoteOrder(actor, parsed.data, await currentRequestId()), values, at: Date.now() };
   } catch (error) {
     return { ...errorToFormState(error, { operation: "quote_order", values }), at: Date.now() };
