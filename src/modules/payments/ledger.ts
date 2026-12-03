@@ -33,6 +33,8 @@ export type JournalInput = {
   idempotencyKey: string;
   memo?: string;
   createdBy?: string | null;
+  /** Optional event time for backdated ledger fixtures; normal postings use database time. */
+  occurredAt?: Date;
   entries: { account: AccountKey; amount: Money }[];
 };
 
@@ -41,8 +43,8 @@ export async function postJournal(tx: Tx, input: JournalInput): Promise<string> 
   const [existing] = await tx<{ id: string }[]>`select id from finance.ledger_journals where idempotency_key = ${input.idempotencyKey}`;
   if (existing) return existing.id;
   const [journal] = await tx<{ id: string }[]>`
-    insert into finance.ledger_journals (kind, reference_type, reference_id, idempotency_key, memo, created_by)
-    values (${input.kind}, ${input.referenceType}, ${input.referenceId}, ${input.idempotencyKey}, ${input.memo ?? null}, ${input.createdBy ?? null})
+    insert into finance.ledger_journals (kind, reference_type, reference_id, idempotency_key, memo, created_by, occurred_at)
+    values (${input.kind}, ${input.referenceType}, ${input.referenceId}, ${input.idempotencyKey}, ${input.memo ?? null}, ${input.createdBy ?? null}, coalesce(${input.occurredAt ?? null}, now()))
     returning id`;
   for (const e of input.entries) {
     if (e.amount.amountMinor === 0n) continue;
