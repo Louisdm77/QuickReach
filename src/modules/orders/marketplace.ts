@@ -394,11 +394,27 @@ function stageOf(r: OrderRow): OrderStage {
   return "on_the_way";
 }
 
-async function toView(sql: ReturnType<typeof db>, r: OrderRow): Promise<OrderView> {
+type OrderItemRow = { order_id: string; name: string; quantity: number; total: bigint };
+
+async function loadOrderItems(sql: ReturnType<typeof db>, orderIds: string[]): Promise<Map<string, OrderItemRow[]>> {
+  const grouped = new Map<string, OrderItemRow[]>();
+  if (orderIds.length === 0) return grouped;
+  const rows = await sql<OrderItemRow[]>\`
+    select order_id, product_name as name, quantity, line_total_minor as total
+    from commerce.order_items
+    where order_id = any(\${sql.array(orderIds)}::uuid[])
+    order by order_id, id\`;
+  for (const item of rows) {
+    const items = grouped.get(item.order_id) ?? [];
+    items.push(item);
+    grouped.set(item.order_id, items);
+  }
+  return grouped;
+}
+
+function toView(r: OrderRow, items: OrderItemRow[]): OrderView {
   const c = r.currency as CurrencyCode;
   const commission = applyBasisPoints(money(r.subtotal - r.discount, c), r.commission_bps ?? 0);
-  const items = await sql<{ name: string; quantity: number; total: bigint }[]>`
-    select product_name as name, quantity, line_total_minor as total from commerce.order_items where order_id = ${r.id} order by id`;
   return {
     reference: r.reference,
     shopName: r.shop,
@@ -432,7 +448,8 @@ export async function listMyOrders(actor: Actor): Promise<OrderView[]> {
   const customerId = requireCustomer(actor);
   const sql = db();
   const rows = await sql<OrderRow[]>`${ORDER_SELECT(sql)} where o.customer_id = ${customerId} order by o.placed_at desc limit 50`;
-  return Promise.all(rows.map((r) => toView(sql, r)));
+  const items = await loadOrderItems(sql, rows.map((r) => r.id));
+  return rows.map((r) => toView(r, items.get(r.id) ?? []));
 }
 
 export async function getMyOrder(actor: Actor, reference: string): Promise<OrderView> {
@@ -441,7 +458,8 @@ export async function getMyOrder(actor: Actor, reference: string): Promise<Order
   const sql = db();
   const [r] = await sql<OrderRow[]>`${ORDER_SELECT(sql)} where o.reference = ${reference} and o.customer_id = ${customerId}`;
   if (!r) throw NotFoundError("order");
-  return toView(sql, r);
+  const items = await loadOrderItems(sql, [r.id]);
+  return toView(r, items.get(r.id) ?? []);
 }
 
 /** The business's orders (paid ones, and ones already in progress or done). */
@@ -454,8 +472,9 @@ export async function listShopOrders(actor: Actor, organizationId: string): Prom
       and (o.status <> 'pending' or pi.status = 'successful')
       and (o.status in ('pending', 'confirmed', 'preparing', 'ready') or o.placed_at > now() - interval '14 days')
     order by o.placed_at desc limit 100`;
-  // The delivery code is the customer's alone: the shop never gets it.
-  return Promise.all(rows.map(async (r) => ({ ...(await toView(sql, r)), deliveryCode: null })));
+  // Load all order items in one query; the delivery code is the customer's alone.
+  const items = await loadOrderItems(sql, rows.map((r) => r.id));
+  return rows.map((r) => ({ ...toView(r, items.get(r.id) ?? []), deliveryCode: null }));
 }
 
 // ---------------------------------------------------------- the business
