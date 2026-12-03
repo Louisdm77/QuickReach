@@ -64,7 +64,7 @@ export async function withinDeadline<T>(work: Promise<T>, ms: number, what: stri
   const deadline = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
       log("error", "gave up waiting for the Supabase login service", { what, ms });
-      reject(new AuthDeadlineError(` ${what} took longer than ${ms} ms`));
+      reject(new AuthDeadlineError(`${what} took longer than ${ms} ms`));
     }, ms);
   });
   try {

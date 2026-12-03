@@ -46,7 +46,7 @@ export async function proxy(request: NextRequest) {
         },
       },
     });
-    // This refresh is best-effort; the page performs its own bounded session check.
+    // Validates the session and refreshes it if needed. Result intentionally unused.
     await withinDeadline(supabase.auth.getClaims(), 3_000, "proxy session refresh").catch(() => undefined);
   }
 
@@ -59,8 +59,10 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
+    // Pages only: skip static assets, images, the favicon and /.well-known (the Android app link file). Webhooks and the
+    // public API set their own request ids in their handlers.
     {
-      source: "/(?!api|\\.well-known|_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|svg|webp|ico|woff2)$).*)",
+      source: "/((?!api|\\.well-known|_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|svg|webp|ico|woff2)$).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },
