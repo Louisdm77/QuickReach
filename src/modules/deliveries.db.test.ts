@@ -491,7 +491,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
 
     const balances = await payments.listRiderBalances(admin);
     expect(balances.find((b) => b.driverId === rider.driverId)?.owed.amount_minor).toBe(row!.pay.toString());
-    await expect(payments.recordManualRiderPayout(admin, rider.driverId!, row!.pay + 1n, "GTB transfer", "req")).rejects.toThrow(/more than Deliverr owes/);
+    await expect(payments.recordManualRiderPayout(admin, rider.driverId!, row!.pay + 1n, "GTB transfer", "req")).rejects.toThrow(/withdrawable balance/);
     const stale = { ...admin, mfaVerifiedAt: new Date(Date.now() - 60 * 60 * 1000) };
     await expect(payments.recordManualRiderPayout(stale, rider.driverId!, row!.pay, "GTB transfer", "req")).rejects.toThrow(/authenticator code again/);
     await payments.recordManualRiderPayout(admin, rider.driverId!, row!.pay, "GTB transfer 28 Sept", "req");
