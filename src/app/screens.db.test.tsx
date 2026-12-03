@@ -300,7 +300,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     expect(history).toContain("Screen Test Foods");
     const { default: Earnings } = await import("./rider/earnings/page");
     const earnings = await render(Earnings());
-    expect(earnings).toContain("Your balance");
+    expect(earnings).toContain("Withdrawable balance");
     expect(earnings).toContain("Withdrawing to your bank isn&#x27;t switched on yet"); // no Paystack keys in this test
     expect(earnings).toContain("Screen Test Foods");
 
