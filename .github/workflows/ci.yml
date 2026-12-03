@@ -41,7 +41,7 @@ jobs:
       - name: Install PostgreSQL extensions and build dependencies
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q postgresql-16-postgis-3 postgresql-16-pgtap postgresql-16-cron postgresql-server-dev-16 libcurl4-openssl-dev libssl-dev build-essential git
+          sudo apt-get install -y -q postgresql-16-postgis-3 postgresql-16-pgtap postgresql-16-cron postgresql-server-dev-16 clang-19 libcurl4-openssl-dev libssl-dev build-essential git
       - name: Build and install pg_net
         run: |
           git clone --depth 1 --branch v0.20.4 https://github.com/supabase/pg_net.git /tmp/pg_net
