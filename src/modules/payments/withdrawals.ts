@@ -60,7 +60,7 @@ function authorizeOwner(actor: Actor, owner: PayoutOwner): void {
 const ownedBy = (sql: ReturnType<typeof db> | Tx, owner: PayoutOwner) =>
   owner.kind === "driver" ? sql`driver_id = ${owner.driverId}` : sql`organization_id = ${owner.organizationId}`;
 
-/** What Deliverr owes this rider or business right now (optionally locking the balance). */
+/** Withdrawable earnings owed to this rider or business (optionally locking the balance). */
 async function balanceOf(sql: ReturnType<typeof db> | Tx, info: OwnerRow, lock: boolean): Promise<bigint> {
   const a = info.account;
   const rows = lock
@@ -226,7 +226,7 @@ export async function withdraw(actor: Actor, owner: PayoutOwner, amountMinor: bi
     const available = await balanceOf(tx, info, true);
     const minimum = money(MIN_WITHDRAWAL_MINOR, info.currency);
     if (amountMinor < MIN_WITHDRAWAL_MINOR) throw ValidationError("payout.too_small", `The smallest withdrawal is ${format(minimum, "en-NG", { hideZeroMinor: true })}.`, [{ field: "amount", issue: "Too small." }]);
-    if (amountMinor > available) throw ConflictError("payout.more_than_balance", "That's more than your balance. Refresh the page and check the amount.");
+    if (amountMinor > available) throw ConflictError("payout.more_than_balance", "That's more than your withdrawable balance. Earnings must complete their 24-hour settlement first.");
     const open = await tx`select 1 from finance.payouts where ${ownedBy(tx, owner)} and status in ('pending', 'processing')`;
     if (open.length > 0) throw ConflictError("payout.one_at_a_time", "Your last withdrawal is still on its way. You can withdraw again when it arrives.");
     const [account] = await tx<{ id: string; recipient: string }[]>`
