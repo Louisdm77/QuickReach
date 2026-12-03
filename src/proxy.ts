@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
 import { supabaseConnection } from "@/platform/config/connection";
 import { isValidRequestId, requestId } from "@/platform/ids";
+import { authFetch, withinDeadline } from "@/platform/supabase/auth-fetch";
 import { buildContentSecurityPolicy, newNonce } from "@/platform/security";
 
 /**
@@ -32,6 +33,7 @@ export async function proxy(request: NextRequest) {
   let refreshedCookies: { name: string; value: string; options: Record<string, unknown> }[] = [];
   if (url && key) {
     const supabase = createServerClient(url, key, {
+      global: { fetch: authFetch },
       // Same options as src/platform/supabase/server.ts: auth cookies are never readable by page scripts.
       cookieOptions: { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/" },
       cookies: {
@@ -44,8 +46,8 @@ export async function proxy(request: NextRequest) {
         },
       },
     });
-    // Validates the session and refreshes it if needed. Result intentionally unused.
-    await supabase.auth.getClaims();
+    // This refresh is best-effort; the page performs its own bounded session check.
+    await withinDeadline(supabase.auth.getClaims(), 3_000, "proxy session refresh").catch(() => undefined);
   }
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
@@ -57,10 +59,8 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Pages only: skip static assets, images, the favicon and /.well-known (the Android app link file). Webhooks and the
-    // public API set their own request ids in their handlers.
     {
-      source: "/((?!api|\\.well-known|_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|svg|webp|ico|woff2)$).*)",
+      source: "/(?!api|\\.well-known|_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|svg|webp|ico|woff2)$).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

@@ -19,7 +19,7 @@ const NOTICES: Record<string, { tone: "success" | "danger" | "info"; text: strin
 export default async function SignInPage({ searchParams }: PageProps<"/sign-in">) {
   const params = await searchParams;
   const next = safeNextPath(params.next);
-  if (await getSession()) redirect(next as Route);
+  if (await getSession().catch(() => null)) redirect(next as Route);
 
   const key = typeof params.error === "string" ? params.error : params.signed_out ? "signed_out" : undefined;
   const notice = key ? NOTICES[key] : undefined;
