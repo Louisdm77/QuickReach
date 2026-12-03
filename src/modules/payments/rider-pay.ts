@@ -28,6 +28,31 @@ export async function recordRiderEarning(tx: Tx, input: { deliveryId: string; dr
   });
 }
 
+/**
+ * Earnings from the last 24 hours are still settling. The journal is created
+ * in the same transaction that marks the delivery complete, so its timestamp
+ * is the authoritative start of the settlement period.
+ */
+export async function pendingRiderEarnings(
+  sql: ReturnType<typeof db> | Tx,
+  driverId: string,
+  currency: string,
+): Promise<bigint> {
+  const [row] = await sql<{ amount: bigint }[]> `
+    select coalesce(sum(-e.amount_minor), 0)::bigint as amount
+    from finance.ledger_journals j
+    join finance.ledger_entries e on e.journal_id = j.id
+    join finance.ledger_accounts a on a.id = e.account_id
+    where j.kind = 'rider_earning'
+      and j.created_at > now() - interval '24 hours'
+      and a.owner_type = 'driver'
+      and a.owner_id = ${driverId}
+      and a.purpose = 'earnings_payable'
+      and a.currency = ${currency}
+      and e.amount_minor < 0`;
+  return row?.amount ?? 0n;
+}
+
 async function owedTo(sql: ReturnType<typeof db> | Tx, driverId: string, currency: string, lock = false): Promise<bigint> {
   const rows = lock
     ? await sql<{ balance: bigint }[]>`
