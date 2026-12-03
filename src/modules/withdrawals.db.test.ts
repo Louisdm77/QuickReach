@@ -73,12 +73,14 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     await sql`update fleet.drivers set profile_photo_path = ${driver!.id + "/profile-fixture.jpg"} where id = ${driver!.id}`;
     await fleet.reviewRider(admin, driver!.id, { decision: "approve", note: null, checkedInPerson: true }, "req");
     rider = { userId, platformRoles: [], memberships: [], driverId: driver!.id, customerId: null, mfaVerifiedAt: null };
-    // ₦5,000 earned on two (made-up) jobs.
+    // ₦5,000 earned on two jobs that have already completed settlement.
+    const settledDeliveryIds = [crypto.randomUUID(), crypto.randomUUID()];
     const { withTransaction } = await import("@/platform/db");
     const { money } = await import("@/platform/money");
     await withTransaction({ actorId: null, actorType: "system", requestId: "req" }, async (tx) => {
-      await payments.recordRiderEarning(tx, { deliveryId: crypto.randomUUID(), driverId: driver!.id, pay: money(300_000n, "NGN") });
-      await payments.recordRiderEarning(tx, { deliveryId: crypto.randomUUID(), driverId: driver!.id, pay: money(200_000n, "NGN") });
+      const settledAt = new Date(Date.now() - 25 * 60 * 60 * 1000);
+      await payments.recordRiderEarning(tx, { deliveryId: settledDeliveryIds[0]!, driverId: driver!.id, pay: money(300_000n, "NGN"), occurredAt: settledAt });
+      await payments.recordRiderEarning(tx, { deliveryId: settledDeliveryIds[1]!, driverId: driver!.id, pay: money(200_000n, "NGN"), occurredAt: settledAt });
     });
   });
   afterAll(() => {
@@ -102,7 +104,7 @@ describe.skipIf(!url)("withdrawals (database)", () => {
   it("withdraws once at a time, within the balance, and marks it sent when Paystack confirms", async () => {
     expect(await balance()).toBe(500_000n);
     await expect(payments.withdraw(rider, me(), 50_000n, "req")).rejects.toThrow(/smallest withdrawal/);
-    await expect(payments.withdraw(rider, me(), 600_000n, "req")).rejects.toThrow(/more than your balance/);
+    await expect(payments.withdraw(rider, me(), 600_000n, "req")).rejects.toThrow(/withdrawable balance/);
     expect(await payments.withdraw(rider, me(), 300_000n, "req")).toBe("processing");
     expect(await balance()).toBe(200_000n);
     expect(paystack.transfers.at(-1)?.amount).toBe("300000");
@@ -113,6 +115,14 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     await transferEvent("transfer.success", reference); // replay is harmless
     const [first] = await payments.listWithdrawals(rider, me());
     expect(first?.status).toBe("paid");
+    const [payoutSource] = await sql<{ purpose: string; amount: bigint }[]>`
+      select a.purpose, e.amount_minor as amount
+      from finance.ledger_journals j
+      join finance.ledger_entries e on e.journal_id = j.id
+      join finance.ledger_accounts a on a.id = e.account_id
+      where j.reference_id = ${first!.id} and j.idempotency_key = ${`withdrawal:${first!.id}`} and e.amount_minor < 0
+    `;
+    expect(payoutSource).toEqual({ purpose: "paystack_clearing", amount: -300_000n });
     expect(first?.to).toBe("Test Bank ••••6789");
     expect(await balance()).toBe(200_000n);
   });
@@ -124,10 +134,20 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     expect(await balance()).toBe(200_000n);
     const [failed] = await payments.listWithdrawals(rider, me());
     expect(failed?.status).toBe("failed");
+    const [reversalSource] = await sql<{ purpose: string; amount: bigint }[]>`
+      select a.purpose, e.amount_minor as amount
+      from finance.ledger_journals j
+      join finance.ledger_entries e on e.journal_id = j.id
+      join finance.ledger_accounts a on a.id = e.account_id
+      where j.reference_id = ${failed!.id} and j.idempotency_key = ${`payout_reversal:${failed!.id}`} and e.amount_minor > 0
+    `;
+    expect(reversalSource).toEqual({ purpose: "paystack_clearing", amount: 150_000n });
     expect((await payments.listRecentWithdrawals(admin)).some((w) => w.id === failed?.id)).toBe(true);
 
     paystack.transferFails = true;
     await expect(payments.withdraw(rider, me(), 200_000n, "req")).rejects.toThrow(/balance is unchanged/);
+    const [refused] = await payments.listRecentWithdrawals(admin);
+    expect(refused?.failure).toContain("Your balance is not enough");
     paystack.transferFails = false;
     expect(await balance()).toBe(200_000n);
 
@@ -142,6 +162,22 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     // Every ledger journal still balances.
     const [bad] = await sql<{ n: number }[]>`select count(*)::int as n from (select journal_id from finance.ledger_entries group by journal_id having sum(amount_minor) <> 0) x`;
     expect(bad?.n).toBe(0);
+  });
+
+  it("keeps new rider earnings pending while older earnings are withdrawable", async () => {
+    const deliveryId = crypto.randomUUID();
+    const { withTransaction } = await import("@/platform/db");
+    const { money } = await import("@/platform/money");
+    await withTransaction({ actorId: null, actorType: "system", requestId: "req" }, async (tx) => {
+      await payments.recordRiderEarning(tx, { deliveryId, driverId: rider.driverId!, pay: money(100_000n, "NGN") });
+    });
+
+    const unsettled = await payments.payoutSummary(rider, me());
+    expect(unsettled.available.amount_minor).toBe("200000");
+    expect(unsettled.pendingSettlement.amount_minor).toBe("100000");
+    await expect(payments.withdraw(rider, me(), 250_000n, "req")).rejects.toThrow(/withdrawable balance/);
+    await expect(payments.recordManualRiderPayout(admin, rider.driverId!, 250_000n, "Manual payout fixture", "req")).rejects.toThrow(/withdrawable balance/);
+
   });
 
   it("lets only a business's owner manage its payouts", async () => {

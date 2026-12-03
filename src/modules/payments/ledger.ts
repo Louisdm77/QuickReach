@@ -33,6 +33,8 @@ export type JournalInput = {
   idempotencyKey: string;
   memo?: string;
   createdBy?: string | null;
+  /** Optional event time for backdated ledger fixtures; normal postings use database time. */
+  occurredAt?: Date;
   entries: { account: AccountKey; amount: Money }[];
 };
 
@@ -41,8 +43,8 @@ export async function postJournal(tx: Tx, input: JournalInput): Promise<string> 
   const [existing] = await tx<{ id: string }[]>`select id from finance.ledger_journals where idempotency_key = ${input.idempotencyKey}`;
   if (existing) return existing.id;
   const [journal] = await tx<{ id: string }[]>`
-    insert into finance.ledger_journals (kind, reference_type, reference_id, idempotency_key, memo, created_by)
-    values (${input.kind}, ${input.referenceType}, ${input.referenceId}, ${input.idempotencyKey}, ${input.memo ?? null}, ${input.createdBy ?? null})
+    insert into finance.ledger_journals (kind, reference_type, reference_id, idempotency_key, memo, created_by, occurred_at)
+    values (${input.kind}, ${input.referenceType}, ${input.referenceId}, ${input.idempotencyKey}, ${input.memo ?? null}, ${input.createdBy ?? null}, coalesce(${input.occurredAt ?? null}, now()))
     returning id`;
   for (const e of input.entries) {
     if (e.amount.amountMinor === 0n) continue;
@@ -57,3 +59,4 @@ export async function postJournal(tx: Tx, input: JournalInput): Promise<string> 
 export const riderEarningsAccount = (driverId: string): AccountKey => ({ ownerType: "driver", ownerId: driverId, purpose: "earnings_payable", kind: "liability" });
 export const RIDER_PAY_EXPENSE: AccountKey = { ownerType: "platform", ownerId: null, purpose: "rider_pay", kind: "expense" };
 export const PLATFORM_BANK: AccountKey = { ownerType: "platform", ownerId: null, purpose: "bank", kind: "asset" };
+export const PAYSTACK_CLEARING: AccountKey = { ownerType: "platform", ownerId: null, purpose: "paystack_clearing", kind: "asset" };

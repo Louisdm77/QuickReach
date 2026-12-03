@@ -8,7 +8,8 @@ import { logger } from "@/platform/logging";
 import { type CurrencyCode, format, money, type MoneyDto, toDto } from "@/platform/money";
 import { createTransferRecipient, initiateTransfer, listBanks, PaystackError, paystackConfigured, resolveAccount } from "@/platform/paystack";
 import { businessSalesAccount } from "./intents";
-import { type AccountKey, PLATFORM_BANK, postJournal, riderEarningsAccount } from "./ledger";
+import { pendingRiderEarnings } from "./rider-pay";
+import { PAYSTACK_CLEARING, type AccountKey, postJournal, riderEarningsAccount } from "./ledger";
 
 /**
  * Riders and businesses taking their money out: they save a bank account
@@ -59,7 +60,7 @@ function authorizeOwner(actor: Actor, owner: PayoutOwner): void {
 const ownedBy = (sql: ReturnType<typeof db> | Tx, owner: PayoutOwner) =>
   owner.kind === "driver" ? sql`driver_id = ${owner.driverId}` : sql`organization_id = ${owner.organizationId}`;
 
-/** What Deliverr owes this rider or business right now (optionally locking the balance). */
+/** Withdrawable earnings owed to this rider or business (optionally locking the balance). */
 async function balanceOf(sql: ReturnType<typeof db> | Tx, info: OwnerRow, lock: boolean): Promise<bigint> {
   const a = info.account;
   const rows = lock
@@ -70,7 +71,11 @@ async function balanceOf(sql: ReturnType<typeof db> | Tx, info: OwnerRow, lock: 
     : await sql<{ balance: bigint }[]>`
         select b.balance_minor as balance from finance.account_balances b join finance.ledger_accounts l on l.id = b.account_id
         where l.owner_type = ${a.ownerType} and l.owner_id = ${a.ownerId} and l.purpose = ${a.purpose} and l.currency = ${info.currency}`;
-  return -(rows[0]?.balance ?? 0n); // a liability: what is owed is the opposite of its balance
+  const owed = -(rows[0]?.balance ?? 0n); // a liability: what is owed is the opposite of its balance
+  if (a.ownerType === "driver" && a.ownerId && a.purpose === "earnings_payable") {
+    return owed - await pendingRiderEarnings(sql, a.ownerId, info.currency);
+  }
+  return owed;
 }
 
 // ---------------------------------------------------------------- banks
@@ -161,15 +166,21 @@ export async function listWithdrawals(actor: Actor, owner: PayoutOwner, limit = 
 }
 
 /** Balance and what is on its way to the bank. */
-export async function payoutSummary(actor: Actor, owner: PayoutOwner): Promise<{ available: MoneyDto; onTheWay: MoneyDto; minimum: MoneyDto }> {
+export async function payoutSummary(actor: Actor, owner: PayoutOwner): Promise<{ available: MoneyDto; pendingSettlement: MoneyDto; onTheWay: MoneyDto; minimum: MoneyDto }> {
   authorizeOwner(actor, owner);
   const sql = db();
   const info = await ownerInfo(sql, owner);
-  const [available, [pending]] = await Promise.all([
+  const [available, [pending], pendingSettlement] = await Promise.all([
     balanceOf(sql, info, false),
-    sql<{ total: bigint }[]>`select coalesce(sum(amount_minor), 0)::bigint as total from finance.payouts where ${ownedBy(sql, owner)} and status in ('pending', 'processing')`,
+    sql<{ total: bigint }[]> `select coalesce(sum(amount_minor), 0)::bigint as total from finance.payouts where ${ownedBy(sql, owner)} and status in ('pending', 'processing')`,
+    owner.kind === "driver" ? pendingRiderEarnings(sql, owner.driverId, info.currency) : Promise.resolve(0n),
   ]);
-  return { available: toDto(money(available, info.currency)), onTheWay: toDto(money(pending?.total ?? 0n, info.currency)), minimum: toDto(money(MIN_WITHDRAWAL_MINOR, info.currency)) };
+  return {
+    available: toDto(money(available, info.currency)),
+    pendingSettlement: toDto(money(pendingSettlement, info.currency)),
+    onTheWay: toDto(money(pending?.total ?? 0n, info.currency)),
+    minimum: toDto(money(MIN_WITHDRAWAL_MINOR, info.currency)),
+  };
 }
 
 async function reverse(tx: Tx, payoutId: string, status: "failed" | "reversed", reason: string): Promise<void> {
@@ -187,7 +198,7 @@ async function reverse(tx: Tx, payoutId: string, status: "failed" | "reversed", 
     idempotencyKey: `payout_reversal:${payoutId}`,
     memo: reason.slice(0, 200),
     entries: [
-      { account: PLATFORM_BANK, amount: money(p.amount, c) },
+      { account: PAYSTACK_CLEARING, amount: money(p.amount, c) },
       { account, amount: money(-p.amount, c) },
     ],
   });
@@ -215,7 +226,7 @@ export async function withdraw(actor: Actor, owner: PayoutOwner, amountMinor: bi
     const available = await balanceOf(tx, info, true);
     const minimum = money(MIN_WITHDRAWAL_MINOR, info.currency);
     if (amountMinor < MIN_WITHDRAWAL_MINOR) throw ValidationError("payout.too_small", `The smallest withdrawal is ${format(minimum, "en-NG", { hideZeroMinor: true })}.`, [{ field: "amount", issue: "Too small." }]);
-    if (amountMinor > available) throw ConflictError("payout.more_than_balance", "That's more than your balance. Refresh the page and check the amount.");
+    if (amountMinor > available) throw ConflictError("payout.more_than_balance", "That's more than your withdrawable balance. Earnings must complete their 24-hour settlement first.");
     const open = await tx`select 1 from finance.payouts where ${ownedBy(tx, owner)} and status in ('pending', 'processing')`;
     if (open.length > 0) throw ConflictError("payout.one_at_a_time", "Your last withdrawal is still on its way. You can withdraw again when it arrives.");
     const [account] = await tx<{ id: string; recipient: string }[]>`
@@ -237,7 +248,7 @@ export async function withdraw(actor: Actor, owner: PayoutOwner, amountMinor: bi
       createdBy: actor.userId,
       entries: [
         { account: info.account, amount: money(amountMinor, info.currency) },
-        { account: PLATFORM_BANK, amount: money(-amountMinor, info.currency) },
+        { account: PAYSTACK_CLEARING, amount: money(-amountMinor, info.currency) },
       ],
     });
     await recordAudit(tx, {
@@ -273,7 +284,7 @@ export async function withdraw(actor: Actor, owner: PayoutOwner, amountMinor: bi
     // No clear answer (timeout, network, Paystack error): the transfer may have
     // gone through, so leave it "on its way" until Paystack's webhook settles it.
     if (!(error instanceof PaystackError) || !error.refused) return "processing";
-    await withTransaction({ actorId: null, actorType: "system", requestId }, (tx) => reverse(tx, prepared.payoutId, "failed", "Paystack didn't accept the transfer"));
+    await withTransaction({ actorId: null, actorType: "system", requestId }, (tx) => reverse(tx, prepared.payoutId, "failed", error.message));
     throw new AppError("payment_provider", "payout.transfer_failed", "We couldn't send the money just now. Your balance is unchanged. Please try again later.");
   }
 }

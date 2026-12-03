@@ -37,6 +37,7 @@ export function PayoutPanel({
   who: { kind: "driver" } | { kind: "organization"; organizationId: string; slug: string };
 }) {
   const available = fromDto(summary.available);
+  const pendingSettlement = fromDto(summary.pendingSettlement);
   const minimum = fromDto(summary.minimum);
   const canWithdraw = enabled && account && available.amountMinor >= minimum.amountMinor && fromDto(summary.onTheWay).amountMinor === 0n;
 
@@ -45,9 +46,15 @@ export function PayoutPanel({
       <Card className="flex flex-col gap-4 border-2 border-primary">
         <div>
           <h2 id="balance-h" className="text-sm text-fg-muted">
-            Your balance
+            {who.kind === "driver" ? "Withdrawable balance" : "Your balance"}
           </h2>
           <p className="text-3xl font-extrabold tabular-nums">{format(available)}</p>
+          {who.kind === "driver" && pendingSettlement.amountMinor > 0n && (
+            <div className="mt-2 rounded-[var(--radius-md)] bg-surface p-3 text-sm">
+              <p className="font-semibold">Pending settlement · {format(pendingSettlement)}</p>
+              <p className="mt-1 text-fg-muted">Available to withdraw 24 hours after each delivery is completed.</p>
+            </div>
+          )}
           {fromDto(summary.onTheWay).amountMinor > 0n && <p className="text-sm text-warning">{format(fromDto(summary.onTheWay))} on its way to your bank</p>}
         </div>
 
@@ -75,7 +82,7 @@ export function PayoutPanel({
             ) : (
               account &&
               fromDto(summary.onTheWay).amountMinor === 0n && (
-                <p className="text-sm text-fg-muted">You can withdraw once your balance is at least {format(minimum, "en-NG", { hideZeroMinor: true })}.</p>
+                <p className="text-sm text-fg-muted">You can withdraw once your withdrawable balance is at least {format(minimum, "en-NG", { hideZeroMinor: true })}.</p>
               )
             )}
           </>

@@ -457,7 +457,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await expect(logistics.quoteDelivery(blocked, borg!.id, request({ branchId: borg!.branch }), "req")).rejects.toThrow(/can't request deliveries/);
   });
 
-  it("pays riders their share: fixed at booking, added on completion, paid out by an admin", async () => {
+  it("records rider earnings at completion and prevents immediate admin payout during settlement", async () => {
     const payments = await import("@/modules/payments/server");
     const rider = await makeRider();
     await logistics.setRiderOnline(rider, true, "req");
@@ -491,13 +491,14 @@ describe.skipIf(!url)("delivery requests (database)", () => {
 
     const balances = await payments.listRiderBalances(admin);
     expect(balances.find((b) => b.driverId === rider.driverId)?.owed.amount_minor).toBe(row!.pay.toString());
-    await expect(payments.recordManualRiderPayout(admin, rider.driverId!, row!.pay + 1n, "GTB transfer", "req")).rejects.toThrow(/more than Deliverr owes/);
+    await expect(payments.recordManualRiderPayout(admin, rider.driverId!, row!.pay + 1n, "GTB transfer", "req")).rejects.toThrow(/withdrawable balance/);
     const stale = { ...admin, mfaVerifiedAt: new Date(Date.now() - 60 * 60 * 1000) };
     await expect(payments.recordManualRiderPayout(stale, rider.driverId!, row!.pay, "GTB transfer", "req")).rejects.toThrow(/authenticator code again/);
-    await payments.recordManualRiderPayout(admin, rider.driverId!, row!.pay, "GTB transfer 28 Sept", "req");
+    // A delivery completed moments ago must remain pending for the full 24-hour settlement period.
+    await expect(payments.recordManualRiderPayout(admin, rider.driverId!, row!.pay, "GTB transfer 28 Sept", "req")).rejects.toThrow(/24 hours before payout/);
     const after = await payments.getRiderEarnings(rider);
-    expect(after.owed.amount_minor).toBe("0");
-    expect(after.payouts[0]?.amount.amount_minor).toBe(row!.pay.toString());
+    expect(after.owed.amount_minor).toBe(row!.pay.toString());
+    expect(after.payouts).toHaveLength(0);
     await expect(payments.getRiderEarnings(owner)).rejects.toThrow();
 
     // Every journal balances (the database would refuse otherwise), and the rider's account nets to zero.
