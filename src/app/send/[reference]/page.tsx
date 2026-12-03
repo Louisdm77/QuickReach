@@ -13,6 +13,10 @@ import { customerOrGate } from "../../_components/customer-gate";
 import { CodeBox, RiderCard, TrackingHeadline, TrackingMap, TrackingPanel, TrackingSteps } from "../../_components/tracking-parts";
 import { RiderPicker } from "../../_components/rider-picker";
 import { sendTextsSoon } from "../../_lib/send-texts";
+import { sendRatingState } from "@/modules/reviews/server";
+import { RatingForm } from "../../_components/rating-form";
+import { Stars } from "../../_components/stars";
+import { rateSendAction } from "../actions";
 import { cancelSendAction, paySendAgainAction, requestSendRiderAction } from "../actions";
 
 export const metadata: Metadata = { title: "Your package" };
@@ -32,6 +36,8 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
     throw error;
   });
   const done = ["delivered", "cancelled", "returned", "dispute_resolved"].includes(d.status);
+  const rating = d.status === "delivered" ? await sendRatingState(actor, reference).catch(() => null) : null;
+  const showRiderRating = Boolean(rating?.canRate && rating.riderName && rating.riderRating === null);
   // Choosing a rider is an extra: if it can't load, the page still shows.
   const choice = d.status === "searching_for_driver" ? await ridersToChoose(actor, reference).catch(() => null) : null;
   const trackingUrl = `${coreEnv().APP_URL}/t/${d.trackingToken}`;
@@ -79,6 +85,20 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
         {d.payment.status === "refund_pending" && <Alert tone="info">Your refund is on its way. It can take a few days to reach your account.</Alert>}
         {d.payment.status === "refunded" && <Alert tone="success">Refunded in full.</Alert>}
 
+        {showRiderRating ? (
+          <RatingForm
+            action={rateSendAction.bind(null, d.reference)}
+            shopName=""
+            riderName={rating?.riderName ?? null}
+            showShop={false}
+            showRider
+          />
+        ) : rating?.riderRating !== null && rating?.riderRating !== undefined ? (
+          <div className="rounded-[var(--radius-lg)] border border-border bg-bg p-4">
+            <h2 className="font-semibold">Your rider rating</h2>
+            <Stars rating={rating.riderRating} />
+          </div>
+        ) : null}
         {d.rider ? (
           <RiderCard name={d.rider.name} vehicle={d.rider.vehicle} phone={d.rider.phone} ratingAverage={d.rider.ratingAverage} ratingCount={d.rider.ratingCount} profileHref={`/riders/${d.rider.driverId}?from=${encodeURIComponent(`/send/${d.reference}`)}`} />
         ) : (

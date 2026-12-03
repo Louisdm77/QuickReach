@@ -7,6 +7,7 @@ import { getActor } from "@/modules/identity/server";
 import { type PersonalQuote, sendPackageSchema } from "@/modules/logistics";
 import { cancelMySend, createPersonalDelivery, payForSend, quotePersonalDelivery, requestRider } from "@/modules/logistics/server";
 import { currentRequestId } from "@/platform/request";
+import { rateSend } from "@/modules/reviews/server";
 import { errorToFormState, type FormState, formText, formValues, zodFieldErrors } from "../_lib/form-state";
 import { sendTextsSoon } from "../_lib/send-texts";
 
@@ -101,6 +102,24 @@ export async function cancelSendAction(_prev: FormState, form: FormData): Promis
     return errorToFormState(error, { operation: "cancel_send" });
   }
   sendTextsSoon(); // tells the rider
+  revalidatePath(`/send/${reference}`);
+  return { ok: true };
+}
+
+/** Submit the sender's rating for a delivered Send package. */
+export async function rateSendAction(reference: string, _previous: FormState, form: FormData): Promise<FormState> {
+  const actor = await getActor();
+  if (!actor) return { error: "Please sign in again." };
+  const raw = Number(formText(form, "riderRating"));
+  const riderRating = Number.isInteger(raw) && raw >= 1 && raw <= 5 ? raw : null;
+  try {
+    await rateSend(actor, reference, {
+      riderRating,
+      comment: formText(form, "comment") || null,
+    }, await currentRequestId());
+  } catch (error) {
+    return errorToFormState(error, { operation: "rate_send" });
+  }
   revalidatePath(`/send/${reference}`);
   return { ok: true };
 }
