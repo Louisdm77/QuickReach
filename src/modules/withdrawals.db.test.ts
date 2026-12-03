@@ -73,13 +73,16 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     await sql`update fleet.drivers set profile_photo_path = ${driver!.id + "/profile-fixture.jpg"} where id = ${driver!.id}`;
     await fleet.reviewRider(admin, driver!.id, { decision: "approve", note: null, checkedInPerson: true }, "req");
     rider = { userId, platformRoles: [], memberships: [], driverId: driver!.id, customerId: null, mfaVerifiedAt: null };
-    // ₦5,000 earned on two (made-up) jobs.
+    // ₦5,000 earned on two jobs that have already completed settlement.
+    const settledDeliveryIds = [crypto.randomUUID(), crypto.randomUUID()];
     const { withTransaction } = await import("@/platform/db");
     const { money } = await import("@/platform/money");
     await withTransaction({ actorId: null, actorType: "system", requestId: "req" }, async (tx) => {
-      await payments.recordRiderEarning(tx, { deliveryId: crypto.randomUUID(), driverId: driver!.id, pay: money(300_000n, "NGN") });
-      await payments.recordRiderEarning(tx, { deliveryId: crypto.randomUUID(), driverId: driver!.id, pay: money(200_000n, "NGN") });
+      await payments.recordRiderEarning(tx, { deliveryId: settledDeliveryIds[0]!, driverId: driver!.id, pay: money(300_000n, "NGN") });
+      await payments.recordRiderEarning(tx, { deliveryId: settledDeliveryIds[1]!, driverId: driver!.id, pay: money(200_000n, "NGN") });
     });
+    await sql `update finance.ledger_journals set created_at = now() - interval '25 hours'
+      where idempotency_key = ${`rider_earning:${settledDeliveryIds[0]}`} or idempotency_key = ${`rider_earning:${settledDeliveryIds[1]}`}`;
   });
   afterAll(() => {
     vi.unstubAllGlobals();
@@ -160,6 +163,26 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     // Every ledger journal still balances.
     const [bad] = await sql<{ n: number }[]>`select count(*)::int as n from (select journal_id from finance.ledger_entries group by journal_id having sum(amount_minor) <> 0) x`;
     expect(bad?.n).toBe(0);
+  });
+
+  it("keeps rider earnings pending until 24 hours have passed", async () => {
+    const deliveryId = crypto.randomUUID();
+    const { withTransaction } = await import("@/platform/db");
+    const { money } = await import("@/platform/money");
+    await withTransaction({ actorId: null, actorType: "system", requestId: "req" }, async (tx) => {
+      await payments.recordRiderEarning(tx, { deliveryId, driverId: rider.driverId!, pay: money(100_000n, "NGN") });
+    });
+
+    const unsettled = await payments.payoutSummary(rider, me());
+    expect(unsettled.available.amount_minor).toBe("200000");
+    expect(unsettled.pendingSettlement.amount_minor).toBe("100000");
+    await expect(payments.withdraw(rider, me(), 250_000n, "req")).rejects.toThrow(/more than your balance/);
+
+    await sql `update finance.ledger_journals set created_at = now() - interval '25 hours'
+      where idempotency_key = ${`rider_earning:${deliveryId}`}`;
+    const settled = await payments.payoutSummary(rider, me());
+    expect(settled.available.amount_minor).toBe("300000");
+    expect(settled.pendingSettlement.amount_minor).toBe("0");
   });
 
   it("lets only a business's owner manage its payouts", async () => {
