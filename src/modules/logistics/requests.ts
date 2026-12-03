@@ -439,7 +439,7 @@ export async function deliveryDetail(deliveryId: string): Promise<DeliveryDetail
     sizeClass: d.size_class,
     packageDescription: d.package_description,
     rider:
-      d.rider_name && ["assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning"].includes(d.status)
+      d.rider_name && ["assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning", "delivered"].includes(d.status)
         ? { driverId: d.rider_id!, name: d.rider_name, phone: d.rider_phone, vehicle: d.rider_vehicle, ratingAverage: d.rider_rating_average, ratingCount: d.rider_rating_count }
         : null,
     canCancel: ["pending", "searching_for_driver", "assigned", "at_pickup"].includes(d.status),
