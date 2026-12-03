@@ -38,13 +38,21 @@ jobs:
       TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/quickreach_test
     steps:
       - uses: actions/checkout@v4
-      - name: Install PostGIS and pgTAP
+      - name: Install PostgreSQL extensions and build dependencies
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q postgresql-16-postgis-3 postgresql-16-pgtap
+          sudo apt-get install -y -q postgresql-16-postgis-3 postgresql-16-pgtap postgresql-16-cron postgresql-server-dev-16 clang-19 libcurl4-openssl-dev libssl-dev build-essential git
+      - name: Build and install pg_net
+        run: |
+          git clone --depth 1 --branch v0.20.4 https://github.com/supabase/pg_net.git /tmp/pg_net
+          make -C /tmp/pg_net
+          sudo make -C /tmp/pg_net install
       - name: Start PostgreSQL
         run: |
-          sudo systemctl start postgresql.service
+          echo "shared_preload_libraries = 'pg_cron,pg_net'" | sudo tee -a /etc/postgresql/16/main/postgresql.conf
+          echo "cron.database_name = 'quickreach_test'" | sudo tee -a /etc/postgresql/16/main/postgresql.conf
+          echo "pg_net.database_name = 'quickreach_test'" | sudo tee -a /etc/postgresql/16/main/postgresql.conf
+          sudo systemctl restart postgresql.service
           sudo -u postgres psql -c "alter user postgres password 'postgres'"
       - run: bash scripts/db-test.sh
       - uses: actions/setup-node@v4
