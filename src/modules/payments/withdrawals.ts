@@ -8,7 +8,7 @@ import { logger } from "@/platform/logging";
 import { type CurrencyCode, format, money, type MoneyDto, toDto } from "@/platform/money";
 import { createTransferRecipient, initiateTransfer, listBanks, PaystackError, paystackConfigured, resolveAccount } from "@/platform/paystack";
 import { businessSalesAccount } from "./intents";
-import { type AccountKey, PLATFORM_BANK, postJournal, riderEarningsAccount } from "./ledger";
+import { PAYSTACK_CLEARING, type AccountKey, postJournal, riderEarningsAccount } from "./ledger";
 
 /**
  * Riders and businesses taking their money out: they save a bank account
@@ -187,7 +187,7 @@ async function reverse(tx: Tx, payoutId: string, status: "failed" | "reversed", 
     idempotencyKey: `payout_reversal:${payoutId}`,
     memo: reason.slice(0, 200),
     entries: [
-      { account: PLATFORM_BANK, amount: money(p.amount, c) },
+      { account: PAYSTACK_CLEARING, amount: money(p.amount, c) },
       { account, amount: money(-p.amount, c) },
     ],
   });
@@ -237,7 +237,7 @@ export async function withdraw(actor: Actor, owner: PayoutOwner, amountMinor: bi
       createdBy: actor.userId,
       entries: [
         { account: info.account, amount: money(amountMinor, info.currency) },
-        { account: PLATFORM_BANK, amount: money(-amountMinor, info.currency) },
+        { account: PAYSTACK_CLEARING, amount: money(-amountMinor, info.currency) },
       ],
     });
     await recordAudit(tx, {
@@ -273,7 +273,7 @@ export async function withdraw(actor: Actor, owner: PayoutOwner, amountMinor: bi
     // No clear answer (timeout, network, Paystack error): the transfer may have
     // gone through, so leave it "on its way" until Paystack's webhook settles it.
     if (!(error instanceof PaystackError) || !error.refused) return "processing";
-    await withTransaction({ actorId: null, actorType: "system", requestId }, (tx) => reverse(tx, prepared.payoutId, "failed", "Paystack didn't accept the transfer"));
+    await withTransaction({ actorId: null, actorType: "system", requestId }, (tx) => reverse(tx, prepared.payoutId, "failed", error.message));
     throw new AppError("payment_provider", "payout.transfer_failed", "We couldn't send the money just now. Your balance is unchanged. Please try again later.");
   }
 }
