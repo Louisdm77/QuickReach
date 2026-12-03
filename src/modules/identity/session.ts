@@ -9,6 +9,7 @@ import { AuthDeadlineError, supabaseServer, withinDeadline } from "@/platform/su
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { buildActor, mfaVerifiedAtFromClaims } from "./actor";
 import { loadActorRows } from "./actor-repository";
+import { isActiveAccountStatus } from "./account-status";
 
 /** Longest a page waits to learn who is signed in before showing "try again". */
 export const SESSION_CHECK_DEADLINE_MS = 6_000;
@@ -48,6 +49,8 @@ export const getSession = cache(async (): Promise<Session | null> => {
 export const getActor = cache(async (): Promise<Actor | null> => {
   const session = await getSession();
   if (!session) return null;
+  const profile = await getProfile(session.userId);
+  if (!profile || !isActiveAccountStatus(profile.status)) return null;
   return buildActor(await loadActorRows(session.userId), session.mfaVerifiedAt);
 });
 
