@@ -162,6 +162,96 @@ export async function rateOrder(
   });
 }
 
+/** Rating state for a sender's completed personal delivery. */
+export type SendRatingState = {
+  riderRating: number | null;
+  canRate: boolean;
+  riderName: string | null;
+};
+
+/** A sender can rate only the rider assigned to their own completed Send delivery. */
+export async function sendRatingState(actor: Actor, reference: string): Promise<SendRatingState> {
+  authorize(actor, "customer.deliveries.track");
+  if (!actor.customerId) throw ForbiddenError("review.not_customer");
+
+  const [row] = await db()<{
+    delivered_at: Date | null;
+    rider_name: string | null;
+    rider_rating: number | null;
+  }[]> `
+    select d.delivered_at,
+           split_part(u.display_name, ' ', 1) as rider_name,
+           rr.rating as rider_rating
+    from logistics.deliveries d
+    join logistics.delivery_requests r on r.id = d.delivery_request_id
+    left join fleet.drivers dr on dr.id = d.assigned_driver_id
+    left join identity.users u on u.id = dr.user_id
+    left join engagement.reviews rr
+      on rr.delivery_id = d.id
+     and rr.author_customer_id = ${actor.customerId}
+     and rr.target = 'driver'
+    where d.reference = ${reference}
+      and r.sender_customer_id = ${actor.customerId}
+    limit 1
+  `;
+  if (!row) throw NotFoundError("delivery");
+
+  return {
+    riderRating: row.rider_rating,
+    canRate: withinReviewWindow(row.delivered_at),
+    riderName: row.rider_name,
+  };
+}
+
+/** Save a sender's rider rating once, within 14 days after a personal delivery. */
+export async function rateSend(
+  actor: Actor,
+  reference: string,
+  input: { riderRating: number | null; comment: string | null },
+  requestId: string,
+): Promise<void> {
+  authorize(actor, "customer.deliveries.track");
+  if (!actor.customerId) throw ForbiddenError("review.not_customer");
+  validateRating(input.riderRating, "riderRating");
+  if (input.riderRating === null) {
+    throw ValidationError("review.empty", "Tap the stars to rate your rider before sending.");
+  }
+  const comment = cleanComment(input.comment);
+  const customerId = actor.customerId;
+
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const [delivery] = await tx<{
+      id: string;
+      organization_id: string;
+      driver_id: string | null;
+      delivered_at: Date | null;
+    }[]> `
+      select d.id, d.organization_id, d.assigned_driver_id as driver_id, d.delivered_at
+      from logistics.deliveries d
+      join logistics.delivery_requests r on r.id = d.delivery_request_id
+      where d.reference = ${reference}
+        and r.sender_customer_id = ${customerId}
+        and d.status = 'delivered'
+      for update of d
+    `;
+    if (!delivery) throw NotFoundError("delivered delivery");
+    if (!withinReviewWindow(delivery.delivered_at)) {
+      throw ConflictError("review.not_rateable", "You can rate a delivery within 14 days after it is delivered.");
+    }
+    if (!delivery.driver_id) {
+      throw ConflictError("review.no_rider", "There is no delivered rider to rate for this delivery.");
+    }
+
+    await tx `
+      insert into engagement.reviews
+        (organization_id, delivery_id, author_customer_id, target, driver_id, rating, comment)
+      values
+        (${delivery.organization_id}, ${delivery.id}, ${customerId}, 'driver', ${delivery.driver_id}, ${input.riderRating}, ${comment})
+      on conflict on constraint reviews_one_per_target do nothing
+    `;
+  });
+}
+
 /** Shop averages for a list of shop ids, fetched in one query. */
 export async function shopRatingSummaries(organizationIds: string[]): Promise<Map<string, { average: number | null; count: number }>> {
   const result = new Map<string, { average: number | null; count: number }>();
