@@ -57,3 +57,4 @@ export async function postJournal(tx: Tx, input: JournalInput): Promise<string> 
 export const riderEarningsAccount = (driverId: string): AccountKey => ({ ownerType: "driver", ownerId: driverId, purpose: "earnings_payable", kind: "liability" });
 export const RIDER_PAY_EXPENSE: AccountKey = { ownerType: "platform", ownerId: null, purpose: "rider_pay", kind: "expense" };
 export const PLATFORM_BANK: AccountKey = { ownerType: "platform", ownerId: null, purpose: "bank", kind: "asset" };
+export const PAYSTACK_CLEARING: AccountKey = { ownerType: "platform", ownerId: null, purpose: "paystack_clearing", kind: "asset" };
