@@ -102,7 +102,7 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
         {d.payment.status === "refunded" && <Alert tone="success">Refunded in full.</Alert>}
 
         {d.rider ? (
-          <RiderCard name={d.rider.name} vehicle={d.rider.vehicle} phone={d.rider.phone} ratingAverage={d.rider.ratingAverage} ratingCount={d.rider.ratingCount} profileHref={`/riders/${d.rider.driverId}?from=${encodeURIComponent(`/send/${d.reference}`)}`} />
+          <RiderCard name={d.rider.name} vehicle={d.rider.vehicle} phone={done ? null : d.rider.phone} ratingAverage={d.rider.ratingAverage} ratingCount={d.rider.ratingCount} profileHref={`/riders/${d.rider.driverId}?from=${encodeURIComponent(`/send/${d.reference}`)}`} />
         ) : (
           d.status === "searching_for_driver" &&
           (d.handedBack ? (
