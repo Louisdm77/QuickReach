@@ -105,7 +105,7 @@ describe.skipIf(!url)("withdrawals (database)", () => {
   it("withdraws once at a time, within the balance, and marks it sent when Paystack confirms", async () => {
     expect(await balance()).toBe(500_000n);
     await expect(payments.withdraw(rider, me(), 50_000n, "req")).rejects.toThrow(/smallest withdrawal/);
-    await expect(payments.withdraw(rider, me(), 600_000n, "req")).rejects.toThrow(/more than your balance/);
+    await expect(payments.withdraw(rider, me(), 600_000n, "req")).rejects.toThrow(/withdrawable balance/);
     expect(await payments.withdraw(rider, me(), 300_000n, "req")).toBe("processing");
     expect(await balance()).toBe(200_000n);
     expect(paystack.transfers.at(-1)?.amount).toBe("300000");
@@ -176,7 +176,7 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     const unsettled = await payments.payoutSummary(rider, me());
     expect(unsettled.available.amount_minor).toBe("200000");
     expect(unsettled.pendingSettlement.amount_minor).toBe("100000");
-    await expect(payments.withdraw(rider, me(), 250_000n, "req")).rejects.toThrow(/more than your balance/);
+    await expect(payments.withdraw(rider, me(), 250_000n, "req")).rejects.toThrow(/withdrawable balance/);
     await expect(payments.recordManualRiderPayout(admin, rider.driverId!, 250_000n, "Manual payout fixture", "req")).rejects.toThrow(/withdrawable balance/);
 
     await sql `update finance.ledger_journals set created_at = now() - interval '25 hours'
