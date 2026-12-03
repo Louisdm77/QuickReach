@@ -30,7 +30,12 @@ import { sendTextsSoon } from "../_lib/send-texts";
  * re-checks that the job belongs to (or is open to) the signed-in rider.
  */
 async function run(operation: string, work: (actor: NonNullable<Awaited<ReturnType<typeof getActor>>>, requestId: string) => Promise<void>, message?: string): Promise<FormState> {
-  const actor = await getActor();
+  let actor: Awaited<ReturnType<typeof getActor>>;
+  try {
+    actor = await getActor();
+  } catch (error) {
+    return errorToFormState(error, { operation });
+  }
   if (!actor) return { error: "Please sign in again." };
   try {
     await work(actor, await currentRequestId());
@@ -126,7 +131,7 @@ export async function releaseJobAction(_prev: FormState, form: FormData): Promis
  * Plain values only; the service checks the rider, the time and the numbers.
  */
 export async function reportLocationAction(report: { latitude: number; longitude: number; accuracyM: number | null; headingDeg: number | null; speedKmh: number | null; recordedAt: number }): Promise<{ ok: boolean }> {
-  const actor = await getActor();
+  const actor = await getActor().catch(() => null); // skip a location update if the login service is slow
   if (!actor?.driverId) return { ok: false };
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
   const latitude = num(report?.latitude);
