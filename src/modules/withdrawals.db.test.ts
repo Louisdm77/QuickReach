@@ -177,6 +177,7 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     expect(unsettled.available.amount_minor).toBe("200000");
     expect(unsettled.pendingSettlement.amount_minor).toBe("100000");
     await expect(payments.withdraw(rider, me(), 250_000n, "req")).rejects.toThrow(/more than your balance/);
+    await expect(payments.recordManualRiderPayout(admin, rider.driverId!, 250_000n, "Manual payout fixture", "req")).rejects.toThrow(/withdrawable balance/);
 
     await sql `update finance.ledger_journals set created_at = now() - interval '25 hours'
       where idempotency_key = ${`rider_earning:${deliveryId}`}`;
