@@ -41,24 +41,32 @@ export const ROLE_CHOICE: Record<SignUpRole, { title: string; text: string; icon
   },
 };
 
-/** One card per kind of account. */
+const cardClass = "group flex h-full w-full flex-col gap-3 rounded-[var(--radius-lg)] border-2 border-border bg-bg p-5 text-left transition hover:border-primary focus-visible:border-primary";
+
+/** One card per kind of account. Customer role assignment is an explicit POST. */
 export function RoleCards({ hrefFor }: { hrefFor: (role: SignUpRole) => string }) {
   return (
     <div className="grid gap-4 sm:grid-cols-3">
       {SIGN_UP_ROLES.map((role) => {
         const c = ROLE_CHOICE[role];
-        return (
-          <Link
-            key={role}
-            href={hrefFor(role) as Route}
-            className="group flex flex-col gap-3 rounded-[var(--radius-lg)] border-2 border-border bg-bg p-5 transition hover:border-primary focus-visible:border-primary"
-          >
+        const card = (
+          <>
             <svg viewBox="0 0 32 32" className="h-11 w-11 fill-none stroke-primary" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               {c.icon}
             </svg>
             <span className="text-lg font-bold">{c.title}</span>
             <span className="text-sm text-fg-muted">{c.text}</span>
             <span className="mt-auto font-semibold text-primary">Continue →</span>
+          </>
+        );
+
+        return role === "customer" ? (
+          <form key={role} action="/start/customer" method="post">
+            <button type="submit" className={cardClass}>{card}</button>
+          </form>
+        ) : (
+          <Link key={role} href={hrefFor(role) as Route} className={cardClass}>
+            {card}
           </Link>
         );
       })}
