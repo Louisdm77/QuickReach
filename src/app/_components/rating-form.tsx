@@ -24,19 +24,20 @@ function StarPicker({ name, label }: { name: string; label: string }) {
 }
 
 /** A customer can rate the shop, rider, or both after a completed order. */
-export function RatingForm({ action, shopName, riderName, showShop, showRider }: {
+export function RatingForm({ action, shopName, riderName, showShop, showRider, heading = "How was your order?" }: {
   action: Action;
   shopName: string;
   riderName: string | null;
   showShop: boolean;
   showRider: boolean;
+  heading?: string;
 }) {
   const [state, formAction] = useActionState(action, {} as FormState);
   if (state.ok) return <Alert tone="success">Thanks. Your rating has been saved.</Alert>;
   return (
     <form action={formAction} className="flex flex-col gap-4 rounded-[var(--radius-lg)] border border-border bg-bg p-4">
       <div>
-        <h2 className="font-bold">How was your order?</h2>
+        <h2 className="font-bold">{heading}</h2>
         <p className="text-sm text-fg-muted">Your feedback helps customers choose with confidence.</p>
       </div>
       {state.error && <Alert tone="danger">{state.error}</Alert>}
