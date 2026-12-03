@@ -1,5 +1,11 @@
 // Server-only entry point for customer ratings and review moderation.
 export {
+  getMyRiderReviews,
+  type RiderReview,
+  type RiderReviewSummary,
+} from "./rider";
+
+export {
   listReviewsForStaff,
   orderRatingState,
   rateOrder,
