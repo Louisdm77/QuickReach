@@ -8,6 +8,7 @@ import { logger } from "@/platform/logging";
 import { type CurrencyCode, format, money, type MoneyDto, toDto } from "@/platform/money";
 import { createTransferRecipient, initiateTransfer, listBanks, PaystackError, paystackConfigured, resolveAccount } from "@/platform/paystack";
 import { businessSalesAccount } from "./intents";
+import { pendingRiderEarnings } from "./rider-pay";
 import { PAYSTACK_CLEARING, type AccountKey, postJournal, riderEarningsAccount } from "./ledger";
 
 /**
@@ -70,7 +71,11 @@ async function balanceOf(sql: ReturnType<typeof db> | Tx, info: OwnerRow, lock: 
     : await sql<{ balance: bigint }[]>`
         select b.balance_minor as balance from finance.account_balances b join finance.ledger_accounts l on l.id = b.account_id
         where l.owner_type = ${a.ownerType} and l.owner_id = ${a.ownerId} and l.purpose = ${a.purpose} and l.currency = ${info.currency}`;
-  return -(rows[0]?.balance ?? 0n); // a liability: what is owed is the opposite of its balance
+  const owed = -(rows[0]?.balance ?? 0n); // a liability: what is owed is the opposite of its balance
+  if (a.ownerType === "driver" && a.ownerId && a.purpose === "earnings_payable") {
+    return owed - await pendingRiderEarnings(sql, a.ownerId, info.currency);
+  }
+  return owed;
 }
 
 // ---------------------------------------------------------------- banks
@@ -161,15 +166,21 @@ export async function listWithdrawals(actor: Actor, owner: PayoutOwner, limit = 
 }
 
 /** Balance and what is on its way to the bank. */
-export async function payoutSummary(actor: Actor, owner: PayoutOwner): Promise<{ available: MoneyDto; onTheWay: MoneyDto; minimum: MoneyDto }> {
+export async function payoutSummary(actor: Actor, owner: PayoutOwner): Promise<{ available: MoneyDto; pendingSettlement: MoneyDto; onTheWay: MoneyDto; minimum: MoneyDto }> {
   authorizeOwner(actor, owner);
   const sql = db();
   const info = await ownerInfo(sql, owner);
-  const [available, [pending]] = await Promise.all([
+  const [available, [pending], pendingSettlement] = await Promise.all([
     balanceOf(sql, info, false),
-    sql<{ total: bigint }[]>`select coalesce(sum(amount_minor), 0)::bigint as total from finance.payouts where ${ownedBy(sql, owner)} and status in ('pending', 'processing')`,
+    sql<{ total: bigint }[]> `select coalesce(sum(amount_minor), 0)::bigint as total from finance.payouts where ${ownedBy(sql, owner)} and status in ('pending', 'processing')`,
+    owner.kind === "driver" ? pendingRiderEarnings(sql, owner.driverId, info.currency) : Promise.resolve(0n),
   ]);
-  return { available: toDto(money(available, info.currency)), onTheWay: toDto(money(pending?.total ?? 0n, info.currency)), minimum: toDto(money(MIN_WITHDRAWAL_MINOR, info.currency)) };
+  return {
+    available: toDto(money(available, info.currency)),
+    pendingSettlement: toDto(money(pendingSettlement, info.currency)),
+    onTheWay: toDto(money(pending?.total ?? 0n, info.currency)),
+    minimum: toDto(money(MIN_WITHDRAWAL_MINOR, info.currency)),
+  };
 }
 
 async function reverse(tx: Tx, payoutId: string, status: "failed" | "reversed", reason: string): Promise<void> {
