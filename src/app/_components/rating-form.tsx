@@ -24,7 +24,7 @@ function StarPicker({ name, label }: { name: string; label: string }) {
 }
 
 /** A customer can rate the shop, rider, or both after a completed order. */
-export function RatingForm({ action, shopName, riderName, showShop, showRider }: {
+export function RatingForm({ action, shopName, riderName, showShop, showRider, heading = "How was your order?" }: {
   action: Action;
   shopName: string;
   riderName: string | null;
