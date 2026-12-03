@@ -39,9 +39,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install PostgreSQL extensions and build dependencies
+        timeout-minutes: 10
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q postgresql-16-postgis-3 postgresql-16-pgtap postgresql-16-cron postgresql-server-dev-16 clang-19 libcurl4-openssl-dev libssl-dev build-essential git
+          sudo apt-get update -q -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30
+          sudo apt-get install -y -q -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 postgresql-16-postgis-3 postgresql-16-pgtap postgresql-16-cron postgresql-server-dev-16 clang-19 libcurl4-openssl-dev libssl-dev build-essential git
       - name: Build and install pg_net
         run: |
           git clone --depth 1 --branch v0.20.4 https://github.com/supabase/pg_net.git /tmp/pg_net
