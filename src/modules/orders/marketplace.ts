@@ -403,7 +403,7 @@ async function loadOrderItems(sql: ReturnType<typeof db>, orderIds: string[]): P
     select order_id, product_name as name, quantity, line_total_minor as total
     from commerce.order_items
     where order_id = any(${sql.array(orderIds)}::uuid[])
-    order by order_id, id\`;
+    order by order_id, id`;
   for (const item of rows) {
     const items = grouped.get(item.order_id) ?? [];
     items.push(item);
