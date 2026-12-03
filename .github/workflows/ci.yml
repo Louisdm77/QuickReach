@@ -41,10 +41,12 @@ jobs:
       - name: Install PostGIS and pgTAP
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q postgresql-16-postgis-3 postgresql-16-pgtap
+          sudo apt-get install -y -q postgresql-16-postgis-3 postgresql-16-pgtap postgresql-16-cron
       - name: Start PostgreSQL
         run: |
-          sudo systemctl start postgresql.service
+          echo "shared_preload_libraries = 'pg_cron'" | sudo tee -a /etc/postgresql/16/main/postgresql.conf
+          echo "cron.database_name = 'quickreach_test'" | sudo tee -a /etc/postgresql/16/main/postgresql.conf
+          sudo systemctl restart postgresql.service
           sudo -u postgres psql -c "alter user postgres password 'postgres'"
       - run: bash scripts/db-test.sh
       - uses: actions/setup-node@v4
