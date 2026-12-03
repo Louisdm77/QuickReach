@@ -108,6 +108,16 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
         </Card>
       )}
 
+      {role === "rider" && rider && (
+        <Link href="/rider/reviews" className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4">
+          <span className="flex flex-col">
+            <span className="font-bold">Your reviews</span>
+            <span className="text-sm text-fg-muted">See your star ratings and customer comments.</span>
+          </span>
+          <span className="shrink-0 whitespace-nowrap font-bold text-primary">View →</span>
+        </Link>
+      )}
+
       {business && (
         <Card className="flex flex-col gap-3">
           <h2 className="font-semibold">Your business</h2>
