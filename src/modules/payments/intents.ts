@@ -3,14 +3,13 @@ import type { JSONValue } from "postgres";
 import type { Tx } from "@/platform/db";
 import { ConflictError, NotFoundError } from "@/platform/errors";
 import { applyBasisPoints, type CurrencyCode, money } from "@/platform/money";
-import { type AccountKey, postJournal } from "./ledger";
+import { PAYSTACK_CLEARING, type AccountKey, postJournal } from "./ledger";
 
 /**
  * Payment intents: one attempt to collect money for a delivery. Status only
  * moves after the provider has confirmed it (signed webhook or the provider's
  * verify API), never because a browser said so.
  */
-const CLEARING: AccountKey = { ownerType: "platform", ownerId: null, purpose: "paystack_clearing", kind: "asset" };
 const DELIVERY_REVENUE: AccountKey = { ownerType: "platform", ownerId: null, purpose: "delivery_revenue", kind: "revenue" };
 const PAYMENT_FEES: AccountKey = { ownerType: "platform", ownerId: null, purpose: "payment_fees", kind: "expense" };
 /** Customers' money for items, held until the order is delivered. */
@@ -160,7 +159,7 @@ export async function recordSuccessfulCharge(
     referenceId: intent.id,
     idempotencyKey: `${intent.order_id ? "order" : "delivery"}_payment:${intent.id}`,
     entries: [
-      { account: CLEARING, amount: money(input.amountMinor - input.feeMinor, c) },
+      { account: PAYSTACK_CLEARING, amount: money(input.amountMinor - input.feeMinor, c) },
       { account: PAYMENT_FEES, amount: money(input.feeMinor, c) },
       { account: ORDERS_HELD, amount: money(-split.items, c) },
       { account: DELIVERY_REVENUE, amount: money(-split.delivery, c) },
@@ -269,7 +268,7 @@ export async function recordRefundProcessed(tx: Tx, input: { reference: string; 
     entries: [
       { account: ORDERS_HELD, amount: money(items, c) },
       { account: DELIVERY_REVENUE, amount: money(refund.amount_minor - items, c) },
-      { account: CLEARING, amount: money(-refund.amount_minor, c) },
+      { account: PAYSTACK_CLEARING, amount: money(-refund.amount_minor, c) },
     ],
   });
 }
