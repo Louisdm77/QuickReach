@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { Actor } from "@/modules/access";
+import { authorize, type Actor } from "@/modules/access";
 import { db, withTransaction } from "@/platform/db";
 import { AppError, NotFoundError, ValidationError } from "@/platform/errors";
 
@@ -31,7 +31,9 @@ async function authorizeChat(actor: Actor, reference: string) {
   const active = ["assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning"].includes(row.status);
   const customer = Boolean(row.sender_user_id && actor.userId === row.sender_user_id);
   const rider = Boolean(row.driver_user_id && actor.userId === row.driver_user_id && row.assigned_driver_id);
-  if ((!customer && !rider) || !active) throw new AppError("forbidden", "delivery.chat_unavailable", "This chat is only available to the customer and the currently assigned rider while the delivery is active.");
+  if ((!customer && !rider) || !active) throw new AppError("forbidden", "delivery.chat_unavailable", "This chat is only available to the sender/customer and the currently assigned rider while the delivery is active.");
+  if (rider) authorize(actor, "deliveries.update_status", { assignedDriverId: row.assigned_driver_id });
+  if (customer && actor.customerId) authorize(actor, "customer.deliveries.track", { customerId: actor.customerId });
   return row;
 }
 
