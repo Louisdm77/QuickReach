@@ -19,13 +19,13 @@ export async function setAccountStatus(actor: Actor, userId: string, nextStatus:
   if (actor.userId === userId) throw ConflictError("account.self_change", "You cannot suspend or reinstate your own account.");
 
   await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
-    const [target] = await tx\`select id, status from identity.users where id = \${userId} for update\`;
+    const [target] = await tx`select id, status from identity.users where id = ${userId} for update`;
     if (!target) throw NotFoundError("account");
     if (target.status === "deleted") throw ConflictError("account.deleted", "Deleted accounts cannot be changed.");
     if (target.status === nextStatus) throw ConflictError("account.status_unchanged", nextStatus === "suspended" ? "This account is already suspended." : "This account is already active.");
     if (target.status !== "active" && target.status !== "suspended") throw ConflictError("account.invalid_status", "This account cannot be changed from its current status.");
 
-    await tx\`update identity.users set status = \${nextStatus} where id = \${userId}\`;
+    await tx`update identity.users set status = ${nextStatus} where id = ${userId}`;
     await recordAudit(tx, {
       actorId: actor.userId, organizationId: null,
       action: nextStatus === "suspended" ? "account.suspended" : "account.reinstated",
