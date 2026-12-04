@@ -368,7 +368,7 @@ export async function markRiderOnWay(actor: Actor, reference: string, requestId:
       left join identity.customers c on c.id = o.customer_id
       left join logistics.delivery_requests request on request.id = d.delivery_request_id
       where d.id = ${d.id}`;
-    if (recipient) await queuePush(tx, { userIds: [recipient.user_id], template: "delivery.rider_on_way", sourceEventId: eventId, message: { title: "Your rider is on the way", body: "Your rider has started travelling to the pickup. You can message them in the delivery chat.", url: `/orders/${reference}` } });
+    if (recipient) await queuePush(tx, { userIds: [recipient.user_id], template: "delivery.rider_on_way", sourceEventId: eventId, message: { title: "Your rider is on the way", body: "Your rider has started travelling to the pickup. You can message them in the delivery chat.", url: "/" } });
   });
 }
 
