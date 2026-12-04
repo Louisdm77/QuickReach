@@ -332,6 +332,7 @@ export type OrderView = {
   deliveryCode: string | null;
   riderAcceptedAt: Date | null;
   riderOnWayAt: Date | null;
+  riderAtPickup: boolean;
 };
 
 type OrderRow = {
@@ -448,6 +449,7 @@ function toView(r: OrderRow, items: OrderItemRow[]): OrderView {
     deliveryCode: ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit", "failed"].includes(r.delivery_status ?? "") ? r.delivery_code : null,
     riderAcceptedAt: r.rider_accepted_at,
     riderOnWayAt: r.rider_on_way_at,
+    riderAtPickup: r.delivery_status === "at_pickup",
   };
 }
 
