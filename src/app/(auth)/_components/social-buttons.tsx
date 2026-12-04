@@ -8,7 +8,13 @@ const STYLE: Record<OAuthProvider, string> = {
 };
 
 /** Google / Apple buttons, shown only for providers switched on in Supabase. */
-export async function SocialButtons({ next }: { next: string }) {
+export async function SocialButtons({
+  next,
+  dividerLabel = "or use your email",
+}: {
+  next: string;
+  dividerLabel?: string;
+}) {
   const providers = await enabledOAuthProviders();
   if (providers.length === 0) return null;
   return (
@@ -24,7 +30,7 @@ export async function SocialButtons({ next }: { next: string }) {
       ))}
       <div className="flex items-center gap-3 text-sm text-fg-muted" role="separator">
         <span className="h-px flex-1 bg-border" />
-        or use your email
+        {dividerLabel}
         <span className="h-px flex-1 bg-border" />
       </div>
     </div>
