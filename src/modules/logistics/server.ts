@@ -16,6 +16,7 @@ export {
   confirmDropoff,
   confirmPickup,
   confirmReturn,
+  requestFreshDropoffCode,
   declineJob,
   reportCantDeliver,
   startReturn,
