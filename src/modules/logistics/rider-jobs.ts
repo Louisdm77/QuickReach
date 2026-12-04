@@ -458,7 +458,7 @@ export async function requestFreshDropoffCode(actor: Actor, reference: string, r
 
     // Both limits are stored in Postgres, so they apply across app instances.
     // Any error rolls back the reservations as well as the code update.
-    const [hourly] = await tx`
+    const [hourly] = await tx<{ request_count: number }[]>`
       insert into platform.rate_limit_buckets (scope, subject_id, window_started_at, request_count, expires_at)
       values ('delivery_code_resend_hourly', ${d.id}, now(), 1, now() + interval '1 hour')
       on conflict (scope, subject_id) do update
@@ -470,7 +470,7 @@ export async function requestFreshDropoffCode(actor: Actor, reference: string, r
       throw ConflictError("job.code_resend_limit", "You've requested several new codes. Please wait before trying again.");
     }
 
-    const [cooldown] = await tx`
+    const [cooldown] = await tx<{ subject_id: string }[]>`
       insert into platform.rate_limit_buckets (scope, subject_id, window_started_at, request_count, expires_at)
       values ('delivery_code_resend_cooldown', ${d.id}, now(), 1, now() + interval '60 seconds')
       on conflict (scope, subject_id) do update
@@ -487,7 +487,7 @@ export async function requestFreshDropoffCode(actor: Actor, reference: string, r
       set dropoff_code = ${newCode}, dropoff_attempts = 0
       where delivery_id = ${d.id}`;
 
-    const [recipient] = await tx`
+    const [recipient] = await tx<{ phone: string | null; organization_id: string }[]>`
       select s.contact_phone_e164 as phone, d.organization_id
       from logistics.deliveries d
       join logistics.delivery_stops s on s.delivery_id = d.id and s.kind = 'dropoff'
