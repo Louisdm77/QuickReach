@@ -13,7 +13,7 @@ export async function requestRiderReassignmentAction(_prev: FormState, form: For
   if (!/^QR-[2-9A-HJKMNP-Z]{7}$/.test(reference)) return { error: "This order reference is invalid." };
   try {
     await requestRiderReassignment(actor, reference, await currentRequestId());
-    revalidatePath(\`/orders/\${reference}\`);
+    revalidatePath(`/orders/${reference}`);
     revalidatePath("/orders");
     return { ok: true, message: "We're finding another rider for your order." };
   } catch (error) {
