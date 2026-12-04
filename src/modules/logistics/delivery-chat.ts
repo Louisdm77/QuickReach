@@ -2,6 +2,8 @@ import "server-only";
 
 import { authorize, type Actor } from "@/modules/access";
 import { db, withTransaction } from "@/platform/db";
+import { emitEvent } from "@/platform/events";
+import { queuePush } from "@/modules/notifications/server";
 import { AppError, NotFoundError, ValidationError } from "@/platform/errors";
 
 export type DeliveryChatMessage = {
@@ -14,12 +16,13 @@ export type DeliveryChatMessage = {
 async function authorizeChat(actor: Actor, reference: string) {
   const [row] = await db()<{
     id: string;
+    organization_id: string;
     status: string;
     sender_user_id: string | null;
     driver_user_id: string | null;
     assigned_driver_id: string | null;
   }[]>`
-    select d.id, d.status, coalesce(c.user_id, request.requested_by_user_id) as sender_user_id, rider.user_id as driver_user_id, d.assigned_driver_id
+    select d.id, d.organization_id, d.status, coalesce(c.user_id, request.requested_by_user_id) as sender_user_id, rider.user_id as driver_user_id, d.assigned_driver_id
     from logistics.deliveries d
     left join commerce.fulfillments f on f.id = d.fulfillment_id
     left join commerce.orders o on o.id = f.order_id
@@ -62,6 +65,9 @@ export async function sendDeliveryChatMessage(actor: Actor, reference: string, r
       insert into logistics.delivery_chat_messages (delivery_id, sender_user_id, body)
       values (${delivery.id}, ${actor.userId}, ${body})
       returning id, sender_user_id as "senderUserId", body, created_at as "createdAt"`;
+    const eventId = await emitEvent(tx, { type: "delivery.chat_message", aggregateType: "delivery", aggregateId: delivery.id, organizationId: delivery.organization_id, payload: { reference, senderUserId: actor.userId } });
+    const recipientUserId = actor.userId === delivery.sender_user_id ? delivery.driver_user_id : delivery.sender_user_id;
+    if (recipientUserId) await queuePush(tx, { userIds: [recipientUserId], template: "delivery.chat_message", sourceEventId: eventId, message: { title: "New delivery message", body: body.length > 120 ? `${body.slice(0, 117)}...` : body, url: "/" } });
     return message!;
   });
 }
