@@ -23,6 +23,7 @@ import { EmptyBox } from "../../_components/illustrations";
 import { CancelledNotice } from "./cancelled-notice";
 import { CantDeliverForm, CodeForm, ReleaseForm } from "./job-forms";
 import { LocationReporter } from "./location-reporter";
+import { DeliveryChat } from "@/app/_components/delivery-chat";
 
 const missedReasons = Object.entries(MISSED_REASONS).map(([value, label]) => ({ value, label }));
 const TIME = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Africa/Lagos" });
@@ -192,6 +193,8 @@ function ActiveJob({ job }: { job: RiderJob }) {
         {job.priority === "express" ? " · Express" : ""}
         {job.tripKm ? ` · about ${job.tripKm} km` : ""} · you earn {format(fromDto(job.pay))}
       </p>
+
+      <DeliveryChat reference={job.reference} />
 
       {collecting ? (
         <>
