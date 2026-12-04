@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getActor, getSession } from "@/modules/identity/server";
-import { setAccountStatus, type ManagedAccountStatus } from "@/modules/operations/account-status";
+import { setAccountStatus, type ManagedAccountStatus } from "@/modules/operations/server";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText } from "../../_lib/form-state";
 
