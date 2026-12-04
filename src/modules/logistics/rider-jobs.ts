@@ -141,6 +141,9 @@ export type OpenJob = {
 export type RiderJob = {
   reference: string;
   status: DeliveryStatus;
+  acceptedAt: Date;
+  onWayAt: Date | null;
+  arrivalDeadlineAt: Date;
   businessName: string;
   sizeClass: string;
   priority: string;
@@ -238,19 +241,21 @@ async function listOpenJobs(rider: RiderRow): Promise<OpenJob[]> {
 
 async function findActiveJob(driverId: string): Promise<RiderJob | null> {
   const sql = db();
-  const [d] = await sql<{ id: string; reference: string; status: DeliveryStatus; business: string; size_class: string; priority: string; package_description: string | null; fee: bigint; currency: string; distance_m: number | null; pickup_attempts: number; dropoff_attempts: number; missed_reason: string | null; missed_at: Date | null }[]>`
+  const [d] = await sql<{ id: string; reference: string; status: DeliveryStatus; business: string; size_class: string; priority: string; package_description: string | null; fee: bigint; currency: string; distance_m: number | null; pickup_attempts: number; dropoff_attempts: number; missed_reason: string | null; missed_at: Date | null; accepted_at: Date; on_way_at: Date | null; arrival_deadline_at: Date }[]>`
     select d.id, d.reference, d.status,
            (select f.reason from logistics.delivery_failures f where f.delivery_id = d.id order by f.attempt desc limit 1) as missed_reason,
            (select f.occurred_at from logistics.delivery_failures f where f.delivery_id = d.id order by f.attempt desc limit 1) as missed_at,
            case when o.slug = 'personal-sends' then (select ps.contact_name from logistics.delivery_stops ps where ps.delivery_id = d.id and ps.kind = 'pickup') || ' (personal send)'
                 else o.display_name end as business, d.size_class, d.priority, r.package_description,
            coalesce(d.rider_pay_minor, 0) as fee, d.currency, q.distance_m, coalesce(c.pickup_attempts, 0)::int as pickup_attempts,
-           coalesce(c.dropoff_attempts, 0)::int as dropoff_attempts
+           coalesce(c.dropoff_attempts, 0)::int as dropoff_attempts,
+           a.accepted_at, a.on_way_at, a.arrival_deadline_at
     from logistics.deliveries d
     join org.organizations o on o.id = d.organization_id
     left join logistics.delivery_requests r on r.id = d.delivery_request_id
     left join pricing.price_quotes q on q.id = d.price_quote_id
     left join logistics.delivery_codes c on c.delivery_id = d.id
+    join logistics.delivery_assignments a on a.delivery_id = d.id and a.driver_id = ${driverId} and a.status = 'accepted'
     where d.assigned_driver_id = ${driverId} and d.status in ${sql(ACTIVE)}
     order by d.status_changed_at limit 1`;
   if (!d) return null;
@@ -268,6 +273,9 @@ async function findActiveJob(driverId: string): Promise<RiderJob | null> {
   return {
     reference: d.reference,
     status: d.status,
+    acceptedAt: d.accepted_at,
+    onWayAt: d.on_way_at,
+    arrivalDeadlineAt: d.arrival_deadline_at,
     businessName: d.business,
     sizeClass: d.size_class,
     priority: d.priority,
