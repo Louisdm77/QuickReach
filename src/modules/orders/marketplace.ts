@@ -330,6 +330,8 @@ export type OrderView = {
   branchName: string | null;
   /** The code the customer gives the rider, while the order is on its way to them. */
   deliveryCode: string | null;
+  riderAcceptedAt: Date | null;
+  riderOnWayAt: Date | null;
 };
 
 type OrderRow = {
@@ -361,6 +363,8 @@ type OrderRow = {
   delivery_status: string | null;
   tracking_token: string | null;
   delivery_code: string | null;
+  rider_accepted_at: Date | null;
+  rider_on_way_at: Date | null;
 };
 
 const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
@@ -372,7 +376,9 @@ const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
          (select r.status from finance.refunds r where r.payment_intent_id = pi.id order by r.created_at desc limit 1) as refund_status,
          d.reference as delivery_reference, d.status as delivery_status, d.tracking_token,
          (select vb.name from org.vendor_branches vb where vb.id = o.branch_id) as branch_name,
-         (select k.dropoff_code from logistics.delivery_codes k where k.delivery_id = d.id) as delivery_code
+         (select k.dropoff_code from logistics.delivery_codes k where k.delivery_id = d.id) as delivery_code,
+         (select a.accepted_at from logistics.delivery_assignments a where a.delivery_id = d.id and a.status = 'accepted' limit 1) as rider_accepted_at,
+         (select a.on_way_at from logistics.delivery_assignments a where a.delivery_id = d.id and a.status = 'accepted' limit 1) as rider_on_way_at
   from commerce.orders o
   join org.organizations org on org.id = o.organization_id
   left join geo.addresses a on a.id = o.delivery_address_id
