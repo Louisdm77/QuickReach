@@ -360,7 +360,7 @@ export async function markRiderOnWay(actor: Actor, reference: string, requestId:
     await tx`insert into logistics.delivery_events (delivery_id, organization_id, kind, actor_type, actor_id, detail)
       values (${d.id}, ${d.organization_id}, 'driver_on_way', 'driver', ${driverId}, 'Rider marked themselves as on the way')`;
     const eventId = await emitEvent(tx, { type: "delivery.rider_on_way", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, onWayAt: assignment.on_way_at } });
-    const [recipient] = await tx<{ user_id: string }[]>`
+    const [recipient] = await tx<{ user_id: string | null }[]>`
       select coalesce(c.user_id, request.requested_by_user_id) as user_id
       from logistics.deliveries d
       left join commerce.fulfillments f on f.id = d.fulfillment_id
@@ -368,7 +368,7 @@ export async function markRiderOnWay(actor: Actor, reference: string, requestId:
       left join identity.customers c on c.id = o.customer_id
       left join logistics.delivery_requests request on request.id = d.delivery_request_id
       where d.id = ${d.id}`;
-    if (recipient) await queuePush(tx, { userIds: [recipient.user_id], template: "delivery.rider_on_way", sourceEventId: eventId, message: { title: "Your rider is on the way", body: "Your rider has started travelling to the pickup. You can message them in the delivery chat.", url: "/" } });
+    if (recipient?.user_id) await queuePush(tx, { userIds: [recipient.user_id], template: "delivery.rider_on_way", sourceEventId: eventId, message: { title: "Your rider is on the way", body: "Your rider has started travelling to the pickup. You can message them in the delivery chat.", url: "/" } });
   });
 }
 
