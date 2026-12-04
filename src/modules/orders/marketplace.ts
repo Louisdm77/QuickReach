@@ -446,6 +446,8 @@ function toView(r: OrderRow, items: OrderItemRow[]): OrderView {
     trackingToken: r.tracking_token,
     branchName: r.branch_name,
     deliveryCode: ["searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit", "failed"].includes(r.delivery_status ?? "") ? r.delivery_code : null,
+    riderAcceptedAt: r.rider_accepted_at,
+    riderOnWayAt: r.rider_on_way_at,
   };
 }
 
