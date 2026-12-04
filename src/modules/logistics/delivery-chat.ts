@@ -15,19 +15,21 @@ async function authorizeChat(actor: Actor, reference: string) {
   const [row] = await db()<{
     id: string;
     status: string;
-    customer_id: string | null;
+    sender_user_id: string | null;
     driver_user_id: string | null;
     assigned_driver_id: string | null;
   }[]>`
-    select d.id, d.status, o.customer_id, rider.user_id as driver_user_id, d.assigned_driver_id
+    select d.id, d.status, coalesce(c.user_id, request.requested_by_user_id) as sender_user_id, rider.user_id as driver_user_id, d.assigned_driver_id
     from logistics.deliveries d
     left join commerce.fulfillments f on f.id = d.fulfillment_id
     left join commerce.orders o on o.id = f.order_id
+    left join identity.customers c on c.id = o.customer_id
+    left join logistics.delivery_requests request on request.id = d.delivery_request_id
     left join fleet.drivers rider on rider.id = d.assigned_driver_id
     where d.reference = ${reference}`;
   if (!row) throw NotFoundError("delivery");
   const active = ["assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning"].includes(row.status);
-  const customer = Boolean(actor.customerId && actor.customerId === row.customer_id);
+  const customer = Boolean(row.sender_user_id && actor.userId === row.sender_user_id);
   const rider = Boolean(row.driver_user_id && actor.userId === row.driver_user_id && row.assigned_driver_id);
   if ((!customer && !rider) || !active) throw new AppError("forbidden", "delivery.chat_unavailable", "This chat is only available to the customer and the currently assigned rider while the delivery is active.");
   return row;
