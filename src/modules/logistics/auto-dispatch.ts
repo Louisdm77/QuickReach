@@ -270,10 +270,12 @@ export async function expireLateRiderArrivals(requestId: string, limit = 25): Pr
         values (${d.id}, ${d.organization_id}, 'rider_arrival_missed', 'system', null, 'Rider did not confirm arrival within 30 minutes')`;
       const eventId = await emitEvent(tx, { type: "delivery.rider_arrival_timeout", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference: d.reference, previousDriverId: d.driver_id } });
       const [customer] = await tx<{ user_id: string }[]>`
-        select c.user_id from logistics.deliveries d
-        join commerce.fulfillments f on f.id = d.fulfillment_id
-        join commerce.orders o on o.id = f.order_id
-        join identity.customers c on c.id = o.customer_id
+        select coalesce(c.user_id, request.requested_by_user_id) as user_id
+        from logistics.deliveries d
+        left join commerce.fulfillments f on f.id = d.fulfillment_id
+        left join commerce.orders o on o.id = f.order_id
+        left join identity.customers c on c.id = o.customer_id
+        left join logistics.delivery_requests request on request.id = d.delivery_request_id
         where d.id = ${d.id}`;
       if (customer) {
         await queuePush(tx, { userIds: [customer.user_id], template: "delivery.rider_arrival_timeout", sourceEventId: eventId, message: { title: "Finding another rider", body: "The previous rider did not arrive in time. We're looking for another rider now.", url: `/orders/${d.reference}` } });
