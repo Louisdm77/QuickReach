@@ -2,7 +2,7 @@ import type { Route } from "next";
 import "server-only";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
-import type { Actor } from "@/modules/access";
+import { STEP_UP_MAX_AGE_MS, type Actor } from "@/modules/access";
 import { db } from "@/platform/db";
 import { AppError } from "@/platform/errors";
 import { AuthDeadlineError, supabaseServer, withinDeadline } from "@/platform/supabase";
@@ -57,13 +57,13 @@ export const getActor = cache(async (): Promise<Actor | null> => {
 export type Profile = { displayName: string; email: string | null; phone: string | null; status: string };
 
 export const getProfile = cache(async (userId: string): Promise<Profile | null> => {
-  const rows = await db()<{ display_name: string; email: string | null; phone: string | null; status: string }[]>`
-    select display_name, email::text as email, phone_e164 as phone, status from identity.users where id = ${userId}`;
+  const rows = await db()<{ display_name: string; email: string | null; phone: string | null; status: string }[]>\
+    \`select display_name, email::text as email, phone_e164 as phone, status from identity.users where id = \${userId}\`;
   const row = rows[0];
   return row ? { displayName: row.display_name, email: row.email, phone: row.phone, status: row.status } : null;
 });
 
-const signInPath = (next: string) => `/sign-in?next=${encodeURIComponent(next)}`;
+const signInPath = (next: string) => \`/sign-in?next=\${encodeURIComponent(next)}\`;
 
 /** Pages that need any signed-in user. */
 export async function requireSession(nextPath: string): Promise<Session> {
@@ -79,17 +79,26 @@ export async function requireSession(nextPath: string): Promise<Session> {
  * AND a second factor in this session (constitution section 36: MFA for
  * privileged users). People without a role get a plain 404, so the admin area
  * does not even reveal that it exists.
+ *
+ * Sensitive actions can additionally require a recent second factor. AAL2
+ * alone is not enough: Supabase keeps the session at AAL2 after our 15-minute
+ * step-up window has expired.
  */
-export async function requirePlatformStaff(nextPath: string): Promise<{ session: Session; actor: Actor }> {
+export async function requirePlatformStaff(
+  nextPath: string,
+  options: { requireRecentMfa?: boolean } = {},
+): Promise<{ session: Session; actor: Actor }> {
   const session = await requireSession(nextPath);
   const actor = await getActor();
   if (!actor || actor.platformRoles.length === 0) notFound();
 
-  if (session.assuranceLevel !== "aal2") {
+  const mfaAge = actor.mfaVerifiedAt === null ? Number.POSITIVE_INFINITY : Date.now() - actor.mfaVerifiedAt.getTime();
+  const recentMfaRequired = options.requireRecentMfa === true && (mfaAge < 0 || mfaAge > STEP_UP_MAX_AGE_MS);
+  if (session.assuranceLevel !== "aal2" || recentMfaRequired) {
     const supabase = await supabaseServer();
     const { data } = await supabase.auth.mfa.listFactors();
     const hasVerifiedTotp = (data?.totp ?? []).some((f) => f.status === "verified");
-    redirect(`${hasVerifiedTotp ? "/mfa/verify" : "/mfa/setup"}?next=${encodeURIComponent(nextPath)}` as Route);
+    redirect(\`\${hasVerifiedTotp ? "/mfa/verify" : "/mfa/setup"}?next=\${encodeURIComponent(nextPath)}\` as Route);
   }
   return { session, actor };
 }
