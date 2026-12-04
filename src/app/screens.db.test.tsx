@@ -21,6 +21,8 @@ vi.mock("@/modules/identity/server", async (importOriginal) => ({
   getActor: async () => who.actor,
   getProfile: async () => ({ displayName: "Test Person", email: "test@example.com", status: "active" }),
 }));
+// OAuth provider discovery is async and outside the database screen-rendering scope.
+vi.mock("@/app/(auth)/_components/social-buttons", () => ({ SocialButtons: () => null }));
 // Rendered outside Next's app router, so give client components a router stub.
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
@@ -95,11 +97,12 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     expect(html).toContain("I have a business");
     expect(html).toContain("I want to deliver");
     expect(html).toContain("I want to buy or send");
-    // Signing up starts with the same choice, then the account form for it.
+    // Google sign-up is offered before role selection; email sign-up can still choose a role.
     who.userId = ""; // signed out
     const { default: SignUp } = await import("./(auth)/sign-up/page");
     const choose = await render(SignUp({ searchParams: Promise.resolve({}) } as never));
-    expect(choose).toContain("What do you want to do?");
+    expect(choose).toContain("Continue with Google, or choose the type of account you want to create.");
+    expect(choose).toContain("Create your account");
     expect(choose).toContain("/sign-up?as=rider");
     // (The page with the form also has the async Google button, which this simple renderer can't draw; the form itself is checked.)
     const { SignUpForm } = await import("./(auth)/_components/account-forms");
