@@ -437,27 +437,31 @@ export async function confirmDropoff(actor: Actor, reference: string, code: stri
 }
 
 /**
- * Recover a locked customer handover code without releasing the job.
- * Only the currently assigned rider can do this, and the customer receives
- * the replacement through the existing delivery SMS template.
+ * Replace the currently required handover code after the rider reaches the
+ * attempt limit. Pickup codes go to the sender/business; drop-off codes go
+ * to the customer. The delivery remains assigned and in its current state.
  */
-export async function requestFreshDropoffCode(actor: Actor, reference: string, requestId: string): Promise<void> {
+export async function requestFreshVerificationCode(actor: Actor, reference: string, requestId: string): Promise<void> {
   const driverId = requireRiderId(actor);
   await withTransaction({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
     const d = await lockOwnJob(tx, actor, reference);
-    if (d.status !== "picked_up" && d.status !== "in_transit" && d.status !== "failed") {
-      throw ConflictError("job.code_recovery_wrong_step", "A new customer delivery code can only be requested after pickup.");
+    const pickupStage = d.status === "assigned" || d.status === "at_pickup" || d.status === "returning";
+    const dropoffStage = d.status === "picked_up" || d.status === "in_transit" || d.status === "failed";
+    if (!pickupStage && !dropoffStage) {
+      throw ConflictError("job.code_recovery_wrong_step", "A replacement code isn't available at this delivery stage.");
     }
 
-    const [codes] = await tx<{ pickup_code: string; dropoff_attempts: number }[]>`
-      select pickup_code, dropoff_attempts from logistics.delivery_codes where delivery_id = ${d.id} for update`;
-    if (!codes) throw new AppError("internal", "job.code_missing", "This job has no delivery code. Contact Deliverr.");
-    if (codes.dropoff_attempts < MAX_CODE_ATTEMPTS) {
-      throw ConflictError("job.code_not_locked", "The delivery code is not locked. You can still enter the code the customer has.");
+    const [codes] = await tx<{ pickup_code: string; pickup_attempts: number; dropoff_code: string; dropoff_attempts: number }[]>`
+      select pickup_code, pickup_attempts, dropoff_code, dropoff_attempts
+      from logistics.delivery_codes where delivery_id = ${d.id} for update`;
+    if (!codes) throw new AppError("internal", "job.code_missing", "This job has no verification code. Contact Deliverr.");
+    const attempts = pickupStage ? codes.pickup_attempts : codes.dropoff_attempts;
+    if (attempts < MAX_CODE_ATTEMPTS) {
+      throw ConflictError("job.code_not_locked", "This verification code isn't locked. Ask the recipient to check the code they have.");
     }
 
-    // Both limits are stored in Postgres, so they apply across app instances.
-    // Any error rolls back the reservations as well as the code update.
+    // Database-backed limits apply across every app instance and rider session.
+    // Errors roll back both reservations and any code change.
     const [hourly] = await tx<{ request_count: number }[]>`
       insert into platform.rate_limit_buckets (scope, subject_id, window_started_at, request_count, expires_at)
       values ('delivery_code_resend_hourly', ${d.id}, now(), 1, now() + interval '1 hour')
@@ -467,7 +471,7 @@ export async function requestFreshDropoffCode(actor: Actor, reference: string, r
             expires_at = case when platform.rate_limit_buckets.expires_at <= now() then now() + interval '1 hour' else platform.rate_limit_buckets.expires_at end
       returning request_count`;
     if ((hourly?.request_count ?? 0) > 3) {
-      throw ConflictError("job.code_resend_limit", "You've requested several new codes. Please wait before trying again.");
+      throw ConflictError("job.code_resend_limit", "You've requested several replacement codes. Please wait before trying again.");
     }
 
     const [cooldown] = await tx<{ subject_id: string }[]>`
@@ -477,45 +481,52 @@ export async function requestFreshDropoffCode(actor: Actor, reference: string, r
         set window_started_at = now(), request_count = 1, expires_at = now() + interval '60 seconds'
       where platform.rate_limit_buckets.expires_at <= now()
       returning subject_id`;
-    if (!cooldown) {
-      throw ConflictError("job.code_resend_cooldown", "Please wait 60 seconds before requesting another code.");
+    if (!cooldown) throw ConflictError("job.code_resend_cooldown", "Please wait 60 seconds before requesting another code.");
+
+    const newCode = newHandoverCode();
+    if (pickupStage) {
+      let distinctCode = newCode;
+      while (distinctCode === codes.dropoff_code) distinctCode = newHandoverCode();
+      await tx`update logistics.delivery_codes set pickup_code = ${distinctCode}, pickup_attempts = 0 where delivery_id = ${d.id}`;
+    } else {
+      let distinctCode = newCode;
+      while (distinctCode === codes.pickup_code) distinctCode = newHandoverCode();
+      await tx`update logistics.delivery_codes set dropoff_code = ${distinctCode}, dropoff_attempts = 0 where delivery_id = ${d.id}`;
     }
 
-    let newCode = newHandoverCode();
-    while (newCode === codes.pickup_code) newCode = newHandoverCode();
-    await tx`
-      update logistics.delivery_codes
-      set dropoff_code = ${newCode}, dropoff_attempts = 0
-      where delivery_id = ${d.id}`;
-
-    const [recipient] = await tx<{ phone: string | null; organization_id: string }[]>`
-      select s.contact_phone_e164 as phone, d.organization_id
-      from logistics.deliveries d
-      join logistics.delivery_stops s on s.delivery_id = d.id and s.kind = 'dropoff'
-      where d.id = ${d.id}`;
+    const [recipient] = pickupStage
+      ? await tx<{ phone: string | null; organization_id: string }[]>`
+          select case when o.slug = 'personal-sends' then p.contact_phone_e164 else coalesce(b.phone_e164, o.contact_phone_e164) end as phone,
+                 d.organization_id
+          from logistics.deliveries d join org.organizations o on o.id = d.organization_id
+          join logistics.delivery_stops p on p.delivery_id = d.id and p.kind = 'pickup'
+          left join org.vendor_branches b on b.id = d.pickup_branch_id
+          where d.id = ${d.id}`
+      : await tx<{ phone: string | null; organization_id: string }[]>`
+          select s.contact_phone_e164 as phone, d.organization_id
+          from logistics.deliveries d
+          join logistics.delivery_stops s on s.delivery_id = d.id and s.kind = 'dropoff'
+          where d.id = ${d.id}`;
     if (!recipient?.phone) {
-      throw new AppError("conflict", "job.recipient_phone_missing", "We can't text the customer. Contact Deliverr for help.");
+      throw new AppError("conflict", "job.verification_recipient_phone_missing", "We can't text the person who needs the new code. Contact Deliverr for help.");
     }
 
     const eventId = await emitEvent(tx, {
-      type: "delivery.dropoff_code_reissued",
-      aggregateType: "delivery",
-      aggregateId: d.id,
-      organizationId: d.organization_id,
-      payload: { reference, requestedByDriverId: driverId },
+      type: pickupStage ? "delivery.pickup_code_reissued" : "delivery.dropoff_code_reissued",
+      aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id,
+      payload: { reference, stage: pickupStage ? "pickup" : "dropoff", requestedByDriverId: driverId },
     });
     await queueSms(tx, {
-      template: "delivery.customer_on_the_way",
-      phone: recipient.phone,
-      organizationId: recipient.organization_id,
-      sourceEventId: eventId,
+      template: pickupStage ? "delivery.pickup_code_reissued" : "delivery.customer_on_the_way",
+      phone: recipient.phone, organizationId: recipient.organization_id, sourceEventId: eventId,
       variables: { deliveryId: d.id },
     });
     await recordAudit(tx, {
       actorId: actor.userId, actorType: "driver", organizationId: d.organization_id,
-      action: "delivery.dropoff_code_reissued_by_rider", resourceType: "delivery", resourceId: d.id,
-      before: { dropoffAttempts: codes.dropoff_attempts },
-      after: { dropoffAttempts: 0, notificationQueued: true },
+      action: pickupStage ? "delivery.pickup_code_reissued_by_rider" : "delivery.dropoff_code_reissued_by_rider",
+      resourceType: "delivery", resourceId: d.id,
+      before: { stage: pickupStage ? "pickup" : "dropoff", attempts },
+      after: { attempts: 0, notificationQueued: true },
     });
   });
 }
