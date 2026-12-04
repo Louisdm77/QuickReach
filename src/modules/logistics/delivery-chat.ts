@@ -18,13 +18,13 @@ async function authorizeChat(actor: Actor, reference: string) {
     customer_id: string | null;
     driver_user_id: string | null;
     assigned_driver_id: string | null;
-  }[]>\`
+  }[]>`
     select d.id, d.status, o.customer_id, rider.user_id as driver_user_id, d.assigned_driver_id
     from logistics.deliveries d
     left join commerce.fulfillments f on f.id = d.fulfillment_id
     left join commerce.orders o on o.id = f.order_id
     left join fleet.drivers rider on rider.id = d.assigned_driver_id
-    where d.reference = \${reference}\`;
+    where d.reference = \${reference}`;
   if (!row) throw NotFoundError("delivery");
   const active = ["assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning"].includes(row.status);
   const customer = Boolean(actor.customerId && actor.customerId === row.customer_id);
@@ -35,12 +35,12 @@ async function authorizeChat(actor: Actor, reference: string) {
 
 export async function getDeliveryChat(actor: Actor, reference: string): Promise<DeliveryChatMessage[]> {
   const delivery = await authorizeChat(actor, reference);
-  return db()<DeliveryChatMessage[]>\`
+  return db()<DeliveryChatMessage[]>`
     select id, sender_user_id as "senderUserId", body, created_at as "createdAt"
     from logistics.delivery_chat_messages
     where delivery_id = \${delivery.id}
     order by created_at desc, id desc
-    limit 100\`;
+    limit 100`;
 }
 
 export async function sendDeliveryChatMessage(actor: Actor, reference: string, rawBody: string, requestId: string): Promise<DeliveryChatMessage> {
@@ -48,16 +48,16 @@ export async function sendDeliveryChatMessage(actor: Actor, reference: string, r
   if (body.length < 1 || body.length > 2000) throw ValidationError("delivery.chat_message", "Write a message of up to 2,000 characters.");
   const delivery = await authorizeChat(actor, reference);
   return withTransaction({ actorId: actor.userId, actorType: actor.driverId ? "driver" : "user", requestId }, async (tx) => {
-    const [locked] = await tx<{ status: string; assigned_driver_id: string | null }[]>\`
-      select status, assigned_driver_id from logistics.deliveries where id = \${delivery.id} for update\`;
+    const [locked] = await tx<{ status: string; assigned_driver_id: string | null }[]>`
+      select status, assigned_driver_id from logistics.deliveries where id = \${delivery.id} for update`;
     if (!locked || !["assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning"].includes(locked.status)) {
       throw new AppError("forbidden", "delivery.chat_closed", "This delivery chat is closed.");
     }
     if (actor.driverId && locked.assigned_driver_id !== actor.driverId) throw NotFoundError("delivery");
-    const [message] = await tx<DeliveryChatMessage[]>\`
+    const [message] = await tx<DeliveryChatMessage[]>`
       insert into logistics.delivery_chat_messages (delivery_id, sender_user_id, body)
       values (\${delivery.id}, \${actor.userId}, \${body})
-      returning id, sender_user_id as "senderUserId", body, created_at as "createdAt"\`;
+      returning id, sender_user_id as "senderUserId", body, created_at as "createdAt"`;
     return message!;
   });
 }
