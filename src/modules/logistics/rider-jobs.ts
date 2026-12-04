@@ -348,10 +348,10 @@ export async function acceptJob(actor: Actor, reference: string, requestId: stri
 
 /** Mark the rider as travelling to pickup. GPS never blocks arrival confirmation. */
 export async function markRiderOnWay(actor: Actor, reference: string, requestId: string): Promise<void> {
-  authorize(actor, "deliveries.update_status");
   const driverId = requireRiderId(actor);
   await withTransaction({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
     const d = await lockDelivery(tx, reference);
+    authorize(actor, "deliveries.update_status", { assignedDriverId: d.assigned_driver_id ?? "none" });
     if (d.assigned_driver_id !== driverId || d.status !== "assigned") throw NotFoundError("delivery");
     const [assignment] = await tx`
       update logistics.delivery_assignments set on_way_at = coalesce(on_way_at, now())
