@@ -254,10 +254,11 @@ export async function expireLateRiderArrivals(requestId: string, limit = 25): Pr
   let expired = 0;
   for (const { id } of due) {
     await withTransaction({ actorId: null, actorType: "system", requestId }, async (tx) => {
-      const [d] = await tx<{ id: string; reference: string; organization_id: string; driver_id: string }[]>`
-        select d.id, d.reference, d.organization_id, a.driver_id
+      const [d] = await tx<{ id: string; reference: string; organization_id: string; driver_id: string; driver_user_id: string }[]>`
+        select d.id, d.reference, d.organization_id, a.driver_id, rider.user_id as driver_user_id
         from logistics.deliveries d
         join logistics.delivery_assignments a on a.delivery_id = d.id and a.status = 'accepted'
+        join fleet.drivers rider on rider.id = a.driver_id
         where d.id = ${id} and d.status = 'assigned' and a.arrival_deadline_at <= now()
         for update of d, a skip locked`;
       if (!d) return;
@@ -269,6 +270,7 @@ export async function expireLateRiderArrivals(requestId: string, limit = 25): Pr
         insert into logistics.delivery_events (delivery_id, organization_id, kind, actor_type, actor_id, detail)
         values (${d.id}, ${d.organization_id}, 'rider_arrival_missed', 'system', null, 'Rider did not confirm arrival within 30 minutes')`;
       const eventId = await emitEvent(tx, { type: "delivery.rider_arrival_timeout", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference: d.reference, previousDriverId: d.driver_id } });
+      await queuePush(tx, { userIds: [d.driver_user_id], template: "rider.arrival_timeout", sourceEventId: eventId, message: { title: "You missed the arrival deadline", body: "This delivery has been reassigned because pickup arrival was not confirmed within 30 minutes.", url: "/rider" } });
       const [customer] = await tx<{ user_id: string | null }[]>`
         select coalesce(c.user_id, request.requested_by_user_id) as user_id
         from logistics.deliveries d
