@@ -101,7 +101,7 @@ export default async function OpsPeoplePage({ searchParams }: PageProps<"/ops/pe
 
       {result.people.length === 0 ? (
         <Card>
-          <p className="text-fg-muted">{q ? `Nobody matches "${q}".` : "Nobody here yet."}</p>
+          <p className="text-fg-muted">{q || role || status ? "No accounts match these filters." : "Nobody here yet."}</p>
         </Card>
       ) : (
         <ul className="flex flex-col gap-2">
