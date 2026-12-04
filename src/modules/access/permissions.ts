@@ -61,6 +61,7 @@ export const PERMISSIONS = [
   "platform.roles.manage",
   "platform.audit.view",
   "platform.live_ops.view",
+  "platform.users.manage",
   // Driver self-service
   "driver.jobs.view",
   "driver.jobs.accept",
@@ -278,4 +279,5 @@ export const STEP_UP_PERMISSIONS: readonly Permission[] = [
   "platform.roles.manage",
   "platform.config.manage",
   "platform.drivers.suspend",
+  "platform.users.manage",
 ];
