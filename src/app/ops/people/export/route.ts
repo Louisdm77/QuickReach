@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { getActor, getSession } from "@/modules/identity/server";
-import { exportPeople, PERSON_ROLES, type PersonRole } from "@/modules/operations/server";
+import { exportPeople, PERSON_ROLES, type PersonRole, type PersonStatus } from "@/modules/operations/server";
 import { isAppError } from "@/platform/errors";
 import { logger } from "@/platform/logging";
 import { currentRequestId } from "@/platform/request";
@@ -20,13 +20,15 @@ export async function GET(request: NextRequest) {
   const params = new URL(request.url).searchParams;
   const rawRole = params.get("role") ?? "";
   const role = rawRole in PERSON_ROLES ? (rawRole as PersonRole) : null;
+  const rawStatus = params.get("status");
+  const status = rawStatus === "active" || rawStatus === "suspended" ? (rawStatus as PersonStatus) : null;
   try {
-    const people = await exportPeople(actor, { q: params.get("q"), role }, await currentRequestId());
+    const people = await exportPeople(actor, { q: params.get("q"), role, status }, await currentRequestId());
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date());
     return new NextResponse(peopleCsv(people), {
       headers: {
         "content-type": "text/csv; charset=utf-8",
-        "content-disposition": `attachment; filename="Deliverr-people-${role ?? "all"}-${today}.csv"`,
+        "content-disposition": `attachment; filename="Deliverr-people-${status ?? role ?? "all"}-${today}.csv"`,
         "cache-control": "private, no-store",
       },
     });
