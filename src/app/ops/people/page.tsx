@@ -2,7 +2,7 @@ import type { Metadata, Route } from "next";
 import Link from "next/link";
 import { getActor } from "@/modules/identity/server";
 import { platformCityScope } from "@/modules/access";
-import { countPeople, listPeople, PERSON_ROLES, type PersonRole } from "@/modules/operations/server";
+import { countPeople, countPeopleStatuses, listPeople, PERSON_ROLES, type PersonRole, type PersonStatus } from "@/modules/operations/server";
 import { formatPhoneNational } from "@/platform/phone";
 import { buttonClasses, Card } from "@/ui";
 import { setAccountStatusAction } from "./actions";
@@ -20,10 +20,11 @@ const ROLE_STYLE: Record<PersonRole, string> = {
   none: "bg-surface text-fg-muted",
 };
 
-function link(params: { q?: string; role?: PersonRole | null; page?: number }): Route {
+function link(params: { q?: string; role?: PersonRole | null; status?: PersonStatus | null; page?: number }): Route {
   const s = new URLSearchParams();
   if (params.q) s.set("q", params.q);
   if (params.role) s.set("role", params.role);
+  if (params.status) s.set("status", params.status);
   if (params.page && params.page > 1) s.set("page", String(params.page));
   const qs = s.toString();
   return (qs ? `/ops/people?${qs}` : "/ops/people") as Route;
@@ -37,10 +38,11 @@ export default async function OpsPeoplePage({ searchParams }: PageProps<"/ops/pe
   const params = await searchParams;
   const q = typeof params.q === "string" ? params.q.slice(0, 80) : "";
   const role = typeof params.role === "string" && params.role in PERSON_ROLES ? (params.role as PersonRole) : null;
+  const status = params.status === "active" || params.status === "suspended" ? params.status : null;
   const page = typeof params.page === "string" ? Number.parseInt(params.page, 10) || 1 : 1;
-  const [result, counts] = await Promise.all([listPeople(actor, { q, role }, page), countPeople(actor)]);
+  const [result, counts, statusCounts] = await Promise.all([listPeople(actor, { q, role, status }, page), countPeople(actor), countPeopleStatuses(actor)]);
   const everyone = ROLE_ORDER.reduce((sum, r) => sum + counts[r], 0);
-  const exportHref = `/ops/people/export?${new URLSearchParams({ ...(q ? { q } : {}), ...(role ? { role } : {}) }).toString()}`;
+  const exportHref = `/ops/people/export?${new URLSearchParams({ ...(q ? { q } : {}), ...(role ? { role } : {}), ...(status ? { status } : {}) }).toString()}`;
 
   return (
     <>
@@ -57,6 +59,7 @@ export default async function OpsPeoplePage({ searchParams }: PageProps<"/ops/pe
 
       <form action="/ops/people" method="get" className="flex flex-wrap gap-2" role="search">
         {role && <input type="hidden" name="role" value={role} />}
+        {status && <input type="hidden" name="status" value={status} />}
         <label htmlFor="people-q" className="sr-only">
           Search people
         </label>
@@ -73,14 +76,27 @@ export default async function OpsPeoplePage({ searchParams }: PageProps<"/ops/pe
       </form>
 
       <div className="flex flex-wrap gap-2" aria-label="Account type">
-        <Link href={link({ q })} className={`rounded-full px-3 py-1.5 text-sm font-bold ${!role ? "bg-primary text-primary-fg" : "border border-border bg-bg"}`}>
+        <Link href={link({ q, status })} className={`rounded-full px-3 py-1.5 text-sm font-bold ${!role ? "bg-primary text-primary-fg" : "border border-border bg-bg"}`}>
           Everyone ({everyone})
         </Link>
         {ROLE_ORDER.map((r) => (
-          <Link key={r} href={link({ q, role: r })} className={`rounded-full px-3 py-1.5 text-sm font-bold ${role === r ? "bg-primary text-primary-fg" : "border border-border bg-bg"}`}>
+          <Link key={r} href={link({ q, role: r, status })} className={`rounded-full px-3 py-1.5 text-sm font-bold ${role === r ? "bg-primary text-primary-fg" : "border border-border bg-bg"}`}>
             {PERSON_ROLES[r]} ({counts[r]})
           </Link>
         ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2" aria-label="Account status">
+        <span className="mr-1 text-sm font-semibold text-fg-muted">Account status:</span>
+        <Link href={link({ q, role })} className={`rounded-full px-3 py-1.5 text-sm font-bold ${!status ? "bg-primary text-primary-fg" : "border border-border bg-bg"}`}>
+          All statuses ({statusCounts.active + statusCounts.suspended})
+        </Link>
+        <Link href={link({ q, role, status: "active" })} className={`rounded-full px-3 py-1.5 text-sm font-bold ${status === "active" ? "bg-primary text-primary-fg" : "border border-border bg-bg"}`}>
+          Active ({statusCounts.active})
+        </Link>
+        <Link href={link({ q, role, status: "suspended" })} className={`rounded-full px-3 py-1.5 text-sm font-bold ${status === "suspended" ? "bg-danger text-white" : "border border-border bg-bg"}`}>
+          Suspended ({statusCounts.suspended})
+        </Link>
       </div>
 
       {result.people.length === 0 ? (
@@ -136,7 +152,7 @@ export default async function OpsPeoplePage({ searchParams }: PageProps<"/ops/pe
       {result.pages > 1 && (
         <nav className="flex items-center justify-between gap-3 text-sm font-bold" aria-label="Pages">
           {result.page > 1 ? (
-            <Link href={link({ q, role, page: result.page - 1 })} className="text-primary">
+            <Link href={link({ q, role, status, page: result.page - 1 })} className="text-primary">
               ← Newer
             </Link>
           ) : (
@@ -146,7 +162,7 @@ export default async function OpsPeoplePage({ searchParams }: PageProps<"/ops/pe
             Page {result.page} of {result.pages}
           </span>
           {result.page < result.pages ? (
-            <Link href={link({ q, role, page: result.page + 1 })} className="text-primary">
+            <Link href={link({ q, role, status, page: result.page + 1 })} className="text-primary">
               Older →
             </Link>
           ) : (
