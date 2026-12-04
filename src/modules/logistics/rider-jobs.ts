@@ -378,11 +378,12 @@ export async function requestRiderReassignment(actor: Actor, reference: string, 
   if (!actor.customerId) throw new AppError("forbidden", "order.not_customer", "Sign in with a customer account.");
   await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const d = await lockDelivery(tx, reference);
-    const [owner] = await tx<{ customer_id: string; user_id: string; accepted_at: Date | null; on_way_at: Date | null }[]>`
-      select o.customer_id, c.user_id, a.accepted_at, a.on_way_at
+    const [owner] = await tx<{ customer_id: string; user_id: string; driver_user_id: string; accepted_at: Date | null; on_way_at: Date | null }[]>`
+      select o.customer_id, c.user_id, rider.user_id as driver_user_id, a.accepted_at, a.on_way_at
       from logistics.deliveries d join commerce.fulfillments f on f.id = d.fulfillment_id
       join commerce.orders o on o.id = f.order_id join identity.customers c on c.id = o.customer_id
-      join logistics.delivery_assignments a on a.delivery_id = d.id and a.status = 'accepted' where d.id = ${d.id}`;
+      join logistics.delivery_assignments a on a.delivery_id = d.id and a.status = 'accepted'
+      join fleet.drivers rider on rider.id = a.driver_id where d.id = ${d.id}`;
     if (!owner || owner.customer_id !== actor.customerId) throw NotFoundError("delivery");
     if (d.status !== "assigned") throw ConflictError("delivery.reassignment_unavailable", "The rider has already reached the pickup or the package has been collected. A replacement is no longer available.");
     if (owner.accepted_at && owner.accepted_at.getTime() > Date.now() - 10 * 60_000) throw ConflictError("delivery.reassignment_too_soon", "Please give the rider up to 10 minutes to start the journey. You can request another rider after that.");
@@ -393,6 +394,7 @@ export async function requestRiderReassignment(actor: Actor, reference: string, 
     await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.customer_requested_reassignment", resourceType: "delivery", resourceId: d.id, before: { driverId, onWayAt: owner.on_way_at }, after: { status: "searching_for_driver" } });
     const eventId = await emitEvent(tx, { type: "delivery.customer_requested_reassignment", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, previousDriverId: driverId } });
     await queuePush(tx, { userIds: [owner.user_id], template: "delivery.rider_reassigned", sourceEventId: eventId, message: { title: "Finding another rider", body: "We've released the previous rider and are looking for another rider for your order.", url: "/" } });
+    await queuePush(tx, { userIds: [owner.driver_user_id], template: "rider.job_reassigned", sourceEventId: eventId, message: { title: "This job has been reassigned", body: "The customer requested another rider. This delivery is no longer assigned to you.", url: "/rider" } });
     await offerToNearest(tx, d.id);
   });
 }
