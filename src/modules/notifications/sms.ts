@@ -13,7 +13,7 @@ import { sendSms, smsConfigured } from "@/platform/sms";
  * Message text is built at send time from the database, so private details
  * such as delivery codes are never copied into the message queue.
  */
-export const SMS_TEMPLATES = ["delivery.customer_on_the_way", "delivery.customer_picked_up", "rider.new_job", "rider.requested", "order.vendor_new"] as const;
+export const SMS_TEMPLATES = ["delivery.customer_on_the_way", "delivery.customer_picked_up", "delivery.pickup_code_reissued", "rider.new_job", "rider.requested", "order.vendor_new"] as const;
 export type SmsTemplate = (typeof SMS_TEMPLATES)[number];
 
 const log = logger.child({ module: "notifications" });
@@ -40,6 +40,19 @@ async function render(template: string, v: Record<string, string>): Promise<stri
     const [o] = await sql<{ reference: string; status: string }[]>`select reference, status from commerce.orders where id = ${v.orderId ?? ""}`;
     if (!o || o.status !== "pending") return null;
     return `Deliverr: new order ${o.reference}. Open your Orders tab to accept it.`;
+  }
+  if (template === "delivery.pickup_code_reissued") {
+    const [pickup] = await sql<{ reference: string; business: string; code: string | null; status: string; sender: string | null; slug: string }[]>`
+      select d.reference, o.display_name as business, c.pickup_code as code, d.status,
+             case when o.slug = 'personal-sends' then p.contact_name end as sender, o.slug
+      from logistics.deliveries d
+      join org.organizations o on o.id = d.organization_id
+      join logistics.delivery_stops p on p.delivery_id = d.id and p.kind = 'pickup'
+      left join logistics.delivery_codes c on c.delivery_id = d.id
+      where d.id = ${v.deliveryId ?? ""}`;
+    if (!pickup || !pickup.code || !["assigned", "at_pickup", "returning"].includes(pickup.status)) return null;
+    if (pickup.sender) return `Deliverr: The pickup code for the package from ${pickup.sender} has been replaced. Give your rider this new code: ${pickup.code}`;
+    return `${pickup.business}: The pickup code for Deliverr delivery ${pickup.reference} has been replaced. Give your rider this new code: ${pickup.code}`;
   }
   const [d] = await sql<{ business: string; token: string; code: string | null; status: string; sender: string | null }[]>`
     select o.display_name as business, d.tracking_token as token, c.dropoff_code as code, d.status,
