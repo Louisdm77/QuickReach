@@ -19,7 +19,13 @@ export async function GET(request: NextRequest, { params }: RouteContext<"/auth/
   const supabase = await supabaseServer();
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider,
-    options: { redirectTo: `${coreEnv().APP_URL}/auth/callback?next=${encodeURIComponent(next)}`, skipBrowserRedirect: true },
+    options: {
+      redirectTo: `${coreEnv().APP_URL}/auth/callback?next=${encodeURIComponent(next)}`,
+      skipBrowserRedirect: true,
+      // Signing out of Deliverr does not sign the browser out of Google.
+      // Ask Google to show its account chooser so users can switch accounts.
+      ...(provider === "google" ? { queryParams: { prompt: "select_account" } } : {}),
+    },
   });
   if (error || !data.url) {
     logger.warn({ module: "identity", operation: "oauth_start", provider, code: error?.code }, "social sign-in could not start");
