@@ -250,7 +250,7 @@ export async function expireLateRiderArrivals(requestId: string, limit = 25): Pr
     select d.id from logistics.deliveries d
     join logistics.delivery_assignments a on a.delivery_id = d.id and a.status = 'accepted'
     where d.status = 'assigned' and a.arrival_deadline_at <= now()
-    order by a.arrival_deadline_at limit \${limit}`;
+    order by a.arrival_deadline_at limit ${limit}`;
   let expired = 0;
   for (const { id } of due) {
     await withTransaction({ actorId: null, actorType: "system", requestId }, async (tx) => {
@@ -258,25 +258,25 @@ export async function expireLateRiderArrivals(requestId: string, limit = 25): Pr
         select d.id, d.reference, d.organization_id, a.driver_id
         from logistics.deliveries d
         join logistics.delivery_assignments a on a.delivery_id = d.id and a.status = 'accepted'
-        where d.id = \${id} and d.status = 'assigned' and a.arrival_deadline_at <= now()
+        where d.id = ${id} and d.status = 'assigned' and a.arrival_deadline_at <= now()
         for update of d, a skip locked`;
       if (!d) return;
       await tx`
         update logistics.delivery_assignments set status = 'released', ended_at = now(), release_reason = 'arrival_timeout'
-        where delivery_id = \${d.id} and driver_id = \${d.driver_id} and status = 'accepted'`;
+        where delivery_id = ${d.id} and driver_id = ${d.driver_id} and status = 'accepted'`;
       await transition(tx, d.id, "unassign", { status: "searching_for_driver", assignedDriverId: null, assignedVehicleId: null }, "rider_arrival_timeout");
       await tx`
         insert into logistics.delivery_events (delivery_id, organization_id, kind, actor_type, actor_id, detail)
-        values (\${d.id}, \${d.organization_id}, 'rider_arrival_missed', 'system', null, 'Rider did not confirm arrival within 30 minutes')`;
+        values (${d.id}, ${d.organization_id}, 'rider_arrival_missed', 'system', null, 'Rider did not confirm arrival within 30 minutes')`;
       const eventId = await emitEvent(tx, { type: "delivery.rider_arrival_timeout", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference: d.reference, previousDriverId: d.driver_id } });
       const [customer] = await tx<{ user_id: string }[]>`
         select c.user_id from logistics.deliveries d
         join commerce.fulfillments f on f.id = d.fulfillment_id
         join commerce.orders o on o.id = f.order_id
         join identity.customers c on c.id = o.customer_id
-        where d.id = \${d.id}`;
+        where d.id = ${d.id}`;
       if (customer) {
-        await queuePush(tx, { userIds: [customer.user_id], template: "delivery.rider_arrival_timeout", sourceEventId: eventId, message: { title: "Finding another rider", body: "The previous rider did not arrive in time. We're looking for another rider now.", url: `/orders/\${d.reference}` } });
+        await queuePush(tx, { userIds: [customer.user_id], template: "delivery.rider_arrival_timeout", sourceEventId: eventId, message: { title: "Finding another rider", body: "The previous rider did not arrive in time. We're looking for another rider now.", url: `/orders/${d.reference}` } });
       }
       await offerToNearest(tx, d.id);
       expired += 1;
