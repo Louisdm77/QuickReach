@@ -10,7 +10,7 @@ import {
   confirmDropoff,
   confirmPickup,
   confirmReturn,
-  requestFreshDropoffCode,
+  requestFreshVerificationCode,
   declineJob,
 
   RELEASE_REASONS,
@@ -76,9 +76,9 @@ export async function confirmPickupAction(_prev: FormState, form: FormData): Pro
   return run("rider_confirm_pickup", (actor, rid) => confirmPickup(actor, reference(form), code, rid), "Package collected. Head to the customer.");
 }
 
-export async function requestFreshDropoffCodeAction(_prev: FormState, form: FormData): Promise<FormState> {
+export async function requestFreshVerificationCodeAction(_prev: FormState, form: FormData): Promise<FormState> {
   const ref = reference(form);
-  const result = await run("rider_request_fresh_dropoff_code", (actor, rid) => requestFreshDropoffCode(actor, ref, rid), "A new delivery code has been sent to the customer.");
+  const result = await run("rider_request_fresh_verification_code", (actor, rid) => requestFreshVerificationCode(actor, ref, rid), "A replacement verification code has been requested.");
   if (result.ok) sendTextsSoon();
   return result;
 }
