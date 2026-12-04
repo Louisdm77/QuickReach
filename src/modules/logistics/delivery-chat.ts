@@ -54,19 +54,20 @@ export async function sendDeliveryChatMessage(actor: Actor, reference: string, r
   const body = rawBody.trim();
   if (body.length < 1 || body.length > 2000) throw ValidationError("delivery.chat_message", "Write a message of up to 2,000 characters.");
   const delivery = await authorizeChat(actor, reference);
-  return withTransaction({ actorId: actor.userId, actorType: actor.driverId ? "driver" : "user", requestId }, async (tx) => {
+  const isSender = actor.userId === delivery.sender_user_id;
+  return withTransaction({ actorId: actor.userId, actorType: !isSender && actor.driverId ? "driver" : "user", requestId }, async (tx) => {
     const [locked] = await tx<{ status: string; assigned_driver_id: string | null }[]>`
       select status, assigned_driver_id from logistics.deliveries where id = ${delivery.id} for update`;
     if (!locked || !["assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning"].includes(locked.status)) {
       throw new AppError("forbidden", "delivery.chat_closed", "This delivery chat is closed.");
     }
-    if (actor.driverId && locked.assigned_driver_id !== actor.driverId) throw NotFoundError("delivery");
+    if (!isSender && actor.driverId && locked.assigned_driver_id !== actor.driverId) throw NotFoundError("delivery");
     const [message] = await tx<DeliveryChatMessage[]>`
       insert into logistics.delivery_chat_messages (delivery_id, sender_user_id, body)
       values (${delivery.id}, ${actor.userId}, ${body})
       returning id, sender_user_id as "senderUserId", body, created_at as "createdAt"`;
     const eventId = await emitEvent(tx, { type: "delivery.chat_message", aggregateType: "delivery", aggregateId: delivery.id, organizationId: delivery.organization_id, payload: { reference, senderUserId: actor.userId } });
-    const recipientUserId = actor.userId === delivery.sender_user_id ? delivery.driver_user_id : delivery.sender_user_id;
+    const recipientUserId = isSender ? delivery.driver_user_id : delivery.sender_user_id;
     if (recipientUserId) await queuePush(tx, { userIds: [recipientUserId], template: "delivery.chat_message", sourceEventId: eventId, message: { title: "New delivery message", body: body.length > 120 ? `${body.slice(0, 117)}...` : body, url: "/" } });
     return message!;
   });
