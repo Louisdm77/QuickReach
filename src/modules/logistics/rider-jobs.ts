@@ -375,7 +375,7 @@ export async function requestRiderReassignment(actor: Actor, reference: string, 
       join commerce.orders o on o.id = f.order_id join identity.customers c on c.id = o.customer_id
       join logistics.delivery_assignments a on a.delivery_id = d.id and a.status = 'accepted' where d.id = ${d.id}`;
     if (!owner || owner.customer_id !== actor.customerId) throw NotFoundError("delivery");
-    if (d.status !== "assigned" && d.status !== "at_pickup") throw ConflictError("delivery.reassignment_unavailable", "A replacement rider can only be requested before the package is collected.");
+    if (d.status !== "assigned") throw ConflictError("delivery.reassignment_unavailable", "The rider has already reached the pickup or the package has been collected. A replacement is no longer available.");
     if (owner.accepted_at && owner.accepted_at.getTime() > Date.now() - 10 * 60_000) throw ConflictError("delivery.reassignment_too_soon", "Please give the rider up to 10 minutes to start the journey. You can request another rider after that.");
     const driverId = d.assigned_driver_id;
     if (!driverId) throw ConflictError("delivery.no_assigned_rider", "There isn't a rider to replace.");
