@@ -57,13 +57,13 @@ export const getActor = cache(async (): Promise<Actor | null> => {
 export type Profile = { displayName: string; email: string | null; phone: string | null; status: string };
 
 export const getProfile = cache(async (userId: string): Promise<Profile | null> => {
-  const rows = await db()<{ display_name: string; email: string | null; phone: string | null; status: string }[]>\
-    \`select display_name, email::text as email, phone_e164 as phone, status from identity.users where id = \${userId}\`;
+  const rows = await db()<{ display_name: string; email: string | null; phone: string | null; status: string }[]>`
+    select display_name, email::text as email, phone_e164 as phone, status from identity.users where id = ${userId}`;
   const row = rows[0];
   return row ? { displayName: row.display_name, email: row.email, phone: row.phone, status: row.status } : null;
 });
 
-const signInPath = (next: string) => \`/sign-in?next=\${encodeURIComponent(next)}\`;
+const signInPath = (next: string) => `/sign-in?next=${encodeURIComponent(next)}`;
 
 /** Pages that need any signed-in user. */
 export async function requireSession(nextPath: string): Promise<Session> {
@@ -98,7 +98,7 @@ export async function requirePlatformStaff(
     const supabase = await supabaseServer();
     const { data } = await supabase.auth.mfa.listFactors();
     const hasVerifiedTotp = (data?.totp ?? []).some((f) => f.status === "verified");
-    redirect(\`\${hasVerifiedTotp ? "/mfa/verify" : "/mfa/setup"}?next=\${encodeURIComponent(nextPath)}\` as Route);
+    redirect(`${hasVerifiedTotp ? "/mfa/verify" : "/mfa/setup"}?next=${encodeURIComponent(nextPath)}` as Route);
   }
   return { session, actor };
 }
