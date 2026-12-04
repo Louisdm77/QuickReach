@@ -38,7 +38,9 @@ export type Person = {
   deliveries: number;
 };
 
-export type PeopleFilter = { q?: string | null; role?: PersonRole | null };
+export type PersonStatus = "active" | "suspended";
+export type PeopleFilter = { q?: string | null; role?: PersonRole | null; status?: PersonStatus | null };
+export type PeopleStatusCounts = Record<PersonStatus, number>;
 export const PEOPLE_PAGE_SIZE = 50;
 const EXPORT_MAX = 50_000;
 
@@ -59,6 +61,7 @@ async function query(filter: PeopleFilter, limit: number, offset: number): Promi
   const { text, phone } = searchTerms(filter.q);
   const like = text ? `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
   const role = filter.role && filter.role in PERSON_ROLES ? filter.role : null;
+  const status = filter.status === "active" || filter.status === "suspended" ? filter.status : null;
   const rows = await sql<(Omit<Person, "orders" | "sends" | "deliveries"> & { orders: number; sends: number; deliveries: number; total: number })[]>`
     with people as (
       select u.id, u.display_name as name, u.email::text as email, u.phone_e164 as phone, u.status, u.created_at as "joinedAt",
@@ -70,6 +73,7 @@ async function query(filter: PeopleFilter, limit: number, offset: number): Promi
           else 'none' end as role
       from identity.users u
       where u.status <> 'deleted'
+        and (${status}::text is null or u.status = ${status})
         and (${like}::text is null or u.display_name ilike ${like} or u.email::text ilike ${like} or u.phone_e164 like ${phone ? `%${phone}%` : null})
     )
     select p.*, count(*) over ()::int as total,
@@ -105,6 +109,16 @@ export async function listPeople(actor: Actor, filter: PeopleFilter, page = 1): 
   return { people: rows, total, page: safePage, pages: Math.max(1, Math.ceil(total / PEOPLE_PAGE_SIZE)) };
 }
 
+/** Status totals make suspended accounts discoverable without paging through everyone. */
+export async function countPeopleStatuses(actor: Actor): Promise<PeopleStatusCounts> {
+  requireViewer(actor);
+  const rows = await db()<{ status: PersonStatus; n: number }[]>`
+    select status, count(*)::int as n from identity.users
+    where status in ('active', 'suspended') group by status`;
+  const counts: PeopleStatusCounts = { active: 0, suspended: 0 };
+  for (const row of rows) counts[row.status] = row.n;
+  return counts;
+}
 /** Everyone matching the filter, for the spreadsheet download. Recorded in the audit log. */
 export async function exportPeople(actor: Actor, filter: PeopleFilter, requestId: string): Promise<Person[]> {
   requireViewer(actor);
@@ -116,7 +130,7 @@ export async function exportPeople(actor: Actor, filter: PeopleFilter, requestId
       action: "people.exported",
       resourceType: "people_list",
       resourceId: actor.userId,
-      after: { count: rows.length, search: filter.q ?? null, role: filter.role ?? null },
+      after: { count: rows.length, search: filter.q ?? null, role: filter.role ?? null, status: filter.status ?? null },
     }),
   );
   return rows;
