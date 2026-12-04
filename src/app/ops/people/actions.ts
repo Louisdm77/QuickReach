@@ -7,10 +7,9 @@ import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText } from "../../_lib/form-state";
 
 export async function setAccountStatusAction(userId: string, status: ManagedAccountStatus, _prev: FormState, form: FormData): Promise<FormState> {
-  // Re-run the page guard at action time. If the user's aal2 assurance has
-  // expired since the page loaded, this redirects them through MFA verification
-  // and back to the People page instead of returning an error with no code field.
-  const { actor } = await requirePlatformStaff("/ops/people");
+  // Require a recent second factor, not merely an AAL2 session. The AAL2
+  // claim can remain valid after the 15-minute step-up window has expired.
+  const { actor } = await requirePlatformStaff("/ops/people", { requireRecentMfa: true });
   if (status !== "active" && status !== "suspended") return { error: "Invalid account status." };
   try {
     await setAccountStatus(actor, userId, status, formText(form, "reason"), await currentRequestId());

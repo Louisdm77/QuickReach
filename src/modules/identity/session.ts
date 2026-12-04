@@ -2,7 +2,7 @@ import type { Route } from "next";
 import "server-only";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
-import type { Actor } from "@/modules/access";
+import { STEP_UP_MAX_AGE_MS, type Actor } from "@/modules/access";
 import { db } from "@/platform/db";
 import { AppError } from "@/platform/errors";
 import { AuthDeadlineError, supabaseServer, withinDeadline } from "@/platform/supabase";
@@ -79,13 +79,22 @@ export async function requireSession(nextPath: string): Promise<Session> {
  * AND a second factor in this session (constitution section 36: MFA for
  * privileged users). People without a role get a plain 404, so the admin area
  * does not even reveal that it exists.
+ *
+ * Sensitive actions can additionally require a recent second factor. AAL2
+ * alone is not enough: Supabase keeps the session at AAL2 after our 15-minute
+ * step-up window has expired.
  */
-export async function requirePlatformStaff(nextPath: string): Promise<{ session: Session; actor: Actor }> {
+export async function requirePlatformStaff(
+  nextPath: string,
+  options: { requireRecentMfa?: boolean } = {},
+): Promise<{ session: Session; actor: Actor }> {
   const session = await requireSession(nextPath);
   const actor = await getActor();
   if (!actor || actor.platformRoles.length === 0) notFound();
 
-  if (session.assuranceLevel !== "aal2") {
+  const mfaAge = actor.mfaVerifiedAt === null ? Number.POSITIVE_INFINITY : Date.now() - actor.mfaVerifiedAt.getTime();
+  const recentMfaRequired = options.requireRecentMfa === true && (mfaAge < 0 || mfaAge > STEP_UP_MAX_AGE_MS);
+  if (session.assuranceLevel !== "aal2" || recentMfaRequired) {
     const supabase = await supabaseServer();
     const { data } = await supabase.auth.mfa.listFactors();
     const hasVerifiedTotp = (data?.totp ?? []).some((f) => f.status === "verified");
