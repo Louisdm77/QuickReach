@@ -4,6 +4,7 @@ import { db, type Tx, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { AppError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 import { recordRiderEarning } from "@/modules/payments/server";
+import { queueSms } from "@/modules/notifications/server";
 import { type CurrencyCode, money, type MoneyDto } from "@/platform/money";
 import type { DeliveryStatus } from "./delivery-machine";
 import { sendRefundAfterCancel, settleOnCancel } from "./delivery-payment";
@@ -12,6 +13,7 @@ import { type CancelledBy, notifyPickedUp, pushDeliveryStage, pushRiderJobCancel
 import { MISSED_REASONS, type MissedReason, returnAllowedAt } from "./missed";
 import { onOrderDelivered, onOrderPickedUp, onOrderReturned } from "./order-deliveries";
 import { type Locked, lockDelivery, transition } from "./transitions";
+import { newHandoverCode } from "./codes";
 
 /**
  * The rider side of a delivery: approved riders go online, are offered jobs
@@ -434,6 +436,88 @@ export async function confirmDropoff(actor: Actor, reference: string, code: stri
   return { pay: row?.pay != null ? { amount_minor: row.pay.toString(), currency: row.currency as CurrencyCode } : null };
 }
 
+/**
+ * Recover a locked customer handover code without releasing the job.
+ * Only the currently assigned rider can do this, and the customer receives
+ * the replacement through the existing delivery SMS template.
+ */
+export async function requestFreshDropoffCode(actor: Actor, reference: string, requestId: string): Promise<void> {
+  const driverId = requireRiderId(actor);
+  await withTransaction({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
+    const d = await lockOwnJob(tx, actor, reference);
+    if (d.status !== "picked_up" && d.status !== "in_transit" && d.status !== "failed") {
+      throw ConflictError("job.code_recovery_wrong_step", "A new customer delivery code can only be requested after pickup.");
+    }
+
+    const [codes] = await tx`
+      select dropoff_attempts from logistics.delivery_codes where delivery_id = ${d.id} for update`;
+    if (!codes) throw new AppError("internal", "job.code_missing", "This job has no delivery code. Contact Deliverr.");
+    if (codes.dropoff_attempts < MAX_CODE_ATTEMPTS) {
+      throw ConflictError("job.code_not_locked", "The delivery code is not locked. You can still enter the code the customer has.");
+    }
+
+    // Both limits are stored in Postgres, so they apply across app instances.
+    // Any error rolls back the reservations as well as the code update.
+    const [hourly] = await tx`
+      insert into platform.rate_limit_buckets (scope, subject_id, window_started_at, request_count, expires_at)
+      values ('delivery_code_resend_hourly', ${d.id}, now(), 1, now() + interval '1 hour')
+      on conflict (scope, subject_id) do update
+        set window_started_at = case when platform.rate_limit_buckets.expires_at <= now() then now() else platform.rate_limit_buckets.window_started_at end,
+            request_count = case when platform.rate_limit_buckets.expires_at <= now() then 1 else platform.rate_limit_buckets.request_count + 1 end,
+            expires_at = case when platform.rate_limit_buckets.expires_at <= now() then now() + interval '1 hour' else platform.rate_limit_buckets.expires_at end
+      returning request_count`;
+    if ((hourly?.request_count ?? 0) > 3) {
+      throw ConflictError("job.code_resend_limit", "You've requested several new codes. Please wait before trying again.");
+    }
+
+    const [cooldown] = await tx`
+      insert into platform.rate_limit_buckets (scope, subject_id, window_started_at, request_count, expires_at)
+      values ('delivery_code_resend_cooldown', ${d.id}, now(), 1, now() + interval '60 seconds')
+      on conflict (scope, subject_id) do update
+        set window_started_at = now(), request_count = 1, expires_at = now() + interval '60 seconds'
+      where platform.rate_limit_buckets.expires_at <= now()
+      returning subject_id`;
+    if (!cooldown) {
+      throw ConflictError("job.code_resend_cooldown", "Please wait 60 seconds before requesting another code.");
+    }
+
+    const newCode = newHandoverCode();
+    await tx`
+      update logistics.delivery_codes
+      set dropoff_code = ${newCode}, dropoff_attempts = 0
+      where delivery_id = ${d.id}`;
+
+    const [recipient] = await tx`
+      select s.contact_phone_e164 as phone, d.organization_id
+      from logistics.deliveries d
+      join logistics.delivery_stops s on s.delivery_id = d.id and s.kind = 'dropoff'
+      where d.id = ${d.id}`;
+    if (!recipient?.phone) {
+      throw new AppError("conflict", "job.recipient_phone_missing", "We can't text the customer. Contact Deliverr for help.");
+    }
+
+    const eventId = await emitEvent(tx, {
+      type: "delivery.dropoff_code_reissued",
+      aggregateType: "delivery",
+      aggregateId: d.id,
+      organizationId: d.organization_id,
+      payload: { reference, requestedByDriverId: driverId },
+    });
+    await queueSms(tx, {
+      template: "delivery.customer_on_the_way",
+      phone: recipient.phone,
+      organizationId: recipient.organization_id,
+      sourceEventId: eventId,
+      variables: { deliveryId: d.id },
+    });
+    await recordAudit(tx, {
+      actorId: actor.userId, actorType: "driver", organizationId: d.organization_id,
+      action: "delivery.dropoff_code_reissued_by_rider", resourceType: "delivery", resourceId: d.id,
+      before: { dropoffAttempts: codes.dropoff_attempts },
+      after: { dropoffAttempts: 0, notificationQueued: true },
+    });
+  });
+}
 // ------------------------------------------------- couldn't deliver: return
 
 /**
