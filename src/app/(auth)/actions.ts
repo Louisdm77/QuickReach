@@ -11,7 +11,7 @@ import {
   signUpSchema,
   totpCodeSchema,
 } from "@/modules/identity";
-import { getSession } from "@/modules/identity/server";
+import { getProfile, getSession } from "@/modules/identity/server";
 import { coreEnv } from "@/platform/config/env";
 import { logger } from "@/platform/logging";
 import { supabaseServer } from "@/platform/supabase";
@@ -88,6 +88,17 @@ export async function signInAction(_prev: FormState, form: FormData): Promise<Fo
     if (error.code === "email_not_confirmed") return { error: "Please confirm your email first. Check your inbox for the link.", values };
     if (error.status === 429) return { error: "Too many attempts. Please wait a few minutes and try again.", values };
     return { error: "That email and password don't match an account.", values };
+  }
+  const session = await getSession();
+  const profile = session ? await getProfile(session.userId) : null;
+  if (!profile || profile.status !== "active") {
+    await supabase.auth.signOut({ scope: "local" });
+    return {
+      error: profile?.status === "suspended"
+        ? "Your Deliverr account has been suspended. You cannot sign in while this suspension is active. Please contact Deliverr support if you believe this is a mistake."
+        : "This account is not available. Please contact Deliverr support.",
+      values,
+    };
   }
   redirect(safeNextPath(text(form, "next")) as Route);
 }
