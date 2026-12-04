@@ -392,7 +392,7 @@ export async function requestRiderReassignment(actor: Actor, reference: string, 
     await transition(tx, d.id, "unassign", { status: "searching_for_driver", assignedDriverId: null, assignedVehicleId: null }, "customer_reassignment");
     await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.customer_requested_reassignment", resourceType: "delivery", resourceId: d.id, before: { driverId, onWayAt: owner.on_way_at }, after: { status: "searching_for_driver" } });
     const eventId = await emitEvent(tx, { type: "delivery.customer_requested_reassignment", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, previousDriverId: driverId } });
-    await queuePush(tx, { userIds: [owner.user_id], template: "delivery.rider_reassigned", sourceEventId: eventId, message: { title: "Finding another rider", body: "We've released the previous rider and are looking for another rider for your order.", url: `/orders/${reference}` } });
+    await queuePush(tx, { userIds: [owner.user_id], template: "delivery.rider_reassigned", sourceEventId: eventId, message: { title: "Finding another rider", body: "We've released the previous rider and are looking for another rider for your order.", url: "/" } });
     await offerToNearest(tx, d.id);
   });
 }
