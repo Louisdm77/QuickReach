@@ -7,7 +7,7 @@ import type { FormState } from "../../_lib/form-state";
 type Action = (prev: FormState, form: FormData) => Promise<FormState>;
 
 export function AccountStatusForm({ action, status }: { action: Action; status: "active" | "suspended" }) {
-  const [state, formAction, pending] = useActionState(action, {} as FormState);
+  const [state, formAction] = useActionState(action, {} as FormState);
   const suspending = status === "active";
   return (
     <form action={formAction} className="flex min-w-48 flex-col gap-2">
@@ -19,7 +19,7 @@ export function AccountStatusForm({ action, status }: { action: Action; status: 
           className="min-w-48 rounded-[var(--radius-md)] border border-border bg-bg px-2 py-1.5 text-sm"
           placeholder={suspending ? "Why is this account being suspended?" : "Why is access being restored?"} />
       </label>
-      <SubmitButton pendingLabel="Saving..." variant={suspending ? "danger" : "secondary"} disabled={pending}>
+      <SubmitButton pendingLabel="Saving..." variant={suspending ? "danger" : "secondary"}>
         {suspending ? "Suspend account" : "Reinstate account"}
       </SubmitButton>
     </form>
