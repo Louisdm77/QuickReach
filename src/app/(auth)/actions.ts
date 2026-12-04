@@ -71,8 +71,11 @@ export async function signUpAction(_prev: FormState, form: FormData): Promise<Fo
   }
   // When email confirmation is switched off (test environments), the person is signed in straight away.
   if (data.session) redirect(first as Route);
-  // Same message whether or not the address already had an account.
-  return { message: "Check your email for a link to confirm your address. The link works in this browser only." };
+  // Supabase intentionally obscures existing accounts to prevent account enumeration.
+  // Give the same useful next steps for both new and already-registered addresses.
+  return {
+    message: "If this is a new account, check your inbox for a confirmation link. If you already have an account, sign in or reset your password. If no email arrives, try either option below.",
+  };
 }
 
 // ------------------------------------------------------------------ sign in
