@@ -31,11 +31,13 @@ export async function alertFreeRiders(tx: Tx, deliveryId: string, sourceEventId:
     join logistics.delivery_stops p on p.delivery_id = d.id and p.kind = 'pickup'
     where d.id = ${deliveryId}`;
   if (!d) return;
-  const riders = await tx<{ user_id: string; phone: string }[]>`
+  // Rider eligibility must not depend on having a phone number: push job offers
+  // are independent of SMS delivery. Keep the phone nullable for the SMS step.
+  const riders = await tx<{ user_id: string; phone: string | null }[]>`
     select dr.user_id, dr.contact_phone_e164 as phone
     from fleet.drivers dr
     join fleet.driver_availability a on a.driver_id = dr.id and a.state = 'online'
-    where dr.status = 'active' and dr.home_city_id = ${d.city_id} and dr.contact_phone_e164 is not null
+    where dr.status = 'active' and dr.home_city_id = ${d.city_id}
       and not exists (select 1 from logistics.deliveries j where j.assigned_driver_id = dr.id
                       and j.status in ('assigned', 'at_pickup', 'picked_up', 'in_transit', 'failed', 'returning'))
       and not exists (select 1 from engagement.notifications n where n.recipient_user_id = dr.user_id
@@ -44,6 +46,7 @@ export async function alertFreeRiders(tx: Tx, deliveryId: string, sourceEventId:
                       and a.status in ('released', 'declined'))
     limit 50`;
   for (const r of riders) {
+    if (!r.phone) continue;
     await queueSms(tx, { template: "rider.new_job", phone: r.phone, userId: r.user_id, sourceEventId, variables: { area: d.area ?? d.line1 } });
   }
   await queuePush(tx, {
