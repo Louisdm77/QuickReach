@@ -1,9 +1,12 @@
 import type { Metadata, Route } from "next";
 import Link from "next/link";
 import { getActor } from "@/modules/identity/server";
+import { platformCityScope } from "@/modules/access";
 import { countPeople, listPeople, PERSON_ROLES, type PersonRole } from "@/modules/operations/server";
 import { formatPhoneNational } from "@/platform/phone";
 import { buttonClasses, Card } from "@/ui";
+import { setAccountStatusAction } from "./actions";
+import { AccountStatusForm } from "./account-status-form";
 
 export const metadata: Metadata = { title: "People" };
 
@@ -30,6 +33,7 @@ function link(params: { q?: string; role?: PersonRole | null; page?: number }): 
 export default async function OpsPeoplePage({ searchParams }: PageProps<"/ops/people">) {
   const actor = await getActor();
   if (!actor) return null;
+  const canManageAccounts = platformCityScope(actor, "platform.users.manage") === "all";
   const params = await searchParams;
   const q = typeof params.q === "string" ? params.q.slice(0, 80) : "";
   const role = typeof params.role === "string" && params.role in PERSON_ROLES ? (params.role as PersonRole) : null;
@@ -117,6 +121,12 @@ export default async function OpsPeoplePage({ searchParams }: PageProps<"/ops/pe
                 )}
                 {p.role === "rider" && <span>{p.deliveries} delivered</span>}
                 {p.role === "business" && <span>{p.deliveries} {p.deliveries === 1 ? "delivery" : "deliveries"}</span>}
+                {canManageAccounts && (p.status === "active" || p.status === "suspended") && (
+                  <AccountStatusForm
+                    status={p.status}
+                    action={setAccountStatusAction.bind(null, p.id, p.status === "active" ? "suspended" : "active")}
+                  />
+                )}
               </div>
             </li>
           ))}

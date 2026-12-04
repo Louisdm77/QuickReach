@@ -77,6 +77,10 @@ describe("platform staff", () => {
     const admin: Actor = { ...base, platformRoles: [{ role: "super_admin", cityIds: null }] };
     expect(decide(admin, "platform.drivers.verify", {}).allowed).toBe(true);
     expect(decide(admin, "platform.roles.manage", {}, NOW).allowed).toBe(false);
+    expect(decide(admin, "platform.users.manage", {}, NOW).allowed).toBe(false);
+    expect(decide({ ...admin, mfaVerifiedAt: NOW }, "platform.users.manage", {}, NOW).allowed).toBe(true);
+    const opsManager: Actor = { ...base, platformRoles: [{ role: "ops_manager", cityIds: null }], mfaVerifiedAt: NOW };
+    expect(decide(opsManager, "platform.users.manage", {}, NOW).allowed).toBe(false);
     expect(decide({ ...admin, mfaVerifiedAt: NOW }, "platform.roles.manage", {}, NOW).allowed).toBe(true);
   });
 });
