@@ -8,6 +8,7 @@ import {
   acceptJobAction,
   arriveAtPickupAction,
   confirmDropoffAction,
+  requestFreshVerificationCodeAction,
   confirmPickupAction,
   confirmReturnAction,
   declineJobAction,
@@ -209,9 +210,18 @@ function ActiveJob({ job }: { job: RiderJob }) {
             <ActionButton action={arriveAtPickupAction} hidden={{ reference: job.reference }} label="I've arrived at pickup" pendingLabel="Saving..." variant="secondary" />
           )}
           {locked ? (
-            <Alert tone="danger" title="Job locked">
-              Too many wrong codes. Call Deliverr to continue.
-            </Alert>
+            <div className="flex flex-col gap-3">
+              <Alert tone="danger" title="Pickup code locked">
+                Too many incorrect codes were entered. Keep the package safe. You can request a replacement pickup code for the business here.
+              </Alert>
+              <ActionButton
+                action={requestFreshVerificationCodeAction}
+                hidden={{ reference: job.reference }}
+                label="Send a replacement pickup code to the business"
+                pendingLabel="Requesting replacement code..."
+                variant="accent"
+              />
+            </div>
           ) : (
             <Card>
               <CodeForm
@@ -240,9 +250,18 @@ function ActiveJob({ job }: { job: RiderJob }) {
             className="h-56"
           />
           {locked ? (
-            <Alert tone="danger" title="Job locked">
-              Too many wrong codes. Keep the package safe and call Deliverr.
-            </Alert>
+            <div className="flex flex-col gap-3">
+              <Alert tone="danger" title="Delivery code locked">
+                Too many incorrect codes were entered. Keep the package safe. You can request a replacement code for the customer here.
+              </Alert>
+              <ActionButton
+                action={requestFreshVerificationCodeAction}
+                hidden={{ reference: job.reference }}
+                label="Send a replacement code to the customer"
+                pendingLabel="Requesting replacement code..."
+                variant="accent"
+              />
+            </div>
           ) : (
             <Card>
               <CodeForm
@@ -310,9 +329,18 @@ function ReturningJob({ job }: { job: RiderJob }) {
         className="h-48"
       />
       {locked ? (
-        <Alert tone="danger" title="Job locked">
-          Too many wrong codes. Keep the package safe and call Deliverr.
-        </Alert>
+        <div className="flex flex-col gap-3">
+          <Alert tone="danger" title="Return code locked">
+            Too many incorrect codes were entered. Keep the package safe. You can request a replacement pickup code here.
+          </Alert>
+          <ActionButton
+            action={requestFreshVerificationCodeAction}
+            hidden={{ reference: job.reference }}
+            label="Send a replacement pickup code"
+            pendingLabel="Requesting replacement code..."
+            variant="accent"
+          />
+        </div>
       ) : (
         <Card>
           <CodeForm

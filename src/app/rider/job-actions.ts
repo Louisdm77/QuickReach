@@ -10,6 +10,7 @@ import {
   confirmDropoff,
   confirmPickup,
   confirmReturn,
+  requestFreshVerificationCode,
   declineJob,
 
   RELEASE_REASONS,
@@ -75,6 +76,12 @@ export async function confirmPickupAction(_prev: FormState, form: FormData): Pro
   return run("rider_confirm_pickup", (actor, rid) => confirmPickup(actor, reference(form), code, rid), "Package collected. Head to the customer.");
 }
 
+export async function requestFreshVerificationCodeAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const ref = reference(form);
+  const result = await run("rider_request_fresh_verification_code", (actor, rid) => requestFreshVerificationCode(actor, ref, rid), "A replacement verification code has been requested.");
+  if (result.ok) sendTextsSoon();
+  return result;
+}
 export async function confirmDropoffAction(_prev: FormState, form: FormData): Promise<FormState> {
   const code = readCode(form);
   if (!code) return { fieldErrors: { code: "Enter the 4-digit delivery code." } };
