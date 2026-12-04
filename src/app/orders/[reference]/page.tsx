@@ -18,6 +18,7 @@ import { CodeBox } from "../../_components/tracking-parts";
 import { rateOrderAction } from "../../_lib/rating-actions";
 import { sendTextsSoon } from "../../_lib/send-texts";
 import { payOrderAgainAction } from "../../shop/actions";
+import { requestRiderReassignmentAction } from "../actions";
 
 export const metadata: Metadata = { title: "Your order" };
 
@@ -77,6 +78,13 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
             <ActionButton action={payOrderAgainAction} hidden={{ reference: order.reference }} label={`Pay ${format(fromDto(order.total))}`} pendingLabel="Opening payment..." />
             <p className="text-sm text-fg-muted">Orders not paid within an hour are cancelled automatically.</p>
           </>
+        )}
+        {order.stage === "rider_to_shop" && order.riderOnWayAt && <Alert tone="info">Your rider has confirmed they are on the way to the pickup.</Alert>}
+        {order.stage === "rider_to_shop" && order.riderAcceptedAt && Date.now() >= order.riderAcceptedAt.getTime() + 10 * 60_000 && (
+          <div className="flex flex-col gap-2">
+            <Alert tone="warning" title="Rider taking too long?">If the rider has not reached the pickup, you can ask us to find someone else. This option is available after 10 minutes and before the package is collected.</Alert>
+            <ActionButton action={requestRiderReassignmentAction} hidden={{ reference: order.deliveryReference ?? "" }} label="Find another rider" pendingLabel="Finding another rider..." variant="secondary" />
+          </div>
         )}
         {order.stage === "rider_waiting" && (
           <Alert tone="warning" title="Your rider is at your address">
