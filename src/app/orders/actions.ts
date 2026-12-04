@@ -10,7 +10,7 @@ export async function requestRiderReassignmentAction(_prev: FormState, form: For
   const actor = await getActor().catch(() => null);
   if (!actor) return { error: "Please sign in again." };
   const reference = String(form.get("reference") ?? "").trim().toUpperCase();
-  if (!/^QR-[2-9A-HJKMNP-Z]{7}$/.test(reference)) return { error: "This order reference is invalid." };
+  if (!/^QD-[2-9A-HJKMNP-Z]{7}$/.test(reference)) return { error: "This order reference is invalid." };
   try {
     await requestRiderReassignment(actor, reference, await currentRequestId());
     revalidatePath(`/orders/${reference}`);
