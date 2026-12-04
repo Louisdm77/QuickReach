@@ -4,7 +4,7 @@ import { db, type Tx, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { AppError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 import { recordRiderEarning } from "@/modules/payments/server";
-import { queueSms } from "@/modules/notifications/server";
+import { queuePush, queueSms } from "@/modules/notifications/server";
 import { type CurrencyCode, money, type MoneyDto } from "@/platform/money";
 import type { DeliveryStatus } from "./delivery-machine";
 import { sendRefundAfterCancel, settleOnCancel } from "./delivery-payment";
