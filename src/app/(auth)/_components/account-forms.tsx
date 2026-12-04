@@ -30,7 +30,16 @@ export function SignInForm({ next }: { next: string }) {
 
 export function SignUpForm({ role }: { role: string }) {
   const [state, action] = useActionState(signUpAction, initial);
-  if (state.message) return <Alert tone="success" title="Almost done">{state.message}</Alert>;
+  if (state.message) return (
+    <div className="flex flex-col gap-3">
+      <Alert tone="success" title="Next step">{state.message}</Alert>
+      <p className="text-sm text-fg-muted">
+        <Link href="/sign-in" className="font-semibold text-primary underline-offset-4 hover:underline">Sign in</Link>
+        {" "}or{" "}
+        <Link href="/forgot-password" className="font-semibold text-primary underline-offset-4 hover:underline">reset your password</Link>.
+      </p>
+    </div>
+  );
   return (
     <form action={action} className="flex flex-col gap-4" noValidate>
       <input type="hidden" name="role" value={role} />
@@ -68,6 +77,11 @@ export function SignUpForm({ role }: { role: string }) {
         <Link href="/sign-in" className="text-primary underline-offset-4 hover:underline">
           Sign in
         </Link>
+        {" "}or{" "}
+        <Link href="/forgot-password" className="text-primary underline-offset-4 hover:underline">
+          reset your password
+        </Link>
+        .
       </p>
     </form>
   );
