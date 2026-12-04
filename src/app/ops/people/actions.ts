@@ -1,16 +1,16 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getActor, getSession } from "@/modules/identity/server";
+import { requirePlatformStaff } from "@/modules/identity/server";
 import { setAccountStatus, type ManagedAccountStatus } from "@/modules/operations/server";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText } from "../../_lib/form-state";
 
 export async function setAccountStatusAction(userId: string, status: ManagedAccountStatus, _prev: FormState, form: FormData): Promise<FormState> {
-  const session = await getSession();
-  if (!session || session.assuranceLevel !== "aal2") return { error: "Your session has expired. Sign in again." };
-  const actor = await getActor();
-  if (!actor || actor.platformRoles.length === 0) return { error: "Your session has expired. Sign in again." };
+  // Re-run the page guard at action time. If the user's aal2 assurance has
+  // expired since the page loaded, this redirects them through MFA verification
+  // and back to the People page instead of returning an error with no code field.
+  const { actor } = await requirePlatformStaff("/ops/people");
   if (status !== "active" && status !== "suspended") return { error: "Invalid account status." };
   try {
     await setAccountStatus(actor, userId, status, formText(form, "reason"), await currentRequestId());
