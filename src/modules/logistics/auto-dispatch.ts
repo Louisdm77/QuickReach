@@ -278,7 +278,7 @@ export async function expireLateRiderArrivals(requestId: string, limit = 25): Pr
         left join logistics.delivery_requests request on request.id = d.delivery_request_id
         where d.id = ${d.id}`;
       if (customer) {
-        await queuePush(tx, { userIds: [customer.user_id], template: "delivery.rider_arrival_timeout", sourceEventId: eventId, message: { title: "Finding another rider", body: "The previous rider did not arrive in time. We're looking for another rider now.", url: `/orders/${d.reference}` } });
+        await queuePush(tx, { userIds: [customer.user_id], template: "delivery.rider_arrival_timeout", sourceEventId: eventId, message: { title: "Finding another rider", body: "The previous rider did not arrive in time. We're looking for another rider now.", url: "/" } });
       }
       await offerToNearest(tx, d.id);
       expired += 1;
