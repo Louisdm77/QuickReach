@@ -38,7 +38,7 @@ export type Person = {
   deliveries: number;
 };
 
-export type PeopleFilter = { q?: string | null; role?: PersonRole | null };
+export type PeopleFilter = { q?: string | null; role?: PersonRole | null; status?: "active" | "suspended" | null };
 export const PEOPLE_PAGE_SIZE = 50;
 const EXPORT_MAX = 50_000;
 
@@ -59,6 +59,7 @@ async function query(filter: PeopleFilter, limit: number, offset: number): Promi
   const { text, phone } = searchTerms(filter.q);
   const like = text ? `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
   const role = filter.role && filter.role in PERSON_ROLES ? filter.role : null;
+  const status = filter.status === "active" || filter.status === "suspended" ? filter.status : null;
   const rows = await sql<(Omit<Person, "orders" | "sends" | "deliveries"> & { orders: number; sends: number; deliveries: number; total: number })[]>`
     with people as (
       select u.id, u.display_name as name, u.email::text as email, u.phone_e164 as phone, u.status, u.created_at as "joinedAt",
@@ -91,7 +92,8 @@ async function query(filter: PeopleFilter, limit: number, offset: number): Promi
                               where m.user_id = p.id and m.status = 'active')
         else 0 end as deliveries
     from people p
-    where ${role}::text is null or p.role = ${role}
+    where (${role}::text is null or p.role = ${role})
+      and (${status}::text is null or p.status = ${status})
     order by p."joinedAt" desc, p.id
     limit ${limit} offset ${offset}`;
   const total = rows[0]?.total ?? 0;
@@ -116,7 +118,7 @@ export async function exportPeople(actor: Actor, filter: PeopleFilter, requestId
       action: "people.exported",
       resourceType: "people_list",
       resourceId: actor.userId,
-      after: { count: rows.length, search: filter.q ?? null, role: filter.role ?? null },
+      after: { count: rows.length, search: filter.q ?? null, role: filter.role ?? null, status: filter.status ?? null },
     }),
   );
   return rows;
@@ -134,5 +136,18 @@ export async function countPeople(actor: Actor): Promise<Record<PersonRole, numb
     from identity.users u where u.status <> 'deleted' group by 1`;
   const counts: Record<PersonRole, number> = { customer: 0, business: 0, rider: 0, staff: 0, none: 0 };
   for (const r of rows) counts[r.role] = r.n;
+  return counts;
+}
+
+/** Counts active and suspended accounts for the People status filters. */
+export async function countPeopleStatuses(actor: Actor): Promise<{ active: number; suspended: number }> {
+  requireViewer(actor);
+  const rows = await db()<{ status: "active" | "suspended"; n: number }[]>`
+    select status, count(*)::int as n
+    from identity.users
+    where status in ('active', 'suspended')
+    group by status`;
+  const counts = { active: 0, suspended: 0 };
+  for (const row of rows) counts[row.status] = row.n;
   return counts;
 }
