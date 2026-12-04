@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSession } from "@/modules/identity/server";
 import { AuthShell } from "@/ui";
-import { FIRST_PAGE, isSignUpRole, ROLE_CHOICE, RoleCards } from "../../_components/role-choices";
+import { isSignUpRole, ROLE_CHOICE, RoleCards } from "../../_components/role-choices";
 import { SignUpForm } from "../_components/account-forms";
 import { SocialButtons } from "../_components/social-buttons";
 
