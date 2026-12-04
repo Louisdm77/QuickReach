@@ -449,8 +449,8 @@ export async function requestFreshDropoffCode(actor: Actor, reference: string, r
       throw ConflictError("job.code_recovery_wrong_step", "A new customer delivery code can only be requested after pickup.");
     }
 
-    const [codes] = await tx`
-      select dropoff_attempts from logistics.delivery_codes where delivery_id = ${d.id} for update`;
+    const [codes] = await tx<{ pickup_code: string; dropoff_attempts: number }[]>`
+      select pickup_code, dropoff_attempts from logistics.delivery_codes where delivery_id = ${d.id} for update`;
     if (!codes) throw new AppError("internal", "job.code_missing", "This job has no delivery code. Contact Deliverr.");
     if (codes.dropoff_attempts < MAX_CODE_ATTEMPTS) {
       throw ConflictError("job.code_not_locked", "The delivery code is not locked. You can still enter the code the customer has.");
@@ -481,7 +481,8 @@ export async function requestFreshDropoffCode(actor: Actor, reference: string, r
       throw ConflictError("job.code_resend_cooldown", "Please wait 60 seconds before requesting another code.");
     }
 
-    const newCode = newHandoverCode();
+    let newCode = newHandoverCode();
+    while (newCode === codes.pickup_code) newCode = newHandoverCode();
     await tx`
       update logistics.delivery_codes
       set dropoff_code = ${newCode}, dropoff_attempts = 0
