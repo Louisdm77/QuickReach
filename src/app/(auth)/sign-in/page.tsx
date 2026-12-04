@@ -1,9 +1,10 @@
 import type { Metadata, Route } from "next";
 import { redirect } from "next/navigation";
 import { safeNextPath } from "@/modules/identity";
-import { getSession } from "@/modules/identity/server";
+import { getProfile, getSession } from "@/modules/identity/server";
 import { Alert, AuthShell } from "@/ui";
 import { SignInForm } from "../_components/account-forms";
+import { signOutAction } from "../actions";
 import { SocialButtons } from "../_components/social-buttons";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -19,7 +20,28 @@ const NOTICES: Record<string, { tone: "success" | "danger" | "info"; text: strin
 export default async function SignInPage({ searchParams }: PageProps<"/sign-in">) {
   const params = await searchParams;
   const next = safeNextPath(params.next);
-  if (await getSession().catch(() => null)) redirect(next as Route);
+  const session = await getSession().catch(() => null);
+  const profile = session ? await getProfile(session.userId).catch(() => null) : null;
+
+  if (session && profile?.status === "active") redirect(next as Route);
+
+  if (session && profile?.status !== "active") {
+    const suspended = profile?.status === "suspended";
+    return (
+      <AuthShell title="Account access restricted" subtitle="Your account status needs attention.">
+        <Alert tone="danger" title={suspended ? "Your account has been suspended" : "This account is not available"}>
+          {suspended
+            ? "You cannot sign in or use Deliverr while your account is suspended. Please contact Deliverr support if you believe this is a mistake."
+            : "We couldn't verify that this account is active. Please contact Deliverr support."}
+        </Alert>
+        <form action={signOutAction}>
+          <button type="submit" className="w-full rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-white hover:bg-primary/90">
+            Sign out
+          </button>
+        </form>
+      </AuthShell>
+    );
+  }
 
   const key = typeof params.error === "string" ? params.error : params.signed_out ? "signed_out" : undefined;
   const notice = key ? NOTICES[key] : undefined;
