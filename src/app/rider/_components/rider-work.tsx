@@ -8,6 +8,7 @@ import {
   acceptJobAction,
   arriveAtPickupAction,
   confirmDropoffAction,
+  requestFreshDropoffCodeAction,
   confirmPickupAction,
   confirmReturnAction,
   declineJobAction,
@@ -240,9 +241,18 @@ function ActiveJob({ job }: { job: RiderJob }) {
             className="h-56"
           />
           {locked ? (
-            <Alert tone="danger" title="Job locked">
-              Too many wrong codes. Keep the package safe and call Deliverr.
-            </Alert>
+            <div className="flex flex-col gap-3">
+              <Alert tone="danger" title="Delivery code locked">
+                Too many incorrect codes were entered. Keep the package safe. You can send the customer a new code here.
+              </Alert>
+              <ActionButton
+                action={requestFreshDropoffCodeAction}
+                hidden={{ reference: job.reference }}
+                label="Send a new code to the customer"
+                pendingLabel="Sending new code..."
+                variant="accent"
+              />
+            </div>
           ) : (
             <Card>
               <CodeForm
