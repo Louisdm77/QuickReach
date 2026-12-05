@@ -64,7 +64,7 @@ async function createRoomToken(roomName: string, actor: Actor) {
     sub: actor.userId,
     nbf: now - 5,
     exp: now + TOKEN_SECONDS,
-    video: { room: roomName, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: false },
+    video: { room: roomName, roomJoin: true, canPublish: true, canPublishSources: ["microphone"], canSubscribe: true, canPublishData: false },
   }));
   const signingInput = `${header}.${payload}`;
   const signature = createHmac("sha256", apiSecret).update(signingInput).digest("base64url");
