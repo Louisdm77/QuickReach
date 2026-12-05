@@ -29,7 +29,7 @@ type LiveKitRoom = {
 
 type LiveKitSdk = {
   Room: new () => LiveKitRoom;
-  RoomEvent: { TrackSubscribed: string; Disconnected: string };
+  RoomEvent: { TrackSubscribed: string; Disconnected: string; ParticipantConnected: string; ParticipantDisconnected: string };
 };
 
 declare global {
@@ -42,6 +42,7 @@ export function DeliveryVoiceCall({ reference }: { reference: string }) {
   const [sdkReady, setSdkReady] = useState(false);
   const [call, setCall] = useState<CallState | null>(null);
   const [connected, setConnected] = useState(false);
+  const [participantJoined, setParticipantJoined] = useState(false);
   const [muted, setMuted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,6 +57,7 @@ export function DeliveryVoiceCall({ reference }: { reference: string }) {
     if (room) await room.disconnect().catch(() => undefined);
     if (audioHostRef.current) audioHostRef.current.replaceChildren();
     setConnected(false);
+    setParticipantJoined(false);
     setMuted(false);
     setAudioNeedsTap(false);
   }, []);
@@ -65,7 +67,7 @@ export function DeliveryVoiceCall({ reference }: { reference: string }) {
     if (!sdk) throw new Error("The calling service is still loading. Please try again.");
     await disconnectRoom();
     const room = new sdk.Room();
-    room.on(sdk.RoomEvent.TrackSubscribed, (track: { kind?: string; attach?: () => HTMLMediaElement }) => {
+    room.on(sdk.RoomEvent.TrackSubscribed, (trackValue: unknown) => {
       const audioTrack = track as { kind?: string; attach?: () => HTMLMediaElement };
       if (audioTrack.kind !== "audio" || !audioTrack.attach || !audioHostRef.current) return;
       const element = audioTrack.attach();
@@ -77,11 +79,17 @@ export function DeliveryVoiceCall({ reference }: { reference: string }) {
     room.on(sdk.RoomEvent.Disconnected, () => {
       roomRef.current = null;
       setConnected(false);
+      setParticipantJoined(false);
     });
     roomRef.current = room;
-    await room.connect(serverUrl, token);
-    await room.localParticipant.setMicrophoneEnabled(true);
-    setConnected(true);
+    try {
+      await room.connect(serverUrl, token);
+      await room.localParticipant.setMicrophoneEnabled(true);
+      setConnected(true);
+    } catch (cause) {
+      await disconnectRoom();
+      throw cause;
+    }
     setMuted(false);
   }, [disconnectRoom]);
 
@@ -90,16 +98,15 @@ export function DeliveryVoiceCall({ reference }: { reference: string }) {
     pollingRef.current = true;
     try {
       const result = await getDeliveryVoiceCallAction(reference);
+      if (result.error) { setError(result.error); return; }
       if (result.call) {
         setCall(result.call as CallState);
         if (["declined", "missed", "ended"].includes(result.call.status)) {
           await disconnectRoom();
         }
-      } else if (!result.error) {
-        setCall((current) => {
-          if (current && ["ringing", "accepted"].includes(current.status)) void disconnectRoom();
-          return null;
-        });
+      } else {
+        setCall(null);
+        if (roomRef.current) await disconnectRoom();
       }
     } finally {
       pollingRef.current = false;
@@ -239,10 +246,10 @@ export function DeliveryVoiceCall({ reference }: { reference: string }) {
           </div>
         </div>
       )}
-      {outgoing && <p className="rounded-[var(--radius-md)] bg-surface p-3 text-sm">Calling {call.otherParticipantName}… Waiting for them to answer.</p>}
+      {outgoing && <div className="flex items-center justify-between gap-2 rounded-[var(--radius-md)] bg-surface p-3"><p className="text-sm">Calling {call.otherParticipantName}… Waiting for them to answer.</p><button type="button" onClick={() => void finishCall("end")} disabled={busy} className="shrink-0 rounded-[var(--radius-md)] border border-border px-3 py-2 text-xs">Cancel</button></div>}
       {connected && (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-auto text-sm font-semibold text-success">Call connected</span>
+          <span className="mr-auto text-sm font-semibold text-success">{participantJoined ? "Call connected" : "Waiting for the other person…"}</span>
           <button type="button" onClick={() => void toggleMute()} className="rounded-[var(--radius-md)] border border-border px-3 py-2 text-sm">{muted ? "Unmute" : "Mute"}</button>
           <button type="button" onClick={() => void finishCall("end")} disabled={busy} className="rounded-[var(--radius-md)] bg-danger px-3 py-2 text-sm font-semibold text-white">End call</button>
         </div>
@@ -253,7 +260,7 @@ export function DeliveryVoiceCall({ reference }: { reference: string }) {
           <button type="button" onClick={() => void joinCall()} disabled={busy || !sdkReady} className="rounded-[var(--radius-md)] bg-primary px-3 py-2 text-sm font-semibold text-primary-fg disabled:opacity-50">{busy ? "Connecting..." : "Join call"}</button>
         </div>
       )}
-      {finished && <div className="flex flex-col gap-2"><p className="text-sm text-fg-muted">{call.status === "missed" ? "The call was not answered." : "The call was declined."}</p><button type="button" onClick={() => setCall(null)} className="self-start rounded-[var(--radius-md)] border border-border px-3 py-2 text-sm">Call again</button></div>}
+      {finished && <div className="flex flex-col gap-2"><p className="text-sm text-fg-muted">{call.status === "missed" ? "The call was not answered." : "The call was declined."}</p><button type="button" onClick={() => void startCall()} className="self-start rounded-[var(--radius-md)] border border-border px-3 py-2 text-sm">Call again</button></div>}
       {!call && (
         <button type="button" onClick={() => void startCall()} disabled={busy || !sdkReady} className="rounded-[var(--radius-md)] bg-primary px-4 py-3 text-sm font-semibold text-primary-fg disabled:opacity-50">
           {busy ? "Starting call..." : "Call"}
