@@ -76,6 +76,8 @@ export function DeliveryVoiceCall({ reference }: { reference: string }) {
       audioHostRef.current.appendChild(element);
       void element.play().catch(() => setAudioNeedsTap(true));
     });
+    room.on(sdk.RoomEvent.ParticipantConnected, () => setParticipantJoined(true));
+    room.on(sdk.RoomEvent.ParticipantDisconnected, () => setParticipantJoined(false));
     room.on(sdk.RoomEvent.Disconnected, () => {
       roomRef.current = null;
       setConnected(false);
