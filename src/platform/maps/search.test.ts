@@ -55,6 +55,26 @@ describe("searchPlaces", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("filters unrelated cities and ranks Ibadan results first", async () => {
+    vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "test-key");
+    const fetchMock = vi.fn(async (input: string) => {
+      if (input.includes("places.googleapis.com")) {
+        return new Response(JSON.stringify({ places: [
+          { displayName: { text: "Wrong Lagos result" }, formattedAddress: "Lagos, Nigeria", location: { latitude: 6.5244, longitude: 3.3792 } },
+          { displayName: { text: "Big Dollar" }, formattedAddress: "Sagbe, Ibadan", location: { latitude: 7.53, longitude: 3.91 } },
+        ] }));
+      }
+      return new Response(JSON.stringify({ features: [
+        { geometry: { coordinates: [3.92, 7.39] }, properties: { name: "Ibadan local result", city: "Ibadan" } },
+      ] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("supermarket", IBADAN);
+    expect(results.map((result) => result.label)).toEqual(["Ibadan local result", "Big Dollar"]);
+    expect(results.every((result) => result.detail !== "Lagos, Nigeria")).toBe(true);
+  });
+
   it("falls back to OpenStreetMap when Google returns no results", async () => {
     vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "test-key");
     const fetchMock = vi.fn(async (input: string) => {
