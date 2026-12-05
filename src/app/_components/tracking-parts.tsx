@@ -87,7 +87,7 @@ export function RiderCard({ name, vehicle, phone, note, ratingAverage, ratingCou
         <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-accent-soft font-display text-xl font-extrabold" aria-hidden>
           {name.slice(0, 1)}
         </span>
-      )
+      )}
       <span className="flex min-w-0 flex-1 flex-col leading-snug">
         <span className="flex flex-wrap items-center gap-2 text-base font-bold">{profileHref ? <Link href={profileHref as Route} className="hover:underline focus-visible:underline">{name}</Link> : name}{ratingAverage !== undefined && ratingCount !== undefined && <RatingBadge average={ratingAverage} count={ratingCount} />}</span>
         {profileHref && <Link href={profileHref as Route} className="mt-0.5 w-fit text-xs font-semibold text-primary hover:underline">View rider profile →</Link>}
