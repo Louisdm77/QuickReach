@@ -25,8 +25,6 @@ export const OFFER_SECONDS = 30;
 export const WAVE_SIZE = 3;
 /** A rider's location only counts if it was reported this recently (phones report every 15 seconds while the page is open). */
 const POSITION_FRESH_MINUTES = 3;
-/** A rider who lets this many offers run out in a row is set to offline. */
-const MISSED_OFFERS_BEFORE_OFFLINE = 2;
 const STRATEGY = "balanced_rider_score";
 
 export type DispatchStep = "offered" | "waiting" | "open" | "not_searching";
@@ -64,13 +62,11 @@ export async function offerToNearest(tx: Tx, deliveryId: string): Promise<Dispat
     where d.id = ${deliveryId}`;
   if (!d || d.status !== "searching_for_driver") return "not_searching";
 
-  // Offers that ran out with no answer are closed, and riders who keep missing them go offline.
-  const missed = await tx<{ driver_id: string; auto: boolean }[]>`
+  // Expired offers are recorded, but a missed notification never changes rider availability.
+  await tx`
     update logistics.delivery_assignments
     set status = 'expired', responded_at = now(), release_reason = 'no_answer'
-    where delivery_id = ${deliveryId} and status = 'offered' and offer_expires_at <= now()
-    returning driver_id, dispatch_decision_id is not null as auto`;
-  await setOfflineIfNotAnswering(tx, missed.filter((m) => m.auto).map((m) => m.driver_id), deliveryId, d.organization_id);
+    where delivery_id = ${deliveryId} and status = 'offered' and offer_expires_at <= now()`;
 
   const [live] = await tx`
     select 1 from logistics.delivery_assignments where delivery_id = ${deliveryId} and status = 'offered' and offer_expires_at > now() limit 1`;
@@ -183,35 +179,6 @@ export async function offerToNearest(tx: Tx, deliveryId: string): Promise<Dispat
     message: { title: "New delivery near you", body: `Pickup near ${d.area ?? d.line1}. Open Deliverr and accept within ${OFFER_SECONDS} seconds.`, url: "/rider" },
   });
   return "offered";
-}
-
-/** Riders who let several offers in a row run out are set to offline, and told why. */
-async function setOfflineIfNotAnswering(tx: Tx, driverIds: string[], deliveryId: string, organizationId: string): Promise<void> {
-  if (driverIds.length === 0) return;
-  const away = await tx<{ id: string; user_id: string }[]>`
-    select dr.id, dr.user_id
-    from fleet.drivers dr
-    join fleet.driver_availability a on a.driver_id = dr.id and a.state = 'online'
-    where dr.id = any(${driverIds}::uuid[])
-      and (select count(*) from logistics.delivery_assignments x
-           where x.driver_id = dr.id and x.status = 'expired' and x.release_reason = 'no_answer'
-             and x.dispatch_decision_id is not null and x.offered_at > a.changed_at) >= ${MISSED_OFFERS_BEFORE_OFFLINE}
-      and not exists (select 1 from logistics.deliveries j where j.assigned_driver_id = dr.id
-                      and j.status in ('assigned', 'at_pickup', 'picked_up', 'in_transit', 'failed', 'returning'))`;
-  if (away.length === 0) return;
-  await tx`
-    update fleet.driver_availability set state = 'offline', changed_at = now()
-    where driver_id = any(${away.map((r) => r.id)}::uuid[])`;
-  const eventId = await emitEvent(tx, {
-    type: "rider.set_offline_not_answering", aggregateType: "delivery", aggregateId: deliveryId, organizationId,
-    payload: { driverIds: away.map((r) => r.id) },
-  });
-  await queuePush(tx, {
-    userIds: away.map((r) => r.user_id),
-    template: "rider.set_offline",
-    sourceEventId: eventId,
-    message: { title: "You're now offline", body: `You missed ${MISSED_OFFERS_BEFORE_OFFLINE} job offers, so we stopped sending them. Go online again when you're ready.`, url: "/rider" },
-  });
 }
 
 /**
