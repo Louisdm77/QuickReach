@@ -88,6 +88,14 @@ export async function getDeliveryVoiceCall(actor: Actor, reference: string): Pro
   await db()`
     update logistics.delivery_voice_calls set status = 'ended', ended_at = now()
     where delivery_id = ${access.id} and status = 'accepted' and expires_at <= now()`;
+  await db()`
+    update logistics.delivery_voice_calls
+    set status = 'ended', ended_at = now()
+    where delivery_id = ${access.id} and status in ('ringing', 'accepted')
+      and not (
+        (caller_user_id = ${access.sender_user_id} and callee_user_id = ${access.driver_user_id})
+        or (caller_user_id = ${access.driver_user_id} and callee_user_id = ${access.sender_user_id})
+      )`;
   const [row] = await db()<{
     id: string; status: DeliveryVoiceCallState["status"]; caller_user_id: string;
     callee_user_id: string; expires_at: Date; other_name: string | null;
@@ -121,11 +129,18 @@ export async function startDeliveryVoiceCall(actor: Actor, reference: string, re
   const call = await withTransaction({ actorId: actor.userId, actorType: isSender ? "user" : "driver", requestId }, async (tx) => {
     const [locked] = await tx<{ status: string; assigned_driver_id: string | null }[]>`
       select status, assigned_driver_id from logistics.deliveries where id = ${access.id} for update`;
-    if (!locked || !ACTIVE_STATUSES.includes(locked.status) || (!isSender && locked.assigned_driver_id !== actor.driverId)) {
+    if (!locked || !ACTIVE_STATUSES.includes(locked.status) || locked.assigned_driver_id !== access.assigned_driver_id || (!isSender && locked.assigned_driver_id !== actor.driverId)) {
       throw new AppError("conflict", "delivery.voice_changed", "This delivery is no longer available for a call.");
     }
     await tx`update logistics.delivery_voice_calls set status = 'missed', ended_at = now() where delivery_id = ${access.id} and status = 'ringing' and expires_at <= now()`;
     await tx`update logistics.delivery_voice_calls set status = 'ended', ended_at = now() where delivery_id = ${access.id} and status = 'accepted' and expires_at <= now()`;
+    await tx`update logistics.delivery_voice_calls
+      set status = 'ended', ended_at = now()
+      where delivery_id = ${access.id} and status in ('ringing', 'accepted')
+        and not (
+          (caller_user_id = ${access.sender_user_id} and callee_user_id = ${access.driver_user_id})
+          or (caller_user_id = ${access.driver_user_id} and callee_user_id = ${access.sender_user_id})
+        )`;
     const [existing] = await tx<{ id: string }[]>`
       select id from logistics.delivery_voice_calls
       where delivery_id = ${access.id} and status in ('ringing', 'accepted')
