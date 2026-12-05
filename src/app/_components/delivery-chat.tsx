@@ -30,7 +30,7 @@ export function DeliveryChat({ reference }: { reference: string }) {
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sending, startSending] = useTransition();
-  const sectionRef = useRef<HTMLElement>(null);
+  const sectionRef = useRef<HTMLDivElement>(null);
   const typingRef = useRef(false);
   const lastTypingUpdateRef = useRef(0);
 
@@ -107,9 +107,11 @@ export function DeliveryChat({ reference }: { reference: string }) {
   }
 
   const status = participant?.typing ? "Typing…" : participant?.online ? "Online" : "Offline";
+  const unreadCount = messages.filter((message) => !message.mine && !message.readAt).length;
   return (
-    <section ref={sectionRef} className="flex flex-col gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4" aria-label="Delivery chat">
-      <div className="flex items-center gap-3">
+    <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-4" aria-label="Delivery chat">
+      <summary className="flex cursor-pointer list-none items-center gap-3">
+
         {participant?.avatarUrl ? (
           // Public rider profile photos are stored in the rider-photos bucket.
           <img src={participant.avatarUrl} alt="" className="h-10 w-10 rounded-full object-cover" />
@@ -119,14 +121,15 @@ export function DeliveryChat({ reference }: { reference: string }) {
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <h2 className="font-semibold">Messages</h2>
+          <h2 className="font-semibold">Messages{unreadCount > 0 ? " · " + unreadCount + " new" : ""}</h2>
           <p className="flex items-center gap-1.5 text-xs text-fg-muted">
             <span className={"h-2 w-2 rounded-full " + (participant?.online ? "bg-success" : "bg-border")} />
             {participant?.name ?? "Delivery participant"} · {status}
           </p>
         </div>
-      </div>
-      <div className="flex max-h-72 min-h-20 flex-col gap-2 overflow-y-auto rounded-[var(--radius-md)] bg-surface p-3" aria-live="polite">
+      </summary>
+      <div className="flex flex-col gap-3 pt-3">
+      <div ref={sectionRef} className="flex max-h-72 min-h-20 flex-col gap-2 overflow-y-auto rounded-[var(--radius-md)] bg-surface p-3" aria-live="polite">
         {messages.length === 0 ? <p className="text-sm text-fg-muted">No messages yet. Start the conversation.</p> : messages.map((message) => (
           <div key={message.id} className={message.mine ? "ml-8 self-end rounded-xl bg-primary px-3 py-2 text-primary-fg" : "mr-8 self-start rounded-xl border border-border bg-bg px-3 py-2"}>
             <p className="whitespace-pre-wrap break-words text-sm">{message.body}</p>
@@ -158,6 +161,7 @@ export function DeliveryChat({ reference }: { reference: string }) {
         </label>
         <button type="submit" disabled={!body.trim() || sending} className="rounded-[var(--radius-md)] bg-primary px-4 py-3 text-sm font-semibold text-primary-fg disabled:opacity-50">{sending ? "Sending..." : "Send"}</button>
       </form>
-    </section>
+      </div>
+    </details>
   );
 }
