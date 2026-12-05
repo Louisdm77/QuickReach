@@ -143,7 +143,7 @@ export async function acceptDeliveryVoiceCall(actor: Actor, reference: string, c
     id: string; caller_user_id: string; callee_user_id: string; room_name: string; status: string;
   }[]>\`
     select id, caller_user_id, callee_user_id, room_name, status
-    from logistics.delivery_voice_calls where id = ${callId} and delivery_id = ${access.id}\`;
+    from logistics.delivery_voice_calls where id = ${callId} and delivery_id = ${access.id} and expires_at > now()\`;
   if (!row || row.callee_user_id !== actor.userId || row.status !== "ringing") {
     throw new AppError("forbidden", "delivery.voice_not_invited", "This call invitation is no longer available.");
   }
@@ -160,7 +160,7 @@ export async function acceptDeliveryVoiceCall(actor: Actor, reference: string, c
 
 export async function declineDeliveryVoiceCall(actor: Actor, reference: string, callId: string, requestId: string) {
   const access = await authorizeVoice(actor, reference);
-  await withTransaction({ actorId: actor.userId, actorType: actor.driverId ? "driver" : "user", requestId }, async (tx) => {
+  await withTransaction({ actorId: actor.userId, actorType: actor.userId === access.sender_user_id ? "user" : "driver", requestId }, async (tx) => {
     await tx\`
       update logistics.delivery_voice_calls set status = 'declined', ended_at = now()
       where id = ${callId} and delivery_id = ${access.id} and callee_user_id = ${actor.userId} and status = 'ringing'\`;
