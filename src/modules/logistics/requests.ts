@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import type { JSONValue } from "postgres";
 import { type Actor, authorize } from "@/modules/access";
 import { estimatedRoadDistanceM, priceDelivery, PricingError, type Quote } from "@/modules/pricing";
-import { riderPhotoUrl } from "@/modules/fleet/documents";
+import { riderPhotoUrl } from "@/modules/fleet/server";
 import { loadActiveRuleSet } from "@/modules/pricing/server";
 import { db, type Tx, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
