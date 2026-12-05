@@ -10,6 +10,7 @@ import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { buildActor, mfaVerifiedAtFromClaims } from "./actor";
 import { loadActorRows } from "./actor-repository";
 import { isActiveAccountStatus } from "./account-status";
+import { myProfilePhotoUrl } from "./profile";
 
 /** Longest a page waits to learn who is signed in before showing "try again". */
 export const SESSION_CHECK_DEADLINE_MS = 6_000;
@@ -54,13 +55,13 @@ export const getActor = cache(async (): Promise<Actor | null> => {
   return buildActor(await loadActorRows(session.userId), session.mfaVerifiedAt);
 });
 
-export type Profile = { displayName: string; email: string | null; phone: string | null; status: string };
+export type Profile = { displayName: string; email: string | null; phone: string | null; status: string; photoUrl?: string | null };
 
 export const getProfile = cache(async (userId: string): Promise<Profile | null> => {
-  const rows = await db()<{ display_name: string; email: string | null; phone: string | null; status: string }[]>`
-    select display_name, email::text as email, phone_e164 as phone, status from identity.users where id = ${userId}`;
+  const rows = await db()<{ display_name: string; email: string | null; phone: string | null; status: string; profile_photo_path: string | null }[]>`
+    select display_name, email::text as email, phone_e164 as phone, status, profile_photo_path from identity.users where id = ${userId}`;
   const row = rows[0];
-  return row ? { displayName: row.display_name, email: row.email, phone: row.phone, status: row.status } : null;
+  return row ? { displayName: row.display_name, email: row.email, phone: row.phone, status: row.status, photoUrl: await myProfilePhotoUrl(row.profile_photo_path) } : null;
 });
 
 const signInPath = (next: string) => `/sign-in?next=${encodeURIComponent(next)}`;
