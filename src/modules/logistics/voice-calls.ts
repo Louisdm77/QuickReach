@@ -121,6 +121,7 @@ export async function startDeliveryVoiceCall(actor: Actor, reference: string, re
     if (!locked || !ACTIVE_STATUSES.includes(locked.status) || (!isSender && locked.assigned_driver_id !== actor.driverId)) {
       throw new AppError("conflict", "delivery.voice_changed", "This delivery is no longer available for a call.");
     }
+    await tx\`update logistics.delivery_voice_calls set status = 'missed', ended_at = now() where delivery_id = \${access.id} and status = 'ringing' and expires_at <= now()\`;
     const [existing] = await tx<{ id: string }[]>\`
       select id from logistics.delivery_voice_calls
       where delivery_id = ${access.id} and status in ('ringing', 'accepted') and expires_at > now()
