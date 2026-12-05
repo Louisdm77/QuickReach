@@ -82,7 +82,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         )}
         {order.stage === "rider_to_shop" && order.riderOnWayAt && !order.riderAtPickup && <Alert tone="info">Your rider has confirmed they are on the way to the pickup.</Alert>}
         {order.riderAtPickup && <Alert tone="success" title="Your rider has arrived at the pickup">They are collecting your order now.</Alert>}
-        {order.stage === "rider_to_shop" && !order.riderAtPickup && order.riderAcceptedAt && Date.now() >= order.riderAcceptedAt.getTime() + 10 * 60_000 && (
+        {order.stage === "rider_to_shop" && !order.riderAtPickup && order.riderReassignmentAvailable && (
           <div className="flex flex-col gap-2">
             <Alert tone="warning" title="Rider taking too long?">If the rider has not reached the pickup, you can ask us to find someone else. This option is available after 10 minutes and before the package is collected.</Alert>
             <ActionButton action={requestRiderReassignmentAction} hidden={{ reference: order.deliveryReference ?? "" }} label="Find another rider" pendingLabel="Finding another rider..." variant="secondary" />
