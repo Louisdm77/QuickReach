@@ -23,7 +23,7 @@ async function searchGoogle(key: string, query: string, near: Circle): Promise<P
     body: JSON.stringify({
       textQuery: query,
       maxResultCount: 6,
-      locationBias: { circle: { center: { latitude: near.latitude, longitude: near.longitude }, radius: Math.min(50_000, near.radiusKm * 1000) } },
+      locationBias: { circle: { center: { latitude: near.latitude, longitude: near.longitude }, radius: 50_000 } },
     }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
     next: { revalidate: 86_400 },
@@ -41,10 +41,10 @@ type PhotonFeature = {
 };
 
 async function searchPhoton(query: string, near: Circle): Promise<PlaceResult[]> {
-  // Roughly a box around the delivery area (1 degree ~ 111 km).
-  const d = (near.radiusKm * 1.5) / 111;
-  const bbox = [near.longitude - d, near.latitude - d, near.longitude + d, near.latitude + d].map((n) => n.toFixed(4)).join(",");
-  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=6&lang=en&lat=${near.latitude}&lon=${near.longitude}&bbox=${bbox}`;
+  // Use the Ibadan-area centre to rank nearby matches, but do not send a
+  // bounding box: a delivery-zone-sized box can hide valid places elsewhere
+  // in the city (for example Oluyole Estate when the zone is around Moniya).
+  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=6&lang=en&lat=${near.latitude}&lon=${near.longitude}`;
   const res = await fetch(url, { headers: { "user-agent": "Deliverr (delivery app; address search)" }, signal: AbortSignal.timeout(TIMEOUT_MS), next: { revalidate: 86_400 } });
   if (!res.ok) throw new Error(`photon responded ${res.status}`);
   const body = (await res.json()) as { features?: PhotonFeature[] };
