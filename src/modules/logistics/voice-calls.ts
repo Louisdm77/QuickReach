@@ -7,7 +7,7 @@ import { db, withTransaction } from "@/platform/db";
 
 const ACTIVE_STATUSES = ["assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning"];
 const RING_SECONDS = 35;
-const TOKEN_SECONDS = 10 * 60;
+const TOKEN_SECONDS = 2 * 60 * 60;
 
 type VoiceAccess = {
   id: string;
@@ -124,7 +124,7 @@ export async function startDeliveryVoiceCall(actor: Actor, reference: string, re
     await tx\`update logistics.delivery_voice_calls set status = 'missed', ended_at = now() where delivery_id = \${access.id} and status = 'ringing' and expires_at <= now()\`;
     const [existing] = await tx<{ id: string }[]>\`
       select id from logistics.delivery_voice_calls
-      where delivery_id = ${access.id} and status in ('ringing', 'accepted') and expires_at > now()
+      where delivery_id = ${access.id} and status in ('ringing', 'accepted')
       limit 1\`;
     if (existing) throw new AppError("conflict", "delivery.voice_busy", "A call is already in progress for this delivery.");
     const [created] = await tx<{ id: string }[]>\`
@@ -149,7 +149,7 @@ export async function acceptDeliveryVoiceCall(actor: Actor, reference: string, c
   }
   await withTransaction({ actorId: actor.userId, actorType: actor.driverId ? "driver" : "user", requestId }, async (tx) => {
     const [updated] = await tx<{ id: string }[]>\`
-      update logistics.delivery_voice_calls set status = 'accepted', accepted_at = now()
+      update logistics.delivery_voice_calls set status = 'accepted', accepted_at = now(), expires_at = now() + interval '2 hours'
       where id = ${callId} and delivery_id = ${access.id} and callee_user_id = ${actor.userId}
         and status = 'ringing' and expires_at > now()
       returning id\`;
