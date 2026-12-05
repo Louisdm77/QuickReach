@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { DeliveryVoiceCallPanel } from "./delivery-voice-call";
 
 type DeliveryVoiceCallContextValue = {
@@ -25,9 +25,10 @@ export function DeliveryVoiceCallProvider({ children }: { children: React.ReactN
     setShowIdle(true);
   }, []);
   const hide = useCallback(() => setShowIdle(false), []);
+  const value = useMemo(() => ({ register, hide }), [register, hide]);
 
   return (
-    <DeliveryVoiceCallContext.Provider value={{ register, hide }}>
+    <DeliveryVoiceCallContext.Provider value={value}>
       {children}
       {reference && <DeliveryVoiceCallPanel reference={reference} showIdle={showIdle} />}
     </DeliveryVoiceCallContext.Provider>
