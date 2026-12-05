@@ -24,8 +24,8 @@ describe("searchPlaces", () => {
     vi.stubGlobal("fetch", fetchMock);
     const results = await searchPlaces("bodija market", IBADAN);
     expect(results).toEqual([
-      { label: "Bodija Market", detail: "Bodija, Ibadan, Oyo", latitude: 7.4353, longitude: 3.9153 },
       { label: "12 Ring Road", detail: "Ibadan", latitude: 7.39, longitude: 3.9 },
+      { label: "Bodija Market", detail: "Bodija, Ibadan, Oyo", latitude: 7.4353, longitude: 3.9153 },
     ]);
     const url = String(fetchMock.mock.calls[0]?.[0]);
     expect(url).toContain("photon.komoot.io");
