@@ -11,6 +11,7 @@ export {
   myDocuments,
   reviewDocument,
   type RiderDocumentForReview,
+  riderPhotoUrl,
   startDocumentUpload,
   startRiderPhotoUpload,
 } from "./documents";
