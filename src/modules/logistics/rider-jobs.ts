@@ -214,13 +214,17 @@ async function listOpenJobs(rider: RiderRow): Promise<OpenJob[]> {
         select 1 from logistics.delivery_assignments a
         where a.delivery_id = d.id and a.driver_id = ${rider.id}
           and (a.status = 'declined' or (a.status = 'released' and a.ended_at > now() - make_interval(mins => ${HANDED_BACK_HIDDEN_MIN}))))
-      -- A rider sees a job that is being offered to them, or one that is open
-      -- to everyone (nobody nearby took it) and not being offered to anyone now.
-      and (mine.id is not null or (
-        not exists (select 1 from logistics.delivery_assignments a
-                    where a.delivery_id = d.id and a.status = 'offered' and a.offer_expires_at > now())
-        and exists (select 1 from logistics.dispatch_decisions x
-                    where x.delivery_id = d.id and x.outcome = 'no_candidates' and x.decided_at >= d.status_changed_at)))
+      -- A rider sees their live offer, a job they previously missed (while it remains unassigned),
+      -- or a job opened to everyone after the targeted waves are exhausted.
+      and (mine.id is not null or
+        exists (select 1 from logistics.delivery_assignments missed
+                where missed.delivery_id = d.id and missed.driver_id = ${rider.id}
+                  and missed.status = 'expired' and missed.release_reason = 'no_answer')
+        or (
+          not exists (select 1 from logistics.delivery_assignments a
+                      where a.delivery_id = d.id and a.status = 'offered' and a.offer_expires_at > now())
+          and exists (select 1 from logistics.dispatch_decisions x
+                      where x.delivery_id = d.id and x.outcome = 'no_candidates' and x.decided_at >= d.status_changed_at)))
     order by (mine.id is not null) desc, d.priority = 'express' desc, d.status_changed_at
     limit 20`;
   return rows.map((r) => ({
@@ -320,7 +324,12 @@ export async function acceptJob(actor: Actor, reference: string, requestId: stri
       select driver_id, dispatch_decision_id is not null as auto from logistics.delivery_assignments
       where delivery_id = ${d.id} and status = 'offered' and offer_expires_at > now()`;
     const mine = held.find((h) => h.driver_id === driverId);
-    if (held.length > 0 && !mine) {
+    const [missedThisJob] = await tx`
+      select 1 from logistics.delivery_assignments
+      where delivery_id = ${d.id} and driver_id = ${driverId}
+        and status = 'expired' and release_reason = 'no_answer'
+      limit 1`;
+    if (held.length > 0 && !mine && !missedThisJob) {
       throw ConflictError("job.held", "This job is being offered to other riders right now. It comes to you if they don't take it.");
     }
     const strategy = !mine ? "rider_claims_open_job" : mine.auto ? "balanced_rider_score" : "chosen_by_sender";
