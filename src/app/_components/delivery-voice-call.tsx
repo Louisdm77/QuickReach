@@ -198,6 +198,7 @@ export function DeliveryVoiceCallPanel({ reference, showIdle }: { reference: str
       else await endDeliveryVoiceCallAction(reference, call.id);
       await disconnectRoom();
       setCall(null);
+      setExpanded(false);
     } catch {
       setError("Could not end the call. Please try again.");
     } finally {
@@ -227,7 +228,7 @@ export function DeliveryVoiceCallPanel({ reference, showIdle }: { reference: str
 
   const incoming = call?.direction === "incoming" && call.status === "ringing";
   const outgoing = call?.direction === "outgoing" && call.status === "ringing";
-  const finished = call && ["declined", "missed"].includes(call.status);
+  const finished = call && ["declined", "missed", "ended"].includes(call.status);
 
   useEffect(() => {
     if (incoming || outgoing || connected) setExpanded(true);
@@ -253,8 +254,8 @@ export function DeliveryVoiceCallPanel({ reference, showIdle }: { reference: str
           oscillator.frequency.value = frequency;
           oscillator.type = "triangle";
           gain.gain.setValueAtTime(0.0001, now + start);
-          gain.gain.exponentialRampToValueAtTime(0.34, now + start + 0.025);
-          gain.gain.setValueAtTime(0.34, now + start + 0.22);
+          gain.gain.exponentialRampToValueAtTime(0.5, now + start + 0.025);
+          gain.gain.setValueAtTime(0.5, now + start + 0.22);
           gain.gain.exponentialRampToValueAtTime(0.0001, now + start + 0.32);
           oscillator.connect(gain);
           gain.connect(context!.destination);
@@ -331,7 +332,7 @@ export function DeliveryVoiceCallPanel({ reference, showIdle }: { reference: str
               <button type="button" onClick={() => void joinCall()} disabled={busy || !sdkReady} className="rounded-[var(--radius-md)] bg-primary px-3 py-2 text-sm font-semibold text-primary-fg disabled:opacity-50">{busy ? "Connecting..." : "Join call"}</button>
             </div>
           )}
-          {finished && <div className="flex flex-col gap-2"><p className="text-sm text-fg-muted">{call.status === "missed" ? "The call was not answered." : "The call was declined."}</p><button type="button" onClick={() => void startCall()} className="self-start rounded-[var(--radius-md)] border border-border px-3 py-2 text-sm">Call again</button></div>}
+          {finished && <div className="flex flex-col gap-2"><p className="text-sm text-fg-muted">{call.status === "missed" ? "The call was not answered." : call.status === "ended" ? "The call has ended." : "The call was declined."}</p><button type="button" onClick={() => void startCall()} className="self-start rounded-[var(--radius-md)] border border-border px-3 py-2 text-sm">Call again</button></div>}
           {!call && (
             <button type="button" onClick={() => void startCall()} disabled={busy || !sdkReady} className="rounded-[var(--radius-md)] bg-primary px-4 py-3 text-sm font-semibold text-primary-fg disabled:opacity-50">
               {busy ? "Starting call..." : "Call"}
