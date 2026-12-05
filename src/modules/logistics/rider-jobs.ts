@@ -423,7 +423,21 @@ export async function arriveAtPickup(actor: Actor, reference: string, requestId:
     if (d.status !== "assigned") throw ConflictError("job.wrong_step", "This job has already moved past pickup.");
     await tx`update logistics.delivery_stops set arrived_at = coalesce(arrived_at, now()) where delivery_id = ${d.id} and kind = 'pickup'`;
     await transition(tx, d.id, "arrive_at_pickup", { status: "at_pickup" });
-    await emitEvent(tx, { type: "delivery.rider_at_pickup", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
+    const eventId = await emitEvent(tx, { type: "delivery.rider_at_pickup", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference } });
+    const [recipient] = await tx<{ user_id: string | null }[]>`
+      select coalesce(c.user_id, request.requested_by_user_id) as user_id
+      from logistics.deliveries delivery
+      left join commerce.fulfillments f on f.id = delivery.fulfillment_id
+      left join commerce.orders o on o.id = f.order_id
+      left join identity.customers c on c.id = o.customer_id
+      left join logistics.delivery_requests request on request.id = delivery.delivery_request_id
+      where delivery.id = ${d.id}`;
+    if (recipient?.user_id) await queuePush(tx, {
+      userIds: [recipient.user_id],
+      template: "delivery.rider_at_pickup",
+      sourceEventId: eventId,
+      message: { title: "Your rider has arrived", body: "Your rider has reached the pickup location.", url: "/" },
+    });
   });
 }
 

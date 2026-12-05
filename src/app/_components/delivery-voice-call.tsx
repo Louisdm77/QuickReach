@@ -38,7 +38,7 @@ declare global {
   }
 }
 
-export function DeliveryVoiceCall({ reference }: { reference: string }) {
+export function DeliveryVoiceCallPanel({ reference, showIdle }: { reference: string; showIdle: boolean }) {
   const [sdkReady, setSdkReady] = useState(false);
   const [call, setCall] = useState<CallState | null>(null);
   const [connected, setConnected] = useState(false);
@@ -228,8 +228,48 @@ export function DeliveryVoiceCall({ reference }: { reference: string }) {
   const outgoing = call?.direction === "outgoing" && call.status === "ringing";
   const finished = call && ["declined", "missed"].includes(call.status);
 
+  useEffect(() => {
+    if (!incoming && !outgoing) return;
+    let context: AudioContext | null = null;
+    let ringTimer = 0;
+    let vibrationTimer = 0;
+    const ring = () => {
+      try {
+        context ??= new window.AudioContext();
+        if (context.state === "suspended") void context.resume();
+        const now = context.currentTime;
+        const frequencies = incoming ? [880, 660] : [440, 480];
+        frequencies.forEach((frequency, index) => {
+          const oscillator = context!.createOscillator();
+          const gain = context!.createGain();
+          oscillator.frequency.value = frequency;
+          oscillator.type = "sine";
+          gain.gain.setValueAtTime(0.0001, now + index * 0.22);
+          gain.gain.exponentialRampToValueAtTime(0.12, now + index * 0.22 + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + index * 0.22 + 0.28);
+          oscillator.connect(gain); gain.connect(context!.destination);
+          oscillator.start(now + index * 0.22); oscillator.stop(now + index * 0.22 + 0.3);
+        });
+      } catch { /* Audio may be blocked until the user interacts with the page. */ }
+    };
+    ring();
+    ringTimer = window.setInterval(ring, incoming ? 1800 : 2400);
+    if (incoming && "vibrate" in navigator) {
+      navigator.vibrate([350, 180, 350]);
+      vibrationTimer = window.setInterval(() => navigator.vibrate([350, 180, 350]), 2200);
+    }
+    return () => {
+      window.clearInterval(ringTimer);
+      window.clearInterval(vibrationTimer);
+      if ("vibrate" in navigator) navigator.vibrate(0);
+      void context?.close().catch(() => undefined);
+    };
+  }, [incoming, outgoing]);
+
+  if (!call && !showIdle) return null;
+
   return (
-    <section className="flex flex-col gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4" aria-label="Delivery voice call">
+    <section className="fixed bottom-24 right-3 z-40 flex w-[min(92vw,24rem)] flex-col gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4 shadow-xl" aria-label="Delivery voice call">
       <Script
         src="https://cdn.jsdelivr.net/npm/livekit-client@2.26.2/dist/livekit-client.umd.min.js"
         strategy="afterInteractive"

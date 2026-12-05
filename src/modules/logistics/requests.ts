@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import type { JSONValue } from "postgres";
 import { type Actor, authorize } from "@/modules/access";
 import { estimatedRoadDistanceM, priceDelivery, PricingError, type Quote } from "@/modules/pricing";
+import { riderPhotoUrl } from "@/modules/fleet/server";
 import { loadActiveRuleSet } from "@/modules/pricing/server";
 import { db, type Tx, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
@@ -365,7 +366,7 @@ export type DeliveryDetail = DeliverySummary & {
   sizeClass: string;
   packageDescription: string | null;
   /** The rider doing the job, once one has accepted and until it is finished. */
-  rider: { driverId: string; name: string; phone: string | null; vehicle: string | null; ratingAverage: number | null; ratingCount: number } | null;
+  rider: { driverId: string; name: string; phone: string | null; vehicle: string | null; photoUrl: string | null; ratingAverage: number | null; ratingCount: number } | null;
   /** A rider took the job and handed it back; it is waiting for another rider. */
   handedBack: boolean;
   canCancel: boolean;
@@ -394,10 +395,10 @@ export async function getOrganizationDelivery(actor: Actor, organizationId: stri
 /** Everything about one delivery, for the person who booked it. Callers check access first. */
 export async function deliveryDetail(deliveryId: string): Promise<DeliveryDetail> {
   const sql = db();
-  const [d] = await sql<{ id: string; reference: string; status: string; priority: string; size_class: string; currency: string; fee: bigint; created_at: Date; branch: string | null; pickup_code: string | null; dropoff_code: string | null; package_description: string | null; tracking_token: string; rider_id: string | null; rider_name: string | null; rider_phone: string | null; rider_vehicle: string | null; rider_rating_average: number | null; rider_rating_count: number; handed_back: boolean; missed_reason: string | null; missed_at: Date | null; breakdown: { lines?: { label: string; amount_minor: string }[] } | null }[]>`
+  const [d] = await sql<{ id: string; reference: string; status: string; priority: string; size_class: string; currency: string; fee: bigint; created_at: Date; branch: string | null; pickup_code: string | null; dropoff_code: string | null; package_description: string | null; tracking_token: string; rider_id: string | null; rider_name: string | null; rider_phone: string | null; rider_vehicle: string | null; rider_photo_path: string | null; rider_rating_average: number | null; rider_rating_count: number; handed_back: boolean; missed_reason: string | null; missed_at: Date | null; breakdown: { lines?: { label: string; amount_minor: string }[] } | null }[]>`
     select d.id, d.reference, d.status, d.priority, d.size_class, d.currency, d.fee_minor as fee, d.created_at, b.name as branch,
            c.pickup_code, c.dropoff_code, q.breakdown, r.package_description, d.tracking_token,
-           dr.id as rider_id, ru.display_name as rider_name, dr.contact_phone_e164 as rider_phone,
+           dr.id as rider_id, ru.display_name as rider_name, dr.contact_phone_e164 as rider_phone, dr.profile_photo_path as rider_photo_path,
            nullif(concat_ws(' ', v.color, v.make, v.model, v.plate_number::text), '') as rider_vehicle,
            rr.average as rider_rating_average, rr.count as rider_rating_count,
            exists (select 1 from logistics.delivery_assignments a where a.delivery_id = d.id and a.status = 'released') as handed_back,
@@ -440,7 +441,7 @@ export async function deliveryDetail(deliveryId: string): Promise<DeliveryDetail
     packageDescription: d.package_description,
     rider:
       d.rider_name && ["assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning", "delivered"].includes(d.status)
-        ? { driverId: d.rider_id!, name: d.rider_name, phone: d.rider_phone, vehicle: d.rider_vehicle, ratingAverage: d.rider_rating_average, ratingCount: d.rider_rating_count }
+        ? { driverId: d.rider_id!, name: d.rider_name, phone: d.rider_phone, vehicle: d.rider_vehicle, photoUrl: await riderPhotoUrl(d.rider_photo_path), ratingAverage: d.rider_rating_average, ratingCount: d.rider_rating_count }
         : null,
     canCancel: ["pending", "searching_for_driver", "assigned", "at_pickup"].includes(d.status),
     handedBack: d.handed_back && d.status === "searching_for_driver",

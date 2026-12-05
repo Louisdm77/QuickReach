@@ -79,5 +79,5 @@ export {
   type SendSummary,
 } from "./personal";
 
-export { getDeliveryChat, sendDeliveryChatMessage, type DeliveryChatMessage } from "./delivery-chat";
+export { getDeliveryChat, markDeliveryChatRead, updateDeliveryChatPresence, sendDeliveryChatMessage, type DeliveryChatMessage } from "./delivery-chat";
 export { getDeliveryVoiceCall, startDeliveryVoiceCall, acceptDeliveryVoiceCall, declineDeliveryVoiceCall, endDeliveryVoiceCall, getDeliveryVoiceToken } from "./voice-calls";

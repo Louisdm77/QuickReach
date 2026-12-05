@@ -14,6 +14,7 @@ import { PageTitle } from "../_components/app-shell";
 import { helpCount } from "../_components/help-count";
 import { PushToggle } from "../_components/push-toggle";
 import { RiderAccountCard } from "./rider-account-card";
+import { ProfilePhotoUpload } from "./profile-photo-upload";
 import { updateBusinessAction, updateProfileAction } from "./actions";
 import { AREA } from "./area";
 import { DetailsForm } from "./profile-forms";
@@ -80,9 +81,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
       ) : (
         <Card className="flex flex-col gap-4">
           <div className="flex items-center gap-3">
-            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-accent font-display text-2xl font-extrabold text-accent-fg" aria-hidden>
-              {(profile?.displayName ?? "?").slice(0, 1).toUpperCase()}
-            </span>
+            <ProfilePhotoUpload photoUrl={profile?.photoUrl ?? null} />
             <div className="min-w-0">
               <p className="truncate font-display text-xl font-extrabold">{profile?.displayName ?? "Not set"}</p>
               <p className="truncate text-sm text-fg-muted">

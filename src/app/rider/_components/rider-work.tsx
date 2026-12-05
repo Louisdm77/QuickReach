@@ -24,7 +24,7 @@ import { CancelledNotice } from "./cancelled-notice";
 import { CantDeliverForm, CodeForm, ReleaseForm } from "./job-forms";
 import { LocationReporter } from "./location-reporter";
 import { DeliveryChat } from "@/app/_components/delivery-chat";
-import { DeliveryVoiceCall } from "@/app/_components/delivery-voice-call";
+import { DeliveryVoiceCall } from "@/app/_components/delivery-voice-call-provider";
 
 const missedReasons = Object.entries(MISSED_REASONS).map(([value, label]) => ({ value, label }));
 const TIME = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Africa/Lagos" });
@@ -152,7 +152,7 @@ function OpenJobs({ jobs }: { jobs: RiderDashboard["openJobs"] }) {
   );
 }
 
-function StopCard({ title, stop, showNote }: { title: string; stop: RiderJob["pickup"]; showNote?: string | null }) {
+function StopCard({ title, stop, showNote, children }: { title: string; stop: RiderJob["pickup"]; showNote?: string | null; children?: React.ReactNode }) {
   const directions = `https://www.google.com/maps/dir/?api=1&destination=${stop.latitude},${stop.longitude}&travelmode=driving`;
   return (
     <Card className="flex flex-col gap-2 text-sm">
@@ -165,6 +165,7 @@ function StopCard({ title, stop, showNote }: { title: string; stop: RiderJob["pi
       {stop.landmark && <p>Landmark: {stop.landmark}</p>}
       {stop.instructions && <p>Note: {stop.instructions}</p>}
       {showNote && <p>Package: {showNote}</p>}
+      {children}
       <div className="mt-1 flex flex-wrap gap-2">
         <a className={buttonClasses("primary")} href={`tel:${stop.phone}`}>
           Call {formatPhoneNational(stop.phone)}
@@ -201,17 +202,18 @@ function ActiveJob({ job }: { job: RiderJob }) {
       {collecting ? (
         <>
           <p className="text-lg font-bold">Step 1 of 2: collect the package</p>
-          <StopCard title="Pick up from" stop={job.pickup} />
-          <MapView
-            center={{ latitude: job.pickup.latitude, longitude: job.pickup.longitude }}
-            markers={[
-              { latitude: job.pickup.latitude, longitude: job.pickup.longitude, label: "Pickup", tone: "pickup" },
-              { latitude: job.dropoff.latitude, longitude: job.dropoff.longitude, label: "Drop-off", tone: "dropoff" },
-            ]}
-            fit
-            label="Map of pickup and drop-off"
-            className="h-56"
-          />
+          <StopCard title="Pick up from" stop={job.pickup}>
+            <MapView
+              center={{ latitude: job.pickup.latitude, longitude: job.pickup.longitude }}
+              markers={[
+                { latitude: job.pickup.latitude, longitude: job.pickup.longitude, label: "Pickup", tone: "pickup" },
+                { latitude: job.dropoff.latitude, longitude: job.dropoff.longitude, label: "Drop-off", tone: "dropoff" },
+              ]}
+              fit
+              label="Map of pickup and drop-off"
+              className="h-48"
+            />
+          </StopCard>
           {job.status === "assigned" && (
             <>
               <Card className="flex flex-col gap-2">
@@ -252,17 +254,18 @@ function ActiveJob({ job }: { job: RiderJob }) {
       ) : (
         <>
           <p className="text-lg font-bold">Step 2 of 2: deliver to the customer</p>
-          <StopCard title="Deliver to" stop={job.dropoff} showNote={job.packageDescription} />
-          <MapView
-            center={{ latitude: job.pickup.latitude, longitude: job.pickup.longitude }}
-            markers={[
-              { latitude: job.pickup.latitude, longitude: job.pickup.longitude, label: "Pickup", tone: "pickup" },
-              { latitude: job.dropoff.latitude, longitude: job.dropoff.longitude, label: "Drop-off", tone: "dropoff" },
-            ]}
-            fit
-            label="Map of pickup and drop-off"
-            className="h-56"
-          />
+          <StopCard title="Deliver to" stop={job.dropoff} showNote={job.packageDescription}>
+            <MapView
+              center={{ latitude: job.pickup.latitude, longitude: job.pickup.longitude }}
+              markers={[
+                { latitude: job.pickup.latitude, longitude: job.pickup.longitude, label: "Pickup", tone: "pickup" },
+                { latitude: job.dropoff.latitude, longitude: job.dropoff.longitude, label: "Drop-off", tone: "dropoff" },
+              ]}
+              fit
+              label="Map of pickup and drop-off"
+              className="h-48"
+            />
+          </StopCard>
           {locked ? (
             <div className="flex flex-col gap-3">
               <Alert tone="danger" title="Delivery code locked">
@@ -336,13 +339,14 @@ function ReturningJob({ job }: { job: RiderJob }) {
         It couldn&apos;t be delivered ({job.missed?.reason.toLowerCase() ?? "nobody to receive it"}). Bring it back to where you collected it. You&apos;re
         paid {format(fromDto(job.pay))} once it&apos;s back.
       </p>
-      <StopCard title="Return to" stop={job.pickup} />
-      <MapView
-        center={{ latitude: job.pickup.latitude, longitude: job.pickup.longitude }}
-        markers={[{ latitude: job.pickup.latitude, longitude: job.pickup.longitude, label: "Pickup", tone: "pickup" }]}
-        label="Map of where to take the package back"
-        className="h-48"
-      />
+      <StopCard title="Return to" stop={job.pickup}>
+        <MapView
+          center={{ latitude: job.pickup.latitude, longitude: job.pickup.longitude }}
+          markers={[{ latitude: job.pickup.latitude, longitude: job.pickup.longitude, label: "Pickup", tone: "pickup" }]}
+          label="Map of where to take the package back"
+          className="h-44"
+        />
+      </StopCard>
       {locked ? (
         <div className="flex flex-col gap-3">
           <Alert tone="danger" title="Return code locked">

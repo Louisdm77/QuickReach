@@ -3,6 +3,8 @@ import { withTransaction } from "@/platform/db";
 import { recordAudit } from "@/platform/events";
 import { ConflictError, ValidationError } from "@/platform/errors";
 import { normalizePhone } from "@/platform/phone";
+import { randomUUID } from "node:crypto";
+import { createSignedUpload, publicObjectUrl, storedObject } from "@/platform/storage";
 
 /**
  * The person's own details: their name and phone number. Everyone can change
@@ -30,4 +32,38 @@ export async function updateMyProfile(userId: string, input: { displayName: stri
     await recordAudit(tx, { actorId: userId, organizationId: null, action: "profile.updated", resourceType: "user", resourceId: userId, before: { name: before?.display_name, phone: before?.phone }, after: { name, phone } });
   });
   return { phone };
+}
+
+
+const USER_PHOTOS_BUCKET = "user-photos";
+const MAX_PROFILE_PHOTO_BYTES = 5 * 1024 * 1024;
+const PROFILE_PHOTO_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+
+export async function startMyProfilePhotoUpload(userId: string, mimeType: string, size: number): Promise<{ uploadUrl: string; path: string }> {
+  const extension = PROFILE_PHOTO_TYPES[mimeType];
+  if (!extension) throw ValidationError("profile.photo_type", "Choose a JPG, PNG or WebP image.");
+  if (!Number.isFinite(size) || size <= 0 || size > MAX_PROFILE_PHOTO_BYTES) {
+    throw ValidationError("profile.photo_size", "Your profile photo must be 5 MB or smaller.");
+  }
+  const path = userId + "/profile-" + randomUUID() + "." + extension;
+  const { uploadUrl } = await createSignedUpload(USER_PHOTOS_BUCKET, path);
+  return { uploadUrl, path };
+}
+
+export async function finishMyProfilePhotoUpload(userId: string, path: string, requestId: string): Promise<string> {
+  const pattern = new RegExp("^" + userId + "/profile-[0-9a-f-]{36}\\.(jpg|png|webp)$");
+  if (!pattern.test(path)) throw ValidationError("profile.photo_path", "That profile photo upload is not valid.");
+  await withTransaction({ actorId: userId, actorType: "user", requestId }, async (tx) => {
+    const object = await storedObject(tx, USER_PHOTOS_BUCKET, path);
+    if (!object || object.size <= 0 || object.size > MAX_PROFILE_PHOTO_BYTES || !PROFILE_PHOTO_TYPES[object.mimeType]) {
+      throw ConflictError("profile.photo_upload_incomplete", "The profile photo upload didn't finish. Please try again.");
+    }
+    await tx`update identity.users set profile_photo_path = ${path} where id = ${userId}`;
+    await recordAudit(tx, { actorId: userId, organizationId: null, action: "profile.photo_updated", resourceType: "user", resourceId: userId });
+  });
+  return publicObjectUrl(USER_PHOTOS_BUCKET, path);
+}
+
+export async function myProfilePhotoUrl(path: string | null): Promise<string | null> {
+  return path ? publicObjectUrl(USER_PHOTOS_BUCKET, path) : null;
 }

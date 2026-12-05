@@ -10,7 +10,7 @@ import { currentRequestId } from "@/platform/request";
 import { Alert, buttonClasses, Card } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../_components/action-button";
 import { DeliveryChat } from "../../_components/delivery-chat";
-import { DeliveryVoiceCall } from "../../_components/delivery-voice-call";
+import { DeliveryVoiceCall } from "../../_components/delivery-voice-call-provider";
 import { PageTitle } from "../../_components/app-shell";
 import { customerOrGate } from "../../_components/customer-gate";
 import { OrderProgress, OrderStageBadge } from "../../_components/order-stage";

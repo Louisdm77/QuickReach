@@ -11,7 +11,7 @@ import { smsConfigured } from "@/platform/sms";
 import { Alert, buttonClasses, deliveryStatusLabel } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../_components/action-button";
 import { DeliveryChat } from "../../_components/delivery-chat";
-import { DeliveryVoiceCall } from "../../_components/delivery-voice-call";
+import { DeliveryVoiceCall } from "../../_components/delivery-voice-call-provider";
 import { customerOrGate } from "../../_components/customer-gate";
 import { CodeBox, RiderCard, TrackingHeadline, TrackingMap, TrackingPanel, TrackingSteps } from "../../_components/tracking-parts";
 import { RatingForm } from "../../_components/rating-form";
@@ -110,7 +110,7 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
           </>
         )}
         {d.rider ? (
-          <RiderCard name={d.rider.name} vehicle={d.rider.vehicle} phone={done ? null : d.rider.phone} ratingAverage={d.rider.ratingAverage} ratingCount={d.rider.ratingCount} profileHref={`/riders/${d.rider.driverId}?from=${encodeURIComponent(`/send/${d.reference}`)}`} />
+          <RiderCard name={d.rider.name} photoUrl={d.rider.photoUrl} vehicle={d.rider.vehicle} phone={done ? null : d.rider.phone} ratingAverage={d.rider.ratingAverage} ratingCount={d.rider.ratingCount} profileHref={`/riders/${d.rider.driverId}?from=${encodeURIComponent(`/send/${d.reference}`)}`} />
         ) : (
           d.status === "searching_for_driver" &&
           (d.handedBack ? (
