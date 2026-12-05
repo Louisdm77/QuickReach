@@ -333,6 +333,7 @@ export type OrderView = {
   riderAcceptedAt: Date | null;
   riderOnWayAt: Date | null;
   riderAtPickup: boolean;
+  riderReassignmentAvailable: boolean;
 };
 
 type OrderRow = {
@@ -366,6 +367,7 @@ type OrderRow = {
   delivery_code: string | null;
   rider_accepted_at: Date | null;
   rider_on_way_at: Date | null;
+  rider_reassignment_available: boolean;
 };
 
 const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
@@ -379,7 +381,9 @@ const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
          (select vb.name from org.vendor_branches vb where vb.id = o.branch_id) as branch_name,
          (select k.dropoff_code from logistics.delivery_codes k where k.delivery_id = d.id) as delivery_code,
          (select a.accepted_at from logistics.delivery_assignments a where a.delivery_id = d.id and a.status = 'accepted' limit 1) as rider_accepted_at,
-         (select a.on_way_at from logistics.delivery_assignments a where a.delivery_id = d.id and a.status = 'accepted' limit 1) as rider_on_way_at
+         (select a.on_way_at from logistics.delivery_assignments a where a.delivery_id = d.id and a.status = 'accepted' limit 1) as rider_on_way_at,
+         exists (select 1 from logistics.delivery_assignments a where a.delivery_id = d.id and a.status = 'accepted'
+                 and a.accepted_at <= now() - interval '10 minutes') as rider_reassignment_available
   from commerce.orders o
   join org.organizations org on org.id = o.organization_id
   left join geo.addresses a on a.id = o.delivery_address_id
@@ -450,6 +454,7 @@ function toView(r: OrderRow, items: OrderItemRow[]): OrderView {
     riderAcceptedAt: r.rider_accepted_at,
     riderOnWayAt: r.rider_on_way_at,
     riderAtPickup: r.delivery_status === "at_pickup",
+    riderReassignmentAvailable: r.rider_reassignment_available,
   };
 }
 
