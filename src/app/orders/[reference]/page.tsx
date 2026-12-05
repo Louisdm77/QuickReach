@@ -118,8 +118,10 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
       </Card>
 
       {order.deliveryReference && ["rider_to_shop", "on_the_way", "rider_waiting", "returning"].includes(order.stage) && (
-        <DeliveryChat reference={order.deliveryReference} />
-        <DeliveryVoiceCall reference={order.deliveryReference} />
+        <>
+          <DeliveryChat reference={order.deliveryReference} />
+          <DeliveryVoiceCall reference={order.deliveryReference} />
+        </>
       )}
 
       {showShopRating || showRiderRating ? (
