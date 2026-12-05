@@ -105,6 +105,7 @@ export function DeliveryVoiceCallPanel({ reference, showIdle }: { reference: str
       setError(null);
       if (result.call) {
         setCall(result.call as CallState);
+        if (["ringing", "accepted"].includes(result.call.status)) setExpanded(true);
         if (["declined", "missed", "ended"].includes(result.call.status)) {
           await disconnectRoom();
         }
@@ -146,6 +147,7 @@ export function DeliveryVoiceCallPanel({ reference, showIdle }: { reference: str
       await requestMicrophone();
       const result = await startDeliveryVoiceCallAction(reference);
       if (!result.ok) throw new Error(result.error);
+      setExpanded(true);
       setCall({ id: result.callId, status: "ringing", direction: "outgoing", otherParticipantName: "the rider or sender", expiresAt: new Date(Date.now() + 35_000) });
       await connectRoom(result.serverUrl, result.token);
       await refreshCall();
@@ -229,10 +231,6 @@ export function DeliveryVoiceCallPanel({ reference, showIdle }: { reference: str
   const incoming = call?.direction === "incoming" && call.status === "ringing";
   const outgoing = call?.direction === "outgoing" && call.status === "ringing";
   const finished = call && ["declined", "missed", "ended"].includes(call.status);
-
-  useEffect(() => {
-    if (incoming || outgoing || connected) setExpanded(true);
-  }, [incoming, outgoing, connected]);
 
   useEffect(() => {
     if (!incoming && !outgoing) return;
