@@ -23,6 +23,7 @@ export async function proxy(request: NextRequest) {
     nonce,
     isDev: process.env.NODE_ENV === "development",
     supabaseUrl: url,
+    livekitUrl: process.env.NEXT_PUBLIC_LIVEKIT_URL,
   });
 
   const requestHeaders = new Headers(request.headers);

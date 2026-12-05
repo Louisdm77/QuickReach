@@ -7,13 +7,18 @@ import { MAP_TILES } from "../maps/tiles";
  * that Next.js renders for this response can run: injected scripts are blocked
  * even if an XSS bug slips through.
  */
-export function buildContentSecurityPolicy(options: { nonce: string; isDev: boolean; supabaseUrl?: string | undefined }): string {
+export function buildContentSecurityPolicy(options: { nonce: string; isDev: boolean; supabaseUrl?: string | undefined; livekitUrl?: string | undefined }): string {
   const connect = ["'self'"];
   const img = ["'self'", "blob:", "data:", MAP_TILES.origin];
   if (options.supabaseUrl) {
     const url = new URL(options.supabaseUrl);
     connect.push(url.origin, `wss://${url.host}`);
     img.push(url.origin); // product photos (public storage bucket)
+  }
+  if (options.livekitUrl) {
+    const url = new URL(options.livekitUrl);
+    if (url.protocol !== "wss:") throw new Error("LiveKit URL must use secure WebSockets.");
+    connect.push(url.origin, `https://${url.host}`);
   }
 
   const directives: Record<string, string[]> = {

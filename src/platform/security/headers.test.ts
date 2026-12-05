@@ -12,6 +12,11 @@ describe("security headers", () => {
     expect(csp).toContain("upgrade-insecure-requests");
   });
 
+  it("allows secure LiveKit signaling endpoints in connect-src", () => {
+    const csp = buildContentSecurityPolicy({ nonce: "abc", isDev: false, livekitUrl: "wss://example.livekit.cloud" });
+    expect(csp).toContain("connect-src 'self' wss://example.livekit.cloud https://example.livekit.cloud");
+  });
+
   it("only relaxes eval in development", () => {
     expect(buildContentSecurityPolicy({ nonce: "n", isDev: true })).toContain("'unsafe-eval'");
   });
