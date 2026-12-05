@@ -138,17 +138,17 @@ export async function markDeliveryChatRead(actor: Actor, reference: string, mess
   if (ids.length === 0) return;
   const delivery = await authorizeChat(actor, reference);
   if (delivery.is_sender) {
-    await db()\`
+    await db()`
       update logistics.delivery_chat_messages set read_at = coalesce(read_at, now())
-      where delivery_id = \${delivery.id} and id = any(\${ids}::uuid[])
-        and sender_user_id <> \${actor.userId} and read_at is null\`;
+      where delivery_id = ${delivery.id} and id = any(${ids}::uuid[])
+        and sender_user_id <> ${actor.userId} and read_at is null`;
   } else {
-    await db()\`
+    await db()`
       update logistics.delivery_chat_messages set read_at = coalesce(read_at, now())
-      where delivery_id = \${delivery.id} and chat_session_id = \${delivery.chat_session_id}
-        and id = any(\${ids}::uuid[]) and sender_user_id <> \${actor.userId} and read_at is null
-        and exists (select 1 from logistics.deliveries d where d.id = \${delivery.id}
-          and d.assigned_driver_id = \${delivery.assigned_driver_id} and d.chat_session_id = \${delivery.chat_session_id})\`;
+      where delivery_id = ${delivery.id} and chat_session_id = ${delivery.chat_session_id}
+        and id = any(${ids}::uuid[]) and sender_user_id <> ${actor.userId} and read_at is null
+        and exists (select 1 from logistics.deliveries d where d.id = ${delivery.id}
+          and d.assigned_driver_id = ${delivery.assigned_driver_id} and d.chat_session_id = ${delivery.chat_session_id})`;
   }
 }
 
