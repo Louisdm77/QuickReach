@@ -4,6 +4,8 @@ import { createHmac, randomUUID } from "node:crypto";
 import { authorize, type Actor } from "@/modules/access";
 import { AppError, NotFoundError } from "@/platform/errors";
 import { db, withTransaction } from "@/platform/db";
+import { emitEvent } from "@/platform/events";
+import { queuePush } from "@/modules/notifications/server";
 
 const ACTIVE_STATUSES = ["assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning"];
 const RING_SECONDS = 35;
@@ -151,6 +153,19 @@ export async function startDeliveryVoiceCall(actor: Actor, reference: string, re
         (delivery_id, caller_user_id, callee_user_id, room_name, expires_at)
       values (${access.id}, ${actor.userId}, ${calleeUserId}, ${roomName}, now() + (${RING_SECONDS} * interval '1 second'))
       returning id`;
+    const eventId = await emitEvent(tx, {
+      type: "delivery.voice_call",
+      aggregateType: "delivery",
+      aggregateId: access.id,
+      organizationId: access.organization_id,
+      payload: { reference, callerUserId: actor.userId },
+    });
+    await queuePush(tx, {
+      userIds: [calleeUserId],
+      template: "delivery.voice_call",
+      sourceEventId: eventId,
+      message: { title: "Incoming Deliverr call", body: "Someone is calling you about a delivery.", url: "/" },
+    });
     return created!;
   });
   return { callId: call.id, ...(await createRoomToken(roomName, actor)) };
