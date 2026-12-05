@@ -58,7 +58,7 @@ export async function finishMyProfilePhotoUpload(userId: string, path: string, r
     if (!object || object.size <= 0 || object.size > MAX_PROFILE_PHOTO_BYTES || !PROFILE_PHOTO_TYPES[object.mimeType]) {
       throw ConflictError("profile.photo_upload_incomplete", "The profile photo upload didn't finish. Please try again.");
     }
-    await tx`update identity.users set profile_photo_path = \${path} where id = \${userId}`;
+    await tx`update identity.users set profile_photo_path = ${path} where id = ${userId}`;
     await recordAudit(tx, { actorId: userId, organizationId: null, action: "profile.photo_updated", resourceType: "user", resourceId: userId });
   });
   return publicObjectUrl(USER_PHOTOS_BUCKET, path);
