@@ -21,7 +21,7 @@ type CallState = {
 
 type LiveKitRoom = {
   localParticipant: { setMicrophoneEnabled(enabled: boolean): Promise<void> };
-  on(event: string, callback: (...args: any[]) => void): void;
+  on(event: string, callback: (...args: unknown[]) => void): void;
   connect(url: string, token: string): Promise<void>;
   disconnect(): Promise<void>;
   startAudio(): Promise<void>;
@@ -66,8 +66,9 @@ export function DeliveryVoiceCall({ reference }: { reference: string }) {
     await disconnectRoom();
     const room = new sdk.Room();
     room.on(sdk.RoomEvent.TrackSubscribed, (track: { kind?: string; attach?: () => HTMLMediaElement }) => {
-      if (track.kind !== "audio" || !track.attach || !audioHostRef.current) return;
-      const element = track.attach();
+      const audioTrack = track as { kind?: string; attach?: () => HTMLMediaElement };
+      if (audioTrack.kind !== "audio" || !audioTrack.attach || !audioHostRef.current) return;
+      const element = audioTrack.attach();
       element.autoplay = true;
       element.setAttribute("playsinline", "true");
       audioHostRef.current.appendChild(element);
@@ -252,7 +253,7 @@ export function DeliveryVoiceCall({ reference }: { reference: string }) {
           <button type="button" onClick={() => void joinCall()} disabled={busy || !sdkReady} className="rounded-[var(--radius-md)] bg-primary px-3 py-2 text-sm font-semibold text-primary-fg disabled:opacity-50">{busy ? "Connecting..." : "Join call"}</button>
         </div>
       )}
-      {finished && <p className="text-sm text-fg-muted">{call.status === "missed" ? "The call was not answered." : "The call was declined."}</p>}
+      {finished && <div className="flex flex-col gap-2"><p className="text-sm text-fg-muted">{call.status === "missed" ? "The call was not answered." : "The call was declined."}</p><button type="button" onClick={() => setCall(null)} className="self-start rounded-[var(--radius-md)] border border-border px-3 py-2 text-sm">Call again</button></div>}
       {!call && (
         <button type="button" onClick={() => void startCall()} disabled={busy || !sdkReady} className="rounded-[var(--radius-md)] bg-primary px-4 py-3 text-sm font-semibold text-primary-fg disabled:opacity-50">
           {busy ? "Starting call..." : "Call"}
