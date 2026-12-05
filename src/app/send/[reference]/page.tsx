@@ -11,7 +11,7 @@ import { smsConfigured } from "@/platform/sms";
 import { Alert, buttonClasses, deliveryStatusLabel } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../_components/action-button";
 import { DeliveryChat } from "../../_components/delivery-chat";
-import { DeliveryVoiceCall } from "../../_components/delivery-voice-call";
+import { DeliveryVoiceCall } from "../../_components/delivery-voice-call-provider";
 import { customerOrGate } from "../../_components/customer-gate";
 import { CodeBox, RiderCard, TrackingHeadline, TrackingMap, TrackingPanel, TrackingSteps } from "../../_components/tracking-parts";
 import { RatingForm } from "../../_components/rating-form";
