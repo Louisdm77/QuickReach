@@ -54,7 +54,7 @@ async function authorizeChat(actor: Actor, reference: string): Promise<ChatAcces
     left join identity.users driver_user on driver_user.id = rider.user_id
     left join auth.users sender_auth on sender_auth.id = coalesce(c.user_id, request.requested_by_user_id)
     left join auth.users driver_auth on driver_auth.id = rider.user_id
-    where d.reference = \${reference}`;
+    where d.reference = ${reference}`;
   if (!row) throw NotFoundError("delivery");
   const isSender = Boolean(row.sender_user_id && actor.userId === row.sender_user_id);
   const isRider = Boolean(row.driver_user_id && actor.userId === row.driver_user_id && row.assigned_driver_id);
@@ -86,32 +86,32 @@ export async function getDeliveryChat(actor: Actor, reference: string) {
   if (delivery.is_sender) {
     await db()`
       update logistics.delivery_chat_messages set delivered_at = coalesce(delivered_at, now())
-      where delivery_id = \${delivery.id} and sender_user_id <> \${actor.userId}`;
+      where delivery_id = ${delivery.id} and sender_user_id <> ${actor.userId}`;
   } else {
     await db()`
       update logistics.delivery_chat_messages set delivered_at = coalesce(delivered_at, now())
-      where delivery_id = \${delivery.id} and chat_session_id = \${delivery.chat_session_id}
-        and sender_user_id <> \${actor.userId}`;
+      where delivery_id = ${delivery.id} and chat_session_id = ${delivery.chat_session_id}
+        and sender_user_id <> ${actor.userId}`;
   }
   const messages = delivery.is_sender
     ? await db()<DeliveryChatMessage[]>`
         select id, sender_user_id as "senderUserId", body, created_at as "createdAt",
           delivered_at as "deliveredAt", read_at as "readAt"
         from logistics.delivery_chat_messages
-        where delivery_id = \${delivery.id}
+        where delivery_id = ${delivery.id}
         order by created_at desc, id desc limit 100`
     : await db()<DeliveryChatMessage[]>`
         select id, sender_user_id as "senderUserId", body, created_at as "createdAt",
           delivered_at as "deliveredAt", read_at as "readAt"
         from logistics.delivery_chat_messages
-        where delivery_id = \${delivery.id} and chat_session_id = \${delivery.chat_session_id}
+        where delivery_id = ${delivery.id} and chat_session_id = ${delivery.chat_session_id}
         order by created_at desc, id desc limit 100`;
   const [presence] = await db()<{
     last_seen_at: Date | null; typing_until: Date | null;
   }[]>`
     select last_seen_at, typing_until from logistics.delivery_chat_presence
-    where delivery_id = \${delivery.id} and user_id = \${delivery.other_user_id}
-      and chat_session_id = \${delivery.chat_session_id}`;
+    where delivery_id = ${delivery.id} and user_id = ${delivery.other_user_id}
+      and chat_session_id = ${delivery.chat_session_id}`;
   const now = Date.now();
   const lastSeen = presence?.last_seen_at ? new Date(presence.last_seen_at).getTime() : 0;
   return {
@@ -131,12 +131,12 @@ export async function markDeliveryChatRead(actor: Actor, reference: string): Pro
   if (delivery.is_sender) {
     await db()`
       update logistics.delivery_chat_messages set read_at = coalesce(read_at, now())
-      where delivery_id = \${delivery.id} and sender_user_id <> \${actor.userId} and read_at is null`;
+      where delivery_id = ${delivery.id} and sender_user_id <> ${actor.userId} and read_at is null`;
   } else {
     await db()`
       update logistics.delivery_chat_messages set read_at = coalesce(read_at, now())
-      where delivery_id = \${delivery.id} and chat_session_id = \${delivery.chat_session_id}
-        and sender_user_id <> \${actor.userId} and read_at is null`;
+      where delivery_id = ${delivery.id} and chat_session_id = ${delivery.chat_session_id}
+        and sender_user_id <> ${actor.userId} and read_at is null`;
   }
 }
 
@@ -146,8 +146,8 @@ export async function updateDeliveryChatPresence(actor: Actor, reference: string
     insert into logistics.delivery_chat_presence
       (delivery_id, user_id, chat_session_id, last_seen_at, typing_until)
     values (
-      \${delivery.id}, \${actor.userId}, \${delivery.chat_session_id}, now(),
-      case when \${typing} then now() + interval '5 seconds' else null end
+      ${delivery.id}, ${actor.userId}, ${delivery.chat_session_id}, now(),
+      case when ${typing} then now() + interval '5 seconds' else null end
     )
     on conflict (delivery_id, user_id) do update
       set chat_session_id = excluded.chat_session_id,
@@ -161,14 +161,14 @@ export async function sendDeliveryChatMessage(actor: Actor, reference: string, r
   const isSender = actor.userId === delivery.sender_user_id;
   return withTransaction({ actorId: actor.userId, actorType: !isSender && actor.driverId ? "driver" : "user", requestId }, async (tx) => {
     const [locked] = await tx<{ status: string; assigned_driver_id: string | null; chat_session_id: string }[]>`
-      select status, assigned_driver_id, chat_session_id from logistics.deliveries where id = \${delivery.id} for update`;
+      select status, assigned_driver_id, chat_session_id from logistics.deliveries where id = ${delivery.id} for update`;
     if (!locked || !ACTIVE_STATUSES.includes(locked.status)) {
       throw new AppError("forbidden", "delivery.chat_closed", "This delivery chat is closed.");
     }
     if (!isSender && actor.driverId && locked.assigned_driver_id !== actor.driverId) throw NotFoundError("delivery");
     const [message] = await tx<DeliveryChatMessage[]>`
       insert into logistics.delivery_chat_messages (delivery_id, chat_session_id, sender_user_id, body)
-      values (\${delivery.id}, \${locked.chat_session_id}, \${actor.userId}, \${body})
+      values (${delivery.id}, ${locked.chat_session_id}, ${actor.userId}, ${body})
       returning id, sender_user_id as "senderUserId", body, created_at as "createdAt",
         delivered_at as "deliveredAt", read_at as "readAt"`;
     const eventId = await emitEvent(tx, { type: "delivery.chat_message", aggregateType: "delivery", aggregateId: delivery.id, organizationId: delivery.organization_id, payload: { reference, senderUserId: actor.userId } });
@@ -176,7 +176,7 @@ export async function sendDeliveryChatMessage(actor: Actor, reference: string, r
     if (recipientUserId) await queuePush(tx, { userIds: [recipientUserId], template: "delivery.chat_message", sourceEventId: eventId, message: { title: "New delivery message", body: body.length > 120 ? body.slice(0, 117) + "..." : body, url: "/" } });
     await tx`
       update logistics.delivery_chat_presence set typing_until = null, last_seen_at = now()
-      where delivery_id = \${delivery.id} and user_id = \${actor.userId}`;
+      where delivery_id = ${delivery.id} and user_id = ${actor.userId}`;
     return message!;
   });
 }
