@@ -330,6 +330,7 @@ function ReturningJob({ job }: { job: RiderJob }) {
         </h2>
         <DeliveryStatusBadge status={job.status} />
       </div>
+      <DeliveryVoiceCall reference={job.reference} />
       <p className="text-lg font-bold">Take the package back</p>
       <p className="text-sm text-fg-muted">
         It couldn&apos;t be delivered ({job.missed?.reason.toLowerCase() ?? "nobody to receive it"}). Bring it back to where you collected it. You&apos;re
