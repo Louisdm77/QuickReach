@@ -15,7 +15,7 @@ async function actorOrError() {
 export async function getDeliveryVoiceCallAction(reference: string) {
   const actor = await actorOrError();
   if (!actor) return { call: null, error: "Please sign in again." };
-  try { return { call: await getDeliveryVoiceCall(actor, reference), error: null }; }
+  try { return { call: await getDeliveryVoiceCall(actor, reference, await currentRequestId()), error: null }; }
   catch { return { call: null, error: "Voice calling is unavailable for this delivery." }; }
 }
 
