@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { updateMyRiderPhone } from "@/modules/fleet/server";
-import { getAccountRole, getActor, getSession, updateMyProfile } from "@/modules/identity/server";
+import { finishMyProfilePhotoUpload, getAccountRole, getActor, getSession, startMyProfilePhotoUpload, updateMyProfile } from "@/modules/identity/server";
 import { updateBusinessDetails } from "@/modules/organizations/server";
 import { db } from "@/platform/db";
 import { currentRequestId } from "@/platform/request";
@@ -36,4 +36,27 @@ export async function updateBusinessAction(organizationId: string, _prev: FormSt
   }
   revalidatePath("/", "layout");
   return { ok: true, message: "Saved.", values };
+}
+
+
+export async function startProfilePhotoUploadAction(mimeType: string, size: number) {
+  const session = await getSession();
+  if (!session) return { ok: false as const, error: "Please sign in again." };
+  try {
+    return { ok: true as const, ...(await startMyProfilePhotoUpload(session.userId, mimeType, size)) };
+  } catch (error) {
+    return { ok: false as const, error: errorToFormState(error, { operation: "profile_photo_upload" }).error ?? "We couldn't prepare the photo upload." };
+  }
+}
+
+export async function finishProfilePhotoUploadAction(path: string) {
+  const session = await getSession();
+  if (!session) return { ok: false as const, error: "Please sign in again." };
+  try {
+    await finishMyProfilePhotoUpload(session.userId, path, await currentRequestId());
+    revalidatePath("/", "layout");
+    return { ok: true as const };
+  } catch (error) {
+    return { ok: false as const, error: errorToFormState(error, { operation: "profile_photo_finish" }).error ?? "We couldn't save your profile photo." };
+  }
 }
