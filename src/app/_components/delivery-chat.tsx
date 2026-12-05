@@ -1,26 +1,46 @@
 "use client";
 
-import { useCallback, useEffect, useState, useTransition } from "react";
-import { getDeliveryChatAction, sendDeliveryChatAction } from "../_lib/delivery-chat-actions";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import {
+  getDeliveryChatAction, markDeliveryChatReadAction, sendDeliveryChatAction,
+  updateDeliveryChatPresenceAction,
+} from "../_lib/delivery-chat-actions";
 
-type Message = { id: string; senderUserId: string; body: string; createdAt: Date; mine: boolean };
+type Message = {
+  id: string;
+  senderUserId: string;
+  body: string;
+  createdAt: Date | string;
+  deliveredAt: Date | string | null;
+  readAt: Date | string | null;
+  mine: boolean;
+};
+type Participant = {
+  name: string;
+  avatarUrl: string | null;
+  online: boolean;
+  typing: boolean;
+  lastSeenAt: Date | string | null;
+};
 const clock = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" });
 
 export function DeliveryChat({ reference }: { reference: string }) {
   const [messages, setMessages] = useState<Message[]>([]);
+  const [participant, setParticipant] = useState<Participant | null>(null);
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sending, startSending] = useTransition();
+  const sectionRef = useRef<HTMLElement>(null);
+  const visibleRef = useRef(false);
+  const typingRef = useRef(false);
+  const lastTypingUpdateRef = useRef(0);
 
   const refresh = useCallback(async () => {
     const result = await getDeliveryChatAction(reference);
     if (result.error) { setError(result.error); return; }
     setError(null);
-    setMessages((current) => {
-      const merged = new Map(current.map((message) => [message.id, message]));
-      for (const message of result.messages) merged.set(message.id, message as Message);
-      return [...merged.values()].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()).slice(-100);
-    });
+    setParticipant(result.otherParticipant as Participant | null);
+    setMessages((result.messages as Message[]).reverse());
   }, [reference]);
 
   useEffect(() => {
@@ -28,13 +48,49 @@ export function DeliveryChat({ reference }: { reference: string }) {
     const load = async () => {
       const result = await getDeliveryChatAction(reference);
       if (!active) return;
-      if (result.error) setError(result.error);
-      else { setError(null); setMessages((result.messages as Message[]).reverse()); }
+      if (result.error) { setError(result.error); return; }
+      setError(null);
+      setParticipant(result.otherParticipant as Participant | null);
+      setMessages((result.messages as Message[]).reverse());
+      void updateDeliveryChatPresenceAction(reference, typingRef.current);
     };
     void load();
-    const timer = window.setInterval(() => { void load(); }, 5000);
-    return () => { active = false; window.clearInterval(timer); };
+    const timer = window.setInterval(() => { void load(); }, 3000);
+    const presenceTimer = window.setInterval(() => {
+      void updateDeliveryChatPresenceAction(reference, typingRef.current);
+    }, 15_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.clearInterval(presenceTimer);
+      void updateDeliveryChatPresenceAction(reference, false);
+    };
   }, [reference]);
+
+  useEffect(() => {
+    const node = sectionRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      const visible = entries.some((entry) => entry.isIntersecting && entry.intersectionRatio >= 0.5);
+      visibleRef.current = visible;
+      if (visible) void markDeliveryChatReadAction(reference).then(() => refresh());
+    }, { threshold: [0, 0.5, 1] });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [reference, refresh]);
+
+  function updateTyping(value: string) {
+    setBody(value);
+    const now = Date.now();
+    if (value.trim() && (!typingRef.current || now - lastTypingUpdateRef.current > 2000)) {
+      typingRef.current = true;
+      lastTypingUpdateRef.current = now;
+      void updateDeliveryChatPresenceAction(reference, true);
+    } else if (!value.trim() && typingRef.current) {
+      typingRef.current = false;
+      void updateDeliveryChatPresenceAction(reference, false);
+    }
+  }
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -45,30 +101,62 @@ export function DeliveryChat({ reference }: { reference: string }) {
       if (!result.ok) { setError(result.error); return; }
       setMessages((current) => [...current.filter((message) => message.id !== result.message.id), result.message as Message]);
       setBody("");
+      typingRef.current = false;
+      void updateDeliveryChatPresenceAction(reference, false);
       setError(null);
       await refresh();
     });
   }
 
+  const status = participant?.typing ? "Typing…" : participant?.online ? "Online" : "Offline";
   return (
-    <section className="flex flex-col gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4" aria-label="Delivery chat">
-      <div>
-        <h2 className="font-semibold">Delivery chat</h2>
-        <p className="text-xs text-fg-muted">Message the customer or rider to clarify directions and pickup details.</p>
+    <section ref={sectionRef} className="flex flex-col gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4" aria-label="Delivery chat">
+      <div className="flex items-center gap-3">
+        {participant?.avatarUrl ? (
+          // Public rider profile photos are stored in the rider-photos bucket.
+          <img src={participant.avatarUrl} alt="" className="h-10 w-10 rounded-full object-cover" />
+        ) : (
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-surface text-sm font-bold text-fg-muted" aria-hidden>
+            {participant?.name?.slice(0, 1).toUpperCase() ?? "?"}
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <h2 className="font-semibold">Messages</h2>
+          <p className="flex items-center gap-1.5 text-xs text-fg-muted">
+            <span className={"h-2 w-2 rounded-full " + (participant?.online ? "bg-success" : "bg-border")} />
+            {participant?.name ?? "Delivery participant"} · {status}
+          </p>
+        </div>
       </div>
       <div className="flex max-h-72 min-h-20 flex-col gap-2 overflow-y-auto rounded-[var(--radius-md)] bg-surface p-3" aria-live="polite">
         {messages.length === 0 ? <p className="text-sm text-fg-muted">No messages yet. Start the conversation.</p> : messages.map((message) => (
           <div key={message.id} className={message.mine ? "ml-8 self-end rounded-xl bg-primary px-3 py-2 text-primary-fg" : "mr-8 self-start rounded-xl border border-border bg-bg px-3 py-2"}>
             <p className="whitespace-pre-wrap break-words text-sm">{message.body}</p>
-            <p className={"mt-1 text-right text-[10px] " + (message.mine ? "opacity-75" : "text-fg-muted")}>{clock.format(new Date(message.createdAt))}</p>
+            <div className={"mt-1 flex items-center justify-end gap-1 text-[10px] " + (message.mine ? "opacity-75" : "text-fg-muted")}>
+              <span>{clock.format(new Date(message.createdAt))}</span>
+              {message.mine && (
+                <span aria-label={message.readAt ? "Read" : message.deliveredAt ? "Delivered" : "Sent"} title={message.readAt ? "Read" : message.deliveredAt ? "Delivered" : "Sent"}>
+                  {message.deliveredAt ? (
+                    <svg viewBox="0 0 18 12" className={"h-3 w-[18px] " + (message.readAt ? "text-sky-300" : "text-current")} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <path d="m1 6 3 3 6-6" /><path d="m7 6 3 3 7-7" />
+                    </svg>
+                  ) : (
+                    <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <path d="m2 6 3 3 5-6" />
+                    </svg>
+                  )}
+                </span>
+              )}
+            </div>
           </div>
         ))}
+        {participant?.typing && <p className="text-xs text-fg-muted">{participant.name} is typing…</p>}
       </div>
       {error && <p className="text-sm text-danger" role="alert">{error}</p>}
       <form onSubmit={submit} className="flex items-end gap-2">
         <label className="min-w-0 flex-1">
           <span className="sr-only">Message</span>
-          <textarea value={body} onChange={(event) => setBody(event.target.value)} maxLength={2000} rows={2} placeholder="Type a message..." className="w-full resize-y rounded-[var(--radius-md)] border border-border bg-bg p-3 text-sm" />
+          <textarea value={body} onChange={(event) => updateTyping(event.target.value)} onBlur={() => { typingRef.current = false; void updateDeliveryChatPresenceAction(reference, false); }} maxLength={2000} rows={2} placeholder="Type a message..." className="w-full resize-y rounded-[var(--radius-md)] border border-border bg-bg p-3 text-sm" />
         </label>
         <button type="submit" disabled={!body.trim() || sending} className="rounded-[var(--radius-md)] bg-primary px-4 py-3 text-sm font-semibold text-primary-fg disabled:opacity-50">{sending ? "Sending..." : "Send"}</button>
       </form>
