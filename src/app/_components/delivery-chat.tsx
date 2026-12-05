@@ -31,7 +31,6 @@ export function DeliveryChat({ reference }: { reference: string }) {
   const [error, setError] = useState<string | null>(null);
   const [sending, startSending] = useTransition();
   const sectionRef = useRef<HTMLElement>(null);
-  const visibleRef = useRef(false);
   const typingRef = useRef(false);
   const lastTypingUpdateRef = useRef(0);
 
@@ -72,7 +71,6 @@ export function DeliveryChat({ reference }: { reference: string }) {
     if (!node || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver((entries) => {
       const visible = entries.some((entry) => entry.isIntersecting && entry.intersectionRatio >= 0.5);
-      visibleRef.current = visible;
       if (visible) void markDeliveryChatReadAction(reference).then(() => refresh());
     }, { threshold: [0, 0.5, 1] });
     observer.observe(node);
