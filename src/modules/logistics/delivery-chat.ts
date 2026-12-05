@@ -91,7 +91,9 @@ export async function getDeliveryChat(actor: Actor, reference: string) {
     await db()`
       update logistics.delivery_chat_messages set delivered_at = coalesce(delivered_at, now())
       where delivery_id = ${delivery.id} and chat_session_id = ${delivery.chat_session_id}
-        and sender_user_id <> ${actor.userId}`;
+        and sender_user_id <> ${actor.userId}
+        and exists (select 1 from logistics.deliveries d where d.id = ${delivery.id}
+          and d.assigned_driver_id = ${delivery.assigned_driver_id} and d.chat_session_id = ${delivery.chat_session_id})`;
   }
   const messages = delivery.is_sender
     ? await db()<DeliveryChatMessage[]>`
@@ -105,6 +107,8 @@ export async function getDeliveryChat(actor: Actor, reference: string) {
           delivered_at as "deliveredAt", read_at as "readAt"
         from logistics.delivery_chat_messages
         where delivery_id = ${delivery.id} and chat_session_id = ${delivery.chat_session_id}
+          and exists (select 1 from logistics.deliveries d where d.id = ${delivery.id}
+            and d.assigned_driver_id = ${delivery.assigned_driver_id} and d.chat_session_id = ${delivery.chat_session_id})
         order by created_at desc, id desc limit 100`;
   const [presence] = await db()<{
     last_seen_at: Date | null; typing_until: Date | null;
@@ -136,7 +140,9 @@ export async function markDeliveryChatRead(actor: Actor, reference: string): Pro
     await db()`
       update logistics.delivery_chat_messages set read_at = coalesce(read_at, now())
       where delivery_id = ${delivery.id} and chat_session_id = ${delivery.chat_session_id}
-        and sender_user_id <> ${actor.userId} and read_at is null`;
+        and sender_user_id <> ${actor.userId} and read_at is null
+        and exists (select 1 from logistics.deliveries d where d.id = ${delivery.id}
+          and d.assigned_driver_id = ${delivery.assigned_driver_id} and d.chat_session_id = ${delivery.chat_session_id})`;
   }
 }
 
@@ -151,7 +157,9 @@ export async function updateDeliveryChatPresence(actor: Actor, reference: string
     )
     on conflict (delivery_id, user_id) do update
       set chat_session_id = excluded.chat_session_id,
-          last_seen_at = now(), typing_until = excluded.typing_until`;
+          last_seen_at = now(), typing_until = excluded.typing_until
+    where exists (select 1 from logistics.deliveries d where d.id = excluded.delivery_id
+      and d.assigned_driver_id = ${delivery.assigned_driver_id} and d.chat_session_id = excluded.chat_session_id)`;
 }
 
 export async function sendDeliveryChatMessage(actor: Actor, reference: string, rawBody: string, requestId: string): Promise<DeliveryChatMessage> {
