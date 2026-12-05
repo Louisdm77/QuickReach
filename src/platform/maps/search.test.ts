@@ -30,7 +30,7 @@ describe("searchPlaces", () => {
     const url = String(fetchMock.mock.calls[0]?.[0]);
     expect(url).toContain("photon.komoot.io");
     expect(url).toContain("lat=7.3775");
-    expect(url).toContain("bbox=");
+    expect(url).not.toContain("bbox=");
   });
 
   it("combines Google and OpenStreetMap results, keeping Google first and removing nearby duplicates", async () => {
