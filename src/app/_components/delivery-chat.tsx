@@ -76,9 +76,9 @@ export function DeliveryChat({ reference }: { reference: string }) {
         .filter((id): id is string => Boolean(id));
       if (visibleIds.length > 0) void markDeliveryChatReadAction(reference, visibleIds).then(() => refresh());
     }, { root: node, threshold: [0.7] });
-    node.querySelectorAll<HTMLElement>("[data-chat-message-id]").forEach((message) => observer.observe(message));
+    node.querySelectorAll<HTMLElement>('[data-chat-message-id][data-unread="true"]').forEach((message) => observer.observe(message));
     return () => observer.disconnect();
-  }, [reference, refresh]);
+  }, [reference, refresh, messages]);
 
   function updateTyping(value: string) {
     setBody(value);
@@ -134,7 +134,7 @@ export function DeliveryChat({ reference }: { reference: string }) {
       <div className="flex flex-col gap-3 pt-3">
       <div ref={sectionRef} className="flex max-h-72 min-h-20 flex-col gap-2 overflow-y-auto rounded-[var(--radius-md)] bg-surface p-3" aria-live="polite">
         {messages.length === 0 ? <p className="text-sm text-fg-muted">No messages yet. Start the conversation.</p> : messages.map((message) => (
-          <div key={message.id} data-chat-message-id={message.id} className={message.mine ? "ml-8 self-end rounded-xl bg-primary px-3 py-2 text-primary-fg" : "mr-8 self-start rounded-xl border border-border bg-bg px-3 py-2"}>
+          <div key={message.id} data-chat-message-id={message.id} data-unread={!message.mine && !message.readAt ? "true" : "false"} className={message.mine ? "ml-8 self-end rounded-xl bg-primary px-3 py-2 text-primary-fg" : "mr-8 self-start rounded-xl border border-border bg-bg px-3 py-2"}>
             <p className="whitespace-pre-wrap break-words text-sm">{message.body}</p>
             <div className={"mt-1 flex items-center justify-end gap-1 text-[10px] " + (message.mine ? "opacity-75" : "text-fg-muted")}>
               <span>{clock.format(new Date(message.createdAt))}</span>
