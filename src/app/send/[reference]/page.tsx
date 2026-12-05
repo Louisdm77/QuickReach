@@ -11,6 +11,7 @@ import { smsConfigured } from "@/platform/sms";
 import { Alert, buttonClasses, deliveryStatusLabel } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../_components/action-button";
 import { DeliveryChat } from "../../_components/delivery-chat";
+import { DeliveryVoiceCall } from "../../_components/delivery-voice-call";
 import { customerOrGate } from "../../_components/customer-gate";
 import { CodeBox, RiderCard, TrackingHeadline, TrackingMap, TrackingPanel, TrackingSteps } from "../../_components/tracking-parts";
 import { RatingForm } from "../../_components/rating-form";
@@ -104,6 +105,7 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
 
         {d.rider && !done && ["assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning"].includes(d.status) && (
           <DeliveryChat reference={d.reference} />
+          <DeliveryVoiceCall reference={d.reference} />
         )}
         {d.rider ? (
           <RiderCard name={d.rider.name} vehicle={d.rider.vehicle} phone={done ? null : d.rider.phone} ratingAverage={d.rider.ratingAverage} ratingCount={d.rider.ratingCount} profileHref={`/riders/${d.rider.driverId}?from=${encodeURIComponent(`/send/${d.reference}`)}`} />
