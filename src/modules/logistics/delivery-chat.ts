@@ -35,13 +35,15 @@ async function authorizeChat(actor: Actor, reference: string): Promise<ChatAcces
   const [row] = await db()<{
     id: string; organization_id: string; status: string; sender_user_id: string | null;
     driver_user_id: string | null; assigned_driver_id: string | null; chat_session_id: string;
-    sender_name: string | null; driver_name: string | null; driver_photo_path: string | null;
+    sender_name: string | null; driver_name: string | null; driver_photo_path: string | null; sender_avatar: string | null; driver_avatar: string | null;
   }[]>`
     select d.id, d.organization_id, d.status, d.chat_session_id,
       coalesce(c.user_id, request.requested_by_user_id) as sender_user_id,
       rider.user_id as driver_user_id, d.assigned_driver_id,
       sender.display_name as sender_name, driver_user.display_name as driver_name,
-      rider.profile_photo_path as driver_photo_path
+      rider.profile_photo_path as driver_photo_path,
+      sender_auth.raw_user_meta_data->>'avatar_url' as sender_avatar,
+      driver_auth.raw_user_meta_data->>'avatar_url' as driver_avatar
     from logistics.deliveries d
     left join commerce.fulfillments f on f.id = d.fulfillment_id
     left join commerce.orders o on o.id = f.order_id
@@ -50,6 +52,8 @@ async function authorizeChat(actor: Actor, reference: string): Promise<ChatAcces
     left join fleet.drivers rider on rider.id = d.assigned_driver_id
     left join identity.users sender on sender.id = coalesce(c.user_id, request.requested_by_user_id)
     left join identity.users driver_user on driver_user.id = rider.user_id
+    left join auth.users sender_auth on sender_auth.id = coalesce(c.user_id, request.requested_by_user_id)
+    left join auth.users driver_auth on driver_auth.id = rider.user_id
     where d.reference = \${reference}`;
   if (!row) throw NotFoundError("delivery");
   const isSender = Boolean(row.sender_user_id && actor.userId === row.sender_user_id);
@@ -61,9 +65,12 @@ async function authorizeChat(actor: Actor, reference: string): Promise<ChatAcces
   if (isSender && actor.customerId) authorize(actor, "customer.deliveries.track", { customerId: actor.customerId });
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, "");
-  const avatarUrl = isSender && row.driver_photo_path && supabaseUrl
+  const riderPhotoUrl = isSender && row.driver_photo_path && supabaseUrl
     ? supabaseUrl + "/storage/v1/object/public/rider-photos/" + row.driver_photo_path.split("/").map(encodeURIComponent).join("/")
     : null;
+  const socialAvatar = isSender ? row.driver_avatar : row.sender_avatar;
+  const safeSocialAvatar = socialAvatar?.startsWith("https://") ? socialAvatar : null;
+  const avatarUrl = riderPhotoUrl ?? safeSocialAvatar;
   return {
     id: row.id, organization_id: row.organization_id, status: row.status,
     sender_user_id: row.sender_user_id, driver_user_id: row.driver_user_id,
