@@ -4,7 +4,7 @@ import { getActor } from "@/modules/identity/server";
 import {
   acceptDeliveryVoiceCall, declineDeliveryVoiceCall, endDeliveryVoiceCall,
   getDeliveryVoiceCall, getDeliveryVoiceToken, startDeliveryVoiceCall,
-} from "@/modules/logistics/voice-calls";
+} from "@/modules/logistics/server";
 import { currentRequestId } from "@/platform/request";
 
 async function actorOrError() {
