@@ -32,11 +32,11 @@ export async function sendDeliveryChatAction(reference: string, body: string) {
   }
 }
 
-export async function markDeliveryChatReadAction(reference: string) {
+export async function markDeliveryChatReadAction(reference: string, messageIds: string[]) {
   const actor = await getActor().catch(() => null);
   if (!actor) return { ok: false as const };
   try {
-    await markDeliveryChatRead(actor, reference);
+    await markDeliveryChatRead(actor, reference, messageIds);
     return { ok: true as const };
   } catch {
     return { ok: false as const };
