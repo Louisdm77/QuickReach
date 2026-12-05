@@ -4,6 +4,7 @@ import { authorize, type Actor } from "@/modules/access";
 import { db, withTransaction } from "@/platform/db";
 import { emitEvent } from "@/platform/events";
 import { queuePush } from "@/modules/notifications/server";
+import { publicObjectUrl } from "@/platform/storage";
 import { AppError, NotFoundError, ValidationError } from "@/platform/errors";
 
 export type DeliveryChatMessage = {
@@ -35,13 +36,14 @@ async function authorizeChat(actor: Actor, reference: string): Promise<ChatAcces
   const [row] = await db()<{
     id: string; organization_id: string; status: string; sender_user_id: string | null;
     driver_user_id: string | null; assigned_driver_id: string | null; chat_session_id: string;
-    sender_name: string | null; driver_name: string | null; driver_photo_path: string | null; sender_avatar: string | null; driver_avatar: string | null;
+    sender_name: string | null; driver_name: string | null; driver_photo_path: string | null; sender_photo_path: string | null; sender_avatar: string | null; driver_avatar: string | null;
   }[]>`
     select d.id, d.organization_id, d.status, d.chat_session_id,
       coalesce(c.user_id, request.requested_by_user_id) as sender_user_id,
       rider.user_id as driver_user_id, d.assigned_driver_id,
       sender.display_name as sender_name, driver_user.display_name as driver_name,
       rider.profile_photo_path as driver_photo_path,
+      sender.profile_photo_path as sender_photo_path,
       sender_auth.raw_user_meta_data->>'avatar_url' as sender_avatar,
       driver_auth.raw_user_meta_data->>'avatar_url' as driver_avatar
     from logistics.deliveries d
@@ -64,13 +66,11 @@ async function authorizeChat(actor: Actor, reference: string): Promise<ChatAcces
   if (isRider) authorize(actor, "deliveries.update_status", { assignedDriverId: row.assigned_driver_id });
   if (isSender && actor.customerId) authorize(actor, "customer.deliveries.track", { customerId: actor.customerId });
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, "");
-  const riderPhotoUrl = isSender && row.driver_photo_path && supabaseUrl
-    ? supabaseUrl + "/storage/v1/object/public/rider-photos/" + row.driver_photo_path.split("/").map(encodeURIComponent).join("/")
-    : null;
+  const riderPhotoUrl = isSender && row.driver_photo_path ? await publicObjectUrl("rider-photos", row.driver_photo_path) : null;
+  const userPhotoUrl = !isSender && row.sender_photo_path ? await publicObjectUrl("user-photos", row.sender_photo_path) : null;
   const socialAvatar = isSender ? row.driver_avatar : row.sender_avatar;
   const safeSocialAvatar = socialAvatar?.startsWith("https://") ? socialAvatar : null;
-  const avatarUrl = riderPhotoUrl ?? safeSocialAvatar;
+  const avatarUrl = riderPhotoUrl ?? userPhotoUrl ?? safeSocialAvatar;
   return {
     id: row.id, organization_id: row.organization_id, status: row.status,
     sender_user_id: row.sender_user_id, driver_user_id: row.driver_user_id,
