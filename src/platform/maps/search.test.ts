@@ -33,17 +33,60 @@ describe("searchPlaces", () => {
     expect(url).toContain("bbox=");
   });
 
-  it("uses Google Places when a key is set", async () => {
+  it("combines Google and OpenStreetMap results, keeping Google first and removing nearby duplicates", async () => {
     vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "test-key");
-    const fetchMock = vi.fn(async () =>
-      new Response(JSON.stringify({ places: [{ displayName: { text: "UCH" }, formattedAddress: "Queen Elizabeth Rd, Ibadan", location: { latitude: 7.40, longitude: 3.90 } }] })),
-    );
+    const fetchMock = vi.fn(async (input: string) => {
+      if (input.includes("places.googleapis.com")) {
+        return new Response(JSON.stringify({ places: [
+          { displayName: { text: "Big Dollar" }, formattedAddress: "Sagbe Road, Ibadan", location: { latitude: 7.53, longitude: 3.91 } },
+        ] }));
+      }
+      return new Response(JSON.stringify({ features: [
+        { geometry: { coordinates: [3.9101, 7.5301] }, properties: { name: "Big Dollar", city: "Ibadan" } },
+        { geometry: { coordinates: [3.92, 7.54] }, properties: { name: "Sagbe Community", city: "Ibadan" } },
+      ] }));
+    });
     vi.stubGlobal("fetch", fetchMock);
-    expect(await searchPlaces("uch ibadan", IBADAN)).toEqual([{ label: "UCH", detail: "Queen Elizabeth Rd, Ibadan", latitude: 7.4, longitude: 3.9 }]);
+
+    const results = await searchPlaces("Big Dollar Sagbe", IBADAN);
+    expect(results).toHaveLength(2);
+    expect(results[0]?.label).toBe("Big Dollar");
+    expect(results[1]?.label).toBe("Sagbe Community");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("ignores very short searches and survives the service being down", async () => {
-    vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "");
+  it("falls back to OpenStreetMap when Google returns no results", async () => {
+    vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "test-key");
+    const fetchMock = vi.fn(async (input: string) => {
+      if (input.includes("places.googleapis.com")) return new Response(JSON.stringify({ places: [] }));
+      return new Response(JSON.stringify({ features: [
+        { geometry: { coordinates: [3.91, 7.53] }, properties: { name: "Big Dollar", city: "Ibadan" } },
+      ] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await searchPlaces("Big Dollar near IITA", IBADAN)).toEqual([
+      { label: "Big Dollar", detail: "Ibadan", latitude: 7.53, longitude: 3.91 },
+    ]);
+  });
+
+  it("falls back to OpenStreetMap when Google fails", async () => {
+    vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "test-key");
+    const fetchMock = vi.fn(async (input: string) => {
+      if (input.includes("places.googleapis.com")) throw new Error("Google unavailable");
+      return new Response(JSON.stringify({ features: [
+        { geometry: { coordinates: [3.91, 7.53] }, properties: { name: "Big Dollar", city: "Ibadan" } },
+      ] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await searchPlaces("Big Dollar Sagbe", IBADAN)).toEqual([
+      { label: "Big Dollar", detail: "Ibadan", latitude: 7.53, longitude: 3.91 },
+    ]);
+  });
+
+  it("ignores very short searches and survives both services being down", async () => {
+    vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "test-key");
     const fetchMock = vi.fn(async () => {
       throw new Error("offline");
     });
@@ -51,5 +94,6 @@ describe("searchPlaces", () => {
     expect(await searchPlaces("ab", IBADAN)).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await searchPlaces("bodija", IBADAN)).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
