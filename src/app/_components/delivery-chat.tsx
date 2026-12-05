@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import Image from "next/image";
 import {
   getDeliveryChatAction, markDeliveryChatReadAction, sendDeliveryChatAction,
   updateDeliveryChatPresenceAction,
@@ -117,7 +118,7 @@ export function DeliveryChat({ reference }: { reference: string }) {
 
         {participant?.avatarUrl ? (
           // Public rider profile photos are stored in the rider-photos bucket.
-          <img src={participant.avatarUrl} alt="" className="h-10 w-10 rounded-full object-cover" />
+          <Image src={participant.avatarUrl} alt="" width={40} height={40} unoptimized className="h-10 w-10 rounded-full object-cover" />
         ) : (
           <span className="flex h-10 w-10 items-center justify-center rounded-full bg-surface text-sm font-bold text-fg-muted" aria-hidden>
             {participant?.name?.slice(0, 1).toUpperCase() ?? "?"}
