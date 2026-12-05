@@ -18,13 +18,14 @@ type VoiceAccess = {
   sender_user_id: string | null;
   driver_user_id: string | null;
   assigned_driver_id: string | null;
+  order_reference: string | null;
 };
 
 async function authorizeVoice(actor: Actor, reference: string): Promise<VoiceAccess> {
   const [row] = await db()<VoiceAccess[]>`
     select d.id, d.status, d.organization_id,
       coalesce(c.user_id, request.requested_by_user_id) as sender_user_id,
-      rider.user_id as driver_user_id, d.assigned_driver_id
+      rider.user_id as driver_user_id, d.assigned_driver_id, o.reference as order_reference
     from logistics.deliveries d
     left join commerce.fulfillments f on f.id = d.fulfillment_id
     left join commerce.orders o on o.id = f.order_id
@@ -81,23 +82,45 @@ export type DeliveryVoiceCallState = {
   expiresAt: Date;
 };
 
-export async function getDeliveryVoiceCall(actor: Actor, reference: string): Promise<DeliveryVoiceCallState | null> {
+export async function getDeliveryVoiceCall(actor: Actor, reference: string, requestId: string): Promise<DeliveryVoiceCallState | null> {
   const access = await authorizeVoice(actor, reference);
-  await db()`
-    update logistics.delivery_voice_calls
-    set status = 'missed', ended_at = now()
-    where delivery_id = ${access.id} and status = 'ringing' and expires_at <= now()`;
-  await db()`
-    update logistics.delivery_voice_calls set status = 'ended', ended_at = now()
-    where delivery_id = ${access.id} and status = 'accepted' and expires_at <= now()`;
-  await db()`
-    update logistics.delivery_voice_calls
-    set status = 'ended', ended_at = now()
-    where delivery_id = ${access.id} and status in ('ringing', 'accepted')
-      and not (
-        (caller_user_id = ${access.sender_user_id} and callee_user_id = ${access.driver_user_id})
-        or (caller_user_id = ${access.driver_user_id} and callee_user_id = ${access.sender_user_id})
-      )`;
+  await withTransaction({ actorId: actor.userId, actorType: actor.userId === access.sender_user_id ? "user" : "driver", requestId }, async (tx) => {
+    const expired = await tx<{ id: string; caller_user_id: string; callee_user_id: string }[]>`
+      update logistics.delivery_voice_calls
+      set status = 'missed', ended_at = now()
+      where delivery_id = ${access.id} and status = 'ringing' and expires_at <= now()
+      returning id, caller_user_id, callee_user_id`;
+    for (const call of expired) {
+      const eventId = await emitEvent(tx, {
+        type: "delivery.voice_call_missed",
+        aggregateType: "delivery",
+        aggregateId: access.id,
+        organizationId: access.organization_id,
+        payload: { reference, callId: call.id },
+      });
+      await queuePush(tx, {
+        userIds: [call.caller_user_id],
+        template: "delivery.voice_call_missed",
+        sourceEventId: eventId,
+        message: {
+          title: "Missed delivery call",
+          body: "The other participant didn't answer your call.",
+          url: access.order_reference ? "/orders/" + access.order_reference : "/send/" + reference,
+        },
+      });
+    }
+    await tx`
+      update logistics.delivery_voice_calls set status = 'ended', ended_at = now()
+      where delivery_id = ${access.id} and status = 'accepted' and expires_at <= now()`;
+    await tx`
+      update logistics.delivery_voice_calls
+      set status = 'ended', ended_at = now()
+      where delivery_id = ${access.id} and status in ('ringing', 'accepted')
+        and not (
+          (caller_user_id = ${access.sender_user_id} and callee_user_id = ${access.driver_user_id})
+          or (caller_user_id = ${access.driver_user_id} and callee_user_id = ${access.sender_user_id})
+        )`;
+  });
   const [row] = await db()<{
     id: string; status: DeliveryVoiceCallState["status"]; caller_user_id: string;
     callee_user_id: string; expires_at: Date; other_name: string | null;
@@ -164,7 +187,7 @@ export async function startDeliveryVoiceCall(actor: Actor, reference: string, re
       userIds: [calleeUserId],
       template: "delivery.voice_call",
       sourceEventId: eventId,
-      message: { title: "Incoming Deliverr call", body: "Someone is calling you about a delivery.", url: "/" },
+      message: { title: "Incoming Deliverr call", body: "Someone is calling you about a delivery.", url: access.order_reference ? "/orders/" + access.order_reference : "/send/" + reference },
     });
     return created!;
   });
