@@ -7,6 +7,7 @@ import { getActor } from "@/modules/identity/server";
 import {
   acceptJob,
   arriveAtPickup,
+  markRiderOnWay,
   confirmDropoff,
   confirmPickup,
   confirmReturn,
@@ -58,6 +59,10 @@ export async function setOnlineAction(_prev: FormState, form: FormData): Promise
 export async function acceptJobAction(_prev: FormState, form: FormData): Promise<FormState> {
   sendTextsSoon(); // tells the customer a rider is coming
   return run("rider_accept_job", (actor, rid) => acceptJob(actor, reference(form), rid));
+}
+
+export async function markRiderOnWayAction(_prev: FormState, form: FormData): Promise<FormState> {
+  return run("rider_on_way", (actor, rid) => markRiderOnWay(actor, reference(form), rid), "The customer has been told you're on your way.");
 }
 
 export async function arriveAtPickupAction(_prev: FormState, form: FormData): Promise<FormState> {

@@ -9,6 +9,7 @@ import { formatPhoneNational } from "@/platform/phone";
 import { currentRequestId } from "@/platform/request";
 import { Alert, buttonClasses, Card } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../_components/action-button";
+import { DeliveryChat } from "../../_components/delivery-chat";
 import { PageTitle } from "../../_components/app-shell";
 import { customerOrGate } from "../../_components/customer-gate";
 import { OrderProgress, OrderStageBadge } from "../../_components/order-stage";
@@ -18,6 +19,7 @@ import { CodeBox } from "../../_components/tracking-parts";
 import { rateOrderAction } from "../../_lib/rating-actions";
 import { sendTextsSoon } from "../../_lib/send-texts";
 import { payOrderAgainAction } from "../../shop/actions";
+import { requestRiderReassignmentAction } from "../actions";
 
 export const metadata: Metadata = { title: "Your order" };
 
@@ -78,6 +80,14 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
             <p className="text-sm text-fg-muted">Orders not paid within an hour are cancelled automatically.</p>
           </>
         )}
+        {order.stage === "rider_to_shop" && order.riderOnWayAt && !order.riderAtPickup && <Alert tone="info">Your rider has confirmed they are on the way to the pickup.</Alert>}
+        {order.riderAtPickup && <Alert tone="success" title="Your rider has arrived at the pickup">They are collecting your order now.</Alert>}
+        {order.stage === "rider_to_shop" && !order.riderAtPickup && order.riderAcceptedAt && Date.now() >= order.riderAcceptedAt.getTime() + 10 * 60_000 && (
+          <div className="flex flex-col gap-2">
+            <Alert tone="warning" title="Rider taking too long?">If the rider has not reached the pickup, you can ask us to find someone else. This option is available after 10 minutes and before the package is collected.</Alert>
+            <ActionButton action={requestRiderReassignmentAction} hidden={{ reference: order.deliveryReference ?? "" }} label="Find another rider" pendingLabel="Finding another rider..." variant="secondary" />
+          </div>
+        )}
         {order.stage === "rider_waiting" && (
           <Alert tone="warning" title="Your rider is at your address">
             They couldn&apos;t reach you. Call them now from your tracking link, or the order goes back to the shop in a few minutes.
@@ -105,6 +115,10 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
           </Alert>
         )}
       </Card>
+
+      {order.deliveryReference && ["rider_to_shop", "on_the_way", "rider_waiting", "returning"].includes(order.stage) && (
+        <DeliveryChat reference={order.deliveryReference} />
+      )}
 
       {showShopRating || showRiderRating ? (
         <RatingForm

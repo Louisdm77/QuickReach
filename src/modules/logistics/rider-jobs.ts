@@ -4,7 +4,7 @@ import { db, type Tx, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { AppError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 import { recordRiderEarning } from "@/modules/payments/server";
-import { queueSms } from "@/modules/notifications/server";
+import { queuePush, queueSms } from "@/modules/notifications/server";
 import { type CurrencyCode, money, type MoneyDto } from "@/platform/money";
 import type { DeliveryStatus } from "./delivery-machine";
 import { sendRefundAfterCancel, settleOnCancel } from "./delivery-payment";
@@ -141,6 +141,9 @@ export type OpenJob = {
 export type RiderJob = {
   reference: string;
   status: DeliveryStatus;
+  acceptedAt: Date;
+  onWayAt: Date | null;
+  arrivalDeadlineAt: Date;
   businessName: string;
   sizeClass: string;
   priority: string;
@@ -238,19 +241,21 @@ async function listOpenJobs(rider: RiderRow): Promise<OpenJob[]> {
 
 async function findActiveJob(driverId: string): Promise<RiderJob | null> {
   const sql = db();
-  const [d] = await sql<{ id: string; reference: string; status: DeliveryStatus; business: string; size_class: string; priority: string; package_description: string | null; fee: bigint; currency: string; distance_m: number | null; pickup_attempts: number; dropoff_attempts: number; missed_reason: string | null; missed_at: Date | null }[]>`
+  const [d] = await sql<{ id: string; reference: string; status: DeliveryStatus; business: string; size_class: string; priority: string; package_description: string | null; fee: bigint; currency: string; distance_m: number | null; pickup_attempts: number; dropoff_attempts: number; missed_reason: string | null; missed_at: Date | null; accepted_at: Date; on_way_at: Date | null; arrival_deadline_at: Date }[]>`
     select d.id, d.reference, d.status,
            (select f.reason from logistics.delivery_failures f where f.delivery_id = d.id order by f.attempt desc limit 1) as missed_reason,
            (select f.occurred_at from logistics.delivery_failures f where f.delivery_id = d.id order by f.attempt desc limit 1) as missed_at,
            case when o.slug = 'personal-sends' then (select ps.contact_name from logistics.delivery_stops ps where ps.delivery_id = d.id and ps.kind = 'pickup') || ' (personal send)'
                 else o.display_name end as business, d.size_class, d.priority, r.package_description,
            coalesce(d.rider_pay_minor, 0) as fee, d.currency, q.distance_m, coalesce(c.pickup_attempts, 0)::int as pickup_attempts,
-           coalesce(c.dropoff_attempts, 0)::int as dropoff_attempts
+           coalesce(c.dropoff_attempts, 0)::int as dropoff_attempts,
+           a.accepted_at, a.on_way_at, a.arrival_deadline_at
     from logistics.deliveries d
     join org.organizations o on o.id = d.organization_id
     left join logistics.delivery_requests r on r.id = d.delivery_request_id
     left join pricing.price_quotes q on q.id = d.price_quote_id
     left join logistics.delivery_codes c on c.delivery_id = d.id
+    join logistics.delivery_assignments a on a.delivery_id = d.id and a.driver_id = ${driverId} and a.status = 'accepted'
     where d.assigned_driver_id = ${driverId} and d.status in ${sql(ACTIVE)}
     order by d.status_changed_at limit 1`;
   if (!d) return null;
@@ -268,6 +273,9 @@ async function findActiveJob(driverId: string): Promise<RiderJob | null> {
   return {
     reference: d.reference,
     status: d.status,
+    acceptedAt: d.accepted_at,
+    onWayAt: d.on_way_at,
+    arrivalDeadlineAt: d.arrival_deadline_at,
     businessName: d.business,
     sizeClass: d.size_class,
     priority: d.priority,
@@ -328,13 +336,66 @@ export async function acceptJob(actor: Actor, reference: string, requestId: stri
       returning id`;
     await tx`
       insert into logistics.delivery_assignments
-        (delivery_id, organization_id, driver_id, vehicle_id, status, offered_at, offer_expires_at, responded_at, dispatch_decision_id)
-      values (${d.id}, ${d.organization_id}, ${driverId}, ${rider.vehicle_id}, 'accepted', now(), now() + interval '1 minute', now(), ${decision!.id})`;
+        (delivery_id, organization_id, driver_id, vehicle_id, status, offered_at, offer_expires_at, responded_at, dispatch_decision_id, accepted_at, arrival_deadline_at)
+      values (${d.id}, ${d.organization_id}, ${driverId}, ${rider.vehicle_id}, 'accepted', now(), now() + interval '1 minute', now(), ${decision!.id}, now(), now() + interval '30 minutes')`;
     await transition(tx, d.id, "assign", { status: "assigned", assignedDriverId: driverId, assignedVehicleId: rider.vehicle_id });
 
     await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.accepted", resourceType: "delivery", resourceId: d.id, after: { driverId } });
     const eventId = await emitEvent(tx, { type: "delivery.assigned", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, driverId } });
     await pushDeliveryStage(tx, d.id, "assigned", eventId);
+  });
+}
+
+/** Mark the rider as travelling to pickup. GPS never blocks arrival confirmation. */
+export async function markRiderOnWay(actor: Actor, reference: string, requestId: string): Promise<void> {
+  const driverId = requireRiderId(actor);
+  await withTransaction({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
+    const d = await lockDelivery(tx, reference);
+    authorize(actor, "deliveries.update_status", { assignedDriverId: d.assigned_driver_id ?? "none" });
+    if (d.assigned_driver_id !== driverId || d.status !== "assigned") throw NotFoundError("delivery");
+    const [assignment] = await tx`
+      update logistics.delivery_assignments set on_way_at = coalesce(on_way_at, now())
+      where delivery_id = ${d.id} and driver_id = ${driverId} and status = 'accepted' returning on_way_at`;
+    if (!assignment) throw NotFoundError("delivery");
+    await tx`insert into logistics.delivery_events (delivery_id, organization_id, kind, actor_type, actor_id, detail)
+      values (${d.id}, ${d.organization_id}, 'driver_on_way', 'driver', ${driverId}, 'Rider marked themselves as on the way')`;
+    const eventId = await emitEvent(tx, { type: "delivery.rider_on_way", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, onWayAt: assignment.on_way_at } });
+    const [recipient] = await tx<{ user_id: string | null }[]>`
+      select coalesce(c.user_id, request.requested_by_user_id) as user_id
+      from logistics.deliveries d
+      left join commerce.fulfillments f on f.id = d.fulfillment_id
+      left join commerce.orders o on o.id = f.order_id
+      left join identity.customers c on c.id = o.customer_id
+      left join logistics.delivery_requests request on request.id = d.delivery_request_id
+      where d.id = ${d.id}`;
+    if (recipient?.user_id) await queuePush(tx, { userIds: [recipient.user_id], template: "delivery.rider_on_way", sourceEventId: eventId, message: { title: "Your rider is on the way", body: "Your rider has started travelling to the pickup. You can message them in the delivery chat.", url: "/" } });
+  });
+}
+
+/** Customer can request a replacement rider after 10 minutes, before pickup. */
+export async function requestRiderReassignment(actor: Actor, reference: string, requestId: string): Promise<void> {
+  authorize(actor, "customer.deliveries.track");
+  if (!actor.customerId) throw new AppError("forbidden", "order.not_customer", "Sign in with a customer account.");
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const d = await lockDelivery(tx, reference);
+    const [owner] = await tx<{ customer_id: string; user_id: string; driver_user_id: string; accepted_at: Date | null; on_way_at: Date | null }[]>`
+      select o.customer_id, c.user_id, rider.user_id as driver_user_id, a.accepted_at, a.on_way_at
+      from logistics.deliveries d join commerce.fulfillments f on f.id = d.fulfillment_id
+      join commerce.orders o on o.id = f.order_id join identity.customers c on c.id = o.customer_id
+      join logistics.delivery_assignments a on a.delivery_id = d.id and a.status = 'accepted'
+      join fleet.drivers rider on rider.id = a.driver_id where d.id = ${d.id}`;
+    if (!owner || owner.customer_id !== actor.customerId) throw NotFoundError("delivery");
+    if (d.status !== "assigned") throw ConflictError("delivery.reassignment_unavailable", "The rider has already reached the pickup or the package has been collected. A replacement is no longer available.");
+    if (owner.accepted_at && owner.accepted_at.getTime() > Date.now() - 10 * 60_000) throw ConflictError("delivery.reassignment_too_soon", "Please give the rider up to 10 minutes to start the journey. You can request another rider after that.");
+    const driverId = d.assigned_driver_id;
+    if (!driverId) throw ConflictError("delivery.no_assigned_rider", "There isn't a rider to replace.");
+    await tx`update logistics.delivery_assignments set status = 'released', ended_at = now(), release_reason = 'customer_reassignment' where delivery_id = ${d.id} and driver_id = ${driverId} and status = 'accepted'`;
+    await transition(tx, d.id, "unassign", { status: "searching_for_driver", assignedDriverId: null, assignedVehicleId: null }, "customer_reassignment");
+    await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.customer_requested_reassignment", resourceType: "delivery", resourceId: d.id, before: { driverId, onWayAt: owner.on_way_at }, after: { status: "searching_for_driver" } });
+    const eventId = await emitEvent(tx, { type: "delivery.customer_requested_reassignment", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, previousDriverId: driverId } });
+    await queuePush(tx, { userIds: [owner.user_id], template: "delivery.rider_reassigned", sourceEventId: eventId, message: { title: "Finding another rider", body: "We've released the previous rider and are looking for another rider for your order.", url: "/" } });
+    await queuePush(tx, { userIds: [owner.driver_user_id], template: "rider.job_reassigned", sourceEventId: eventId, message: { title: "This job has been reassigned", body: "The customer requested another rider. This delivery is no longer assigned to you.", url: "/rider" } });
+    await offerToNearest(tx, d.id);
   });
 }
 

@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
-import { advanceDispatch } from "@/modules/logistics/server";
+import { advanceDispatch, expireLateRiderArrivals } from "@/modules/logistics/server";
 import { requestId } from "@/platform/ids";
 import { logger } from "@/platform/logging";
 
@@ -25,6 +25,7 @@ export async function POST(request: NextRequest) {
 
   const id = requestId();
   try {
+    await expireLateRiderArrivals(id, 25);
     await advanceDispatch(id, undefined, 25);
     return NextResponse.json({ ok: true, requestId: id }, { headers: { "x-request-id": id } });
   } catch (error) {

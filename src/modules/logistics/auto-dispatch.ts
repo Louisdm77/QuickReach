@@ -3,6 +3,7 @@ import { queuePush } from "@/modules/notifications/server";
 import { db, type Tx, withTransaction } from "@/platform/db";
 import { emitEvent } from "@/platform/events";
 import { alertFreeRiders } from "./notify";
+import { transition } from "./transitions";
 
 /**
  * Automatic rider matching. When a delivery starts looking for a rider it is
@@ -236,4 +237,54 @@ export async function advanceDispatch(requestId: string | null, cityId?: string,
       if (mine) await offerToNearest(tx, id);
     });
   }
+}
+
+
+/**
+ * Release accepted riders who did not confirm pickup arrival within 30 minutes.
+ * Invoked by the scheduled dispatch endpoint, not a browser timer.
+ */
+export async function expireLateRiderArrivals(requestId: string, limit = 25): Promise<number> {
+  const sql = db();
+  const due = await sql<{ id: string }[]>`
+    select d.id from logistics.deliveries d
+    join logistics.delivery_assignments a on a.delivery_id = d.id and a.status = 'accepted'
+    where d.status = 'assigned' and a.arrival_deadline_at <= now()
+    order by a.arrival_deadline_at limit ${limit}`;
+  let expired = 0;
+  for (const { id } of due) {
+    await withTransaction({ actorId: null, actorType: "system", requestId }, async (tx) => {
+      const [d] = await tx<{ id: string; reference: string; organization_id: string; driver_id: string; driver_user_id: string }[]>`
+        select d.id, d.reference, d.organization_id, a.driver_id, rider.user_id as driver_user_id
+        from logistics.deliveries d
+        join logistics.delivery_assignments a on a.delivery_id = d.id and a.status = 'accepted'
+        join fleet.drivers rider on rider.id = a.driver_id
+        where d.id = ${id} and d.status = 'assigned' and a.arrival_deadline_at <= now()
+        for update of d, a skip locked`;
+      if (!d) return;
+      await tx`
+        update logistics.delivery_assignments set status = 'released', ended_at = now(), release_reason = 'arrival_timeout'
+        where delivery_id = ${d.id} and driver_id = ${d.driver_id} and status = 'accepted'`;
+      await transition(tx, d.id, "unassign", { status: "searching_for_driver", assignedDriverId: null, assignedVehicleId: null }, "rider_arrival_timeout");
+      await tx`
+        insert into logistics.delivery_events (delivery_id, organization_id, kind, actor_type, actor_id, detail)
+        values (${d.id}, ${d.organization_id}, 'rider_arrival_missed', 'system', null, 'Rider did not confirm arrival within 30 minutes')`;
+      const eventId = await emitEvent(tx, { type: "delivery.rider_arrival_timeout", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference: d.reference, previousDriverId: d.driver_id } });
+      await queuePush(tx, { userIds: [d.driver_user_id], template: "rider.arrival_timeout", sourceEventId: eventId, message: { title: "You missed the arrival deadline", body: "This delivery has been reassigned because pickup arrival was not confirmed within 30 minutes.", url: "/rider" } });
+      const [customer] = await tx<{ user_id: string | null }[]>`
+        select coalesce(c.user_id, request.requested_by_user_id) as user_id
+        from logistics.deliveries d
+        left join commerce.fulfillments f on f.id = d.fulfillment_id
+        left join commerce.orders o on o.id = f.order_id
+        left join identity.customers c on c.id = o.customer_id
+        left join logistics.delivery_requests request on request.id = d.delivery_request_id
+        where d.id = ${d.id}`;
+      if (customer?.user_id) {
+        await queuePush(tx, { userIds: [customer.user_id], template: "delivery.rider_arrival_timeout", sourceEventId: eventId, message: { title: "Finding another rider", body: "The previous rider did not arrive in time. We're looking for another rider now.", url: "/" } });
+      }
+      await offerToNearest(tx, d.id);
+      expired += 1;
+    });
+  }
+  return expired;
 }

@@ -7,6 +7,7 @@ import { Alert, buttonClasses, Card, DeliveryStatusBadge, MapView } from "@/ui";
 import {
   acceptJobAction,
   arriveAtPickupAction,
+  markRiderOnWayAction,
   confirmDropoffAction,
   requestFreshVerificationCodeAction,
   confirmPickupAction,
@@ -22,6 +23,7 @@ import { EmptyBox } from "../../_components/illustrations";
 import { CancelledNotice } from "./cancelled-notice";
 import { CantDeliverForm, CodeForm, ReleaseForm } from "./job-forms";
 import { LocationReporter } from "./location-reporter";
+import { DeliveryChat } from "@/app/_components/delivery-chat";
 
 const missedReasons = Object.entries(MISSED_REASONS).map(([value, label]) => ({ value, label }));
 const TIME = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Africa/Lagos" });
@@ -192,6 +194,8 @@ function ActiveJob({ job }: { job: RiderJob }) {
         {job.tripKm ? ` · about ${job.tripKm} km` : ""} · you earn {format(fromDto(job.pay))}
       </p>
 
+      <DeliveryChat reference={job.reference} />
+
       {collecting ? (
         <>
           <p className="text-lg font-bold">Step 1 of 2: collect the package</p>
@@ -207,7 +211,15 @@ function ActiveJob({ job }: { job: RiderJob }) {
             className="h-56"
           />
           {job.status === "assigned" && (
-            <ActionButton action={arriveAtPickupAction} hidden={{ reference: job.reference }} label="I've arrived at pickup" pendingLabel="Saving..." variant="secondary" />
+            <>
+              <Card className="flex flex-col gap-2">
+                <p className="font-semibold">{job.onWayAt ? "You're on your way" : "Head to the pickup"}</p>
+                <p className="text-sm text-fg-muted">Confirm that you're travelling so the customer knows you're coming. Arrival confirmation does not depend on GPS accuracy.</p>
+                {!job.onWayAt && <ActionButton action={markRiderOnWayAction} hidden={{ reference: job.reference }} label="I'm on my way" pendingLabel="Updating customer..." />}
+                <p className="text-xs text-fg-muted">Please confirm arrival by {TIME.format(job.arrivalDeadlineAt)}. The job may be reassigned if you don't arrive within 30 minutes of accepting.</p>
+              </Card>
+              <ActionButton action={arriveAtPickupAction} hidden={{ reference: job.reference }} label="I've arrived at pickup" pendingLabel="Saving..." variant="secondary" />
+            </>
           )}
           {locked ? (
             <div className="flex flex-col gap-3">

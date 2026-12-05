@@ -12,6 +12,8 @@ export {
 export {
   acceptJob,
   arriveAtPickup,
+  markRiderOnWay,
+  requestRiderReassignment,
   cancelDelivery,
   confirmDropoff,
   confirmPickup,
@@ -60,7 +62,7 @@ export {
 } from "./delivery-payment";
 export { expireUnpaidDeliveries, paidOrStillPaying, UNPAID_MINUTES } from "./unpaid";
 export { type AvailableRider, CHOOSE_AFTER_SECONDS, REQUEST_RIDER_MINUTES, requestRider, type RiderChoice, type RiderRequest, ridersToChoose } from "./rider-choice";
-export { advanceDispatch, OFFER_SECONDS } from "./auto-dispatch";
+export { advanceDispatch, expireLateRiderArrivals, OFFER_SECONDS } from "./auto-dispatch";
 export { createOrderDelivery, type OrderDeliveryInput } from "./order-deliveries";
 export { type OrderDeliveryPrice, priceOrderDelivery } from "./requests";
 export {
@@ -76,3 +78,5 @@ export {
   quotePersonalDelivery,
   type SendSummary,
 } from "./personal";
+
+export { getDeliveryChat, sendDeliveryChatMessage, type DeliveryChatMessage } from "./delivery-chat";
