@@ -147,7 +147,7 @@ export async function acceptDeliveryVoiceCall(actor: Actor, reference: string, c
   if (!row || row.callee_user_id !== actor.userId || row.status !== "ringing") {
     throw new AppError("forbidden", "delivery.voice_not_invited", "This call invitation is no longer available.");
   }
-  await withTransaction({ actorId: actor.userId, actorType: actor.driverId ? "driver" : "user", requestId }, async (tx) => {
+  await withTransaction({ actorId: actor.userId, actorType: actor.userId === access.sender_user_id ? "user" : "driver", requestId }, async (tx) => {
     const [updated] = await tx<{ id: string }[]>\`
       update logistics.delivery_voice_calls set status = 'accepted', accepted_at = now(), expires_at = now() + interval '2 hours'
       where id = ${callId} and delivery_id = ${access.id} and callee_user_id = ${actor.userId}
