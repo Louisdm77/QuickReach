@@ -693,26 +693,27 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await logistics.declineJob(n1, first, "req");
     expect(await offerOf(n2, first)).toBe("nearest");
     expect(await offerOf(far, first)).toBeUndefined();
-    // n2 and n3 don't answer: when a page next loads, the job goes to the next nearest rider.
+    // n2 and n3 miss the offer window. The next rider is offered the job,
+    // but both missed riders still see it and can accept it too.
     await offersRunOut(first);
     expect(await offerOf(far, first)).toBe("nearest");
-    expect(await offerOf(n2, first)).toBeUndefined();
-    expect(await offerOf(unseen, first)).toBeUndefined();
-    // The last rider on the map says no: now it's open to every rider in the city, as a list.
-    await logistics.declineJob(far, first, "req");
-    expect((await logistics.getRiderDashboard(unseen)).openJobs.find((j) => j.reference === first)?.offer).toBeNull();
-    expect((await logistics.getRiderDashboard(n2)).openJobs.map((j) => j.reference)).toContain(first); // may still take it
-    expect((await logistics.getRiderDashboard(n1)).openJobs.map((j) => j.reference)).not.toContain(first); // said no
+    expect(await offerOf(n2, first)).toBeNull();
+    expect(await offerOf(n3, first)).toBeNull();
+    expect((await logistics.getRiderDashboard(n2)).openJobs.map((j) => j.reference)).toContain(first);
+    await logistics.acceptJob(n2, first, "req");
+    expect((await logistics.getOrganizationDelivery(owner, orgId, first)).status).toBe("assigned");
+    await expect(logistics.acceptJob(n3, first, "req")).rejects.toThrow(/another rider has already taken/);
+    expect((await logistics.getRiderDashboard(n1)).openJobs.map((j) => j.reference)).not.toContain(first); // explicitly declined
     await logistics.cancelDelivery(owner, orgId, first, "req");
-
-    // A second job that n2 and n3 also ignore: they are set offline. n1 (one miss) stays online.
+    // Repeated missed offers do not take n1, n2 or n3 offline.
     const second = await newDelivery();
     for (const r of [n1, n2, n3]) expect(await offerOf(r, second)).toBe("nearest");
     await offersRunOut(second);
     await logistics.getRiderDashboard(far); // any page load moves things on
     const state = async (r: Actor) => (await sql<{ state: string }[]>`select state from fleet.driver_availability where driver_id = ${r.driverId!}`)[0]?.state;
-    expect(await state(n2)).toBe("offline");
-    expect(await state(n3)).toBe("offline");
+    expect(await state(n2)).toBe("online");
+    expect(await state(n3)).toBe("online");
+    expect((await logistics.getRiderDashboard(n2)).openJobs.map((j) => j.reference)).toContain(second);
     expect(await state(n1)).toBe("online");
     await logistics.cancelDelivery(owner, orgId, second, "req");
     await sql`update fleet.driver_availability set state = 'offline'`;
