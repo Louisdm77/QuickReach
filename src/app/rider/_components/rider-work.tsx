@@ -24,7 +24,7 @@ import { CancelledNotice } from "./cancelled-notice";
 import { CantDeliverForm, CodeForm, ReleaseForm } from "./job-forms";
 import { LocationReporter } from "./location-reporter";
 import { DeliveryChat } from "@/app/_components/delivery-chat";
-import { DeliveryVoiceCall } from "@/app/_components/delivery-voice-call";
+import { DeliveryVoiceCall } from "@/app/_components/delivery-voice-call-provider";
 
 const missedReasons = Object.entries(MISSED_REASONS).map(([value, label]) => ({ value, label }));
 const TIME = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Africa/Lagos" });
