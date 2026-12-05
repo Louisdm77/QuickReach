@@ -10,6 +10,7 @@ import { currentRequestId } from "@/platform/request";
 import { Alert, buttonClasses, Card } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../_components/action-button";
 import { DeliveryChat } from "../../_components/delivery-chat";
+import { DeliveryVoiceCall } from "../../_components/delivery-voice-call";
 import { PageTitle } from "../../_components/app-shell";
 import { customerOrGate } from "../../_components/customer-gate";
 import { OrderProgress, OrderStageBadge } from "../../_components/order-stage";
@@ -118,6 +119,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
 
       {order.deliveryReference && ["rider_to_shop", "on_the_way", "rider_waiting", "returning"].includes(order.stage) && (
         <DeliveryChat reference={order.deliveryReference} />
+        <DeliveryVoiceCall reference={order.deliveryReference} />
       )}
 
       {showShopRating || showRiderRating ? (
