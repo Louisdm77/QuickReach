@@ -186,7 +186,10 @@ export async function sendDeliveryChatMessage(actor: Actor, reference: string, r
       returning id, sender_user_id as "senderUserId", body, created_at as "createdAt",
         delivered_at as "deliveredAt", read_at as "readAt"`;
     const eventId = await emitEvent(tx, { type: "delivery.chat_message", aggregateType: "delivery", aggregateId: delivery.id, organizationId: delivery.organization_id, payload: { reference, senderUserId: actor.userId } });
-    const recipientUserId = isSender ? delivery.driver_user_id : delivery.sender_user_id;
+    const [currentRider] = isSender && locked.assigned_driver_id
+      ? await tx<{ user_id: string }[]>`select user_id from fleet.drivers where id = ${locked.assigned_driver_id}`
+      : [];
+    const recipientUserId = isSender ? currentRider?.user_id : delivery.sender_user_id;
     if (recipientUserId) await queuePush(tx, { userIds: [recipientUserId], template: "delivery.chat_message", sourceEventId: eventId, message: { title: "New delivery message", body: body.length > 120 ? body.slice(0, 117) + "..." : body, url: isSender ? "/rider" : delivery.order_reference ? "/orders/" + delivery.order_reference : "/send/" + reference } });
     await tx`
       update logistics.delivery_chat_presence set typing_until = null, last_seen_at = now()
