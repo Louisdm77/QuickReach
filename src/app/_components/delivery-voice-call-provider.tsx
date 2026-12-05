@@ -16,7 +16,7 @@ export function DeliveryVoiceCallProvider({ children }: { children: React.ReactN
 
   useEffect(() => {
     const saved = window.sessionStorage.getItem(STORAGE_KEY);
-    if (saved) setReference(saved);
+    if (saved) queueMicrotask(() => setReference(saved));
   }, []);
 
   const register = useCallback((nextReference: string) => {
