@@ -68,7 +68,7 @@ export function DeliveryVoiceCall({ reference }: { reference: string }) {
     await disconnectRoom();
     const room = new sdk.Room();
     room.on(sdk.RoomEvent.TrackSubscribed, (trackValue: unknown) => {
-      const audioTrack = track as { kind?: string; attach?: () => HTMLMediaElement };
+      const audioTrack = trackValue as { kind?: string; attach?: () => HTMLMediaElement };
       if (audioTrack.kind !== "audio" || !audioTrack.attach || !audioHostRef.current) return;
       const element = audioTrack.attach();
       element.autoplay = true;
@@ -99,6 +99,7 @@ export function DeliveryVoiceCall({ reference }: { reference: string }) {
     try {
       const result = await getDeliveryVoiceCallAction(reference);
       if (result.error) { setError(result.error); return; }
+      setError(null);
       if (result.call) {
         setCall(result.call as CallState);
         if (["declined", "missed", "ended"].includes(result.call.status)) {
