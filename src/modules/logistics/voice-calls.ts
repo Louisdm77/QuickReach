@@ -85,6 +85,9 @@ export async function getDeliveryVoiceCall(actor: Actor, reference: string): Pro
     update logistics.delivery_voice_calls
     set status = 'missed', ended_at = now()
     where delivery_id = ${access.id} and status = 'ringing' and expires_at <= now()`;
+  await db()`
+    update logistics.delivery_voice_calls set status = 'ended', ended_at = now()
+    where delivery_id = ${access.id} and status = 'accepted' and expires_at <= now()`;
   const [row] = await db()<{
     id: string; status: DeliveryVoiceCallState["status"]; caller_user_id: string;
     callee_user_id: string; expires_at: Date; other_name: string | null;
@@ -122,6 +125,7 @@ export async function startDeliveryVoiceCall(actor: Actor, reference: string, re
       throw new AppError("conflict", "delivery.voice_changed", "This delivery is no longer available for a call.");
     }
     await tx`update logistics.delivery_voice_calls set status = 'missed', ended_at = now() where delivery_id = ${access.id} and status = 'ringing' and expires_at <= now()`;
+    await tx`update logistics.delivery_voice_calls set status = 'ended', ended_at = now() where delivery_id = ${access.id} and status = 'accepted' and expires_at <= now()`;
     const [existing] = await tx<{ id: string }[]>`
       select id from logistics.delivery_voice_calls
       where delivery_id = ${access.id} and status in ('ringing', 'accepted')
@@ -169,7 +173,7 @@ export async function declineDeliveryVoiceCall(actor: Actor, reference: string, 
 
 export async function endDeliveryVoiceCall(actor: Actor, reference: string, callId: string, requestId: string) {
   const access = await authorizeVoice(actor, reference);
-  await withTransaction({ actorId: actor.userId, actorType: actor.driverId ? "driver" : "user", requestId }, async (tx) => {
+  await withTransaction({ actorId: actor.userId, actorType: actor.userId === access.sender_user_id ? "user" : "driver", requestId }, async (tx) => {
     await tx`
       update logistics.delivery_voice_calls set status = 'ended', ended_at = now()
       where id = ${callId} and delivery_id = ${access.id}
@@ -184,7 +188,7 @@ export async function getDeliveryVoiceToken(actor: Actor, reference: string, cal
     room_name: string; status: string; caller_user_id: string; callee_user_id: string;
   }[]>`
     select room_name, status, caller_user_id, callee_user_id
-    from logistics.delivery_voice_calls where id = ${callId} and delivery_id = ${access.id}`;
+    from logistics.delivery_voice_calls where id = ${callId} and delivery_id = ${access.id} and expires_at > now()`;
   if (!row || row.status !== "accepted" || (row.caller_user_id !== actor.userId && row.callee_user_id !== actor.userId)) {
     throw new AppError("forbidden", "delivery.voice_token_denied", "You cannot join this call.");
   }
