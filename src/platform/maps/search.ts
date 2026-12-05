@@ -12,6 +12,22 @@ import type { Circle, PlaceResult } from "./tiles";
 
 const TIMEOUT_MS = 4000;
 
+// QuickReach's current service area is Ibadan. Provider "bias" is soft, so
+// explicitly keep results within the wider Ibadan search region to prevent
+// unrelated cities (for example Lagos or New York) appearing in the picker.
+const IBADAN_CENTER = { latitude: 7.3775, longitude: 3.947 };
+const IBADAN_SEARCH_RADIUS_KM = 45;
+
+function distanceKm(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }): number {
+  const radians = (degrees: number) => (degrees * Math.PI) / 180;
+  const dLat = radians(b.latitude - a.latitude);
+  const dLng = radians(b.longitude - a.longitude);
+  const lat1 = radians(a.latitude);
+  const lat2 = radians(b.latitude);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
 async function searchGoogle(key: string, query: string, near: Circle): Promise<PlaceResult[]> {
   const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
     method: "POST",
@@ -74,14 +90,17 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   if (q.length < 3) return [];
 
   const key = process.env.GOOGLE_MAPS_SERVER_KEY;
+  // Never let a soft provider bias turn an Ibadan search into worldwide results.
+  // Use the selected map area for ranking only when it is itself in Ibadan.
+  const rankingOrigin = distanceKm(near, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM ? near : IBADAN_CENTER;
   const [googleResults, photonResults] = await Promise.all([
     key
-      ? searchGoogle(key, q, near).catch((error: unknown) => {
+      ? searchGoogle(key, q, { ...IBADAN_CENTER, radiusKm: IBADAN_SEARCH_RADIUS_KM }).catch((error: unknown) => {
           logger.warn({ module: "maps", operation: "place_search", provider: "google", err: error }, "Google Places search failed; using other map results");
           return [];
         })
       : Promise.resolve([]),
-    searchPhoton(q, near).catch((error: unknown) => {
+    searchPhoton(q, { ...IBADAN_CENTER, radiusKm: IBADAN_SEARCH_RADIUS_KM }).catch((error: unknown) => {
       logger.warn({ module: "maps", operation: "place_search", provider: "photon", err: error }, "OpenStreetMap place search failed");
       return [];
     }),
@@ -92,5 +111,8 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   for (const result of photonResults) {
     if (!isDuplicate(result, combined)) combined.push(result);
   }
-  return combined.slice(0, 10);
+  return combined
+    .filter((result) => distanceKm(result, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM)
+    .sort((a, b) => distanceKm(a, rankingOrigin) - distanceKm(b, rankingOrigin))
+    .slice(0, 10);
 }
