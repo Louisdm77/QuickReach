@@ -108,7 +108,7 @@ export async function getDeliveryVoiceCall(actor: Actor, reference: string): Pro
     join identity.users other_user
       on other_user.id = case when call.caller_user_id = ${actor.userId} then call.callee_user_id else call.caller_user_id end
     where call.delivery_id = ${access.id}
-      and call.created_at > now() - interval '2 minutes'
+      and (call.status = 'accepted' or call.created_at > now() - interval '2 minutes')
       and call.status in ('ringing', 'accepted', 'declined', 'missed')
       and (call.caller_user_id = ${actor.userId} or call.callee_user_id = ${actor.userId})
     order by call.created_at desc limit 1`;
