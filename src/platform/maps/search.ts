@@ -5,10 +5,9 @@ import type { Circle, PlaceResult } from "./tiles";
 /**
  * Address and landmark search for placing map pins. Runs on the server only.
  *
- * With GOOGLE_MAPS_SERVER_KEY set it uses Google Places (best coverage for
- * Nigerian addresses). Without it, it uses Photon, a free search over
- * OpenStreetMap data (good for landmarks, markets, main streets and areas).
- * Either way results are only suggestions: the person still confirms the pin.
+ * Google Places provides strong business/address coverage, while Photon adds
+ * OpenStreetMap results that may contain local names missing from Google.
+ * Results from both providers are suggestions; the person still confirms the pin.
  */
 
 const TIMEOUT_MS = 4000;
@@ -58,14 +57,40 @@ async function searchPhoton(query: string, near: Circle): Promise<PlaceResult[]>
   });
 }
 
+function isDuplicate(candidate: PlaceResult, existing: PlaceResult[]): boolean {
+  const label = candidate.label.trim().toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ");
+  return existing.some((place) => {
+    const otherLabel = place.label.trim().toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ");
+    if (label !== otherLabel) return false;
+    // Keep branches with the same name when they are meaningfully far apart.
+    const latDistance = (candidate.latitude - place.latitude) * 111;
+    const lngDistance = (candidate.longitude - place.longitude) * 111 * Math.cos((candidate.latitude * Math.PI) / 180);
+    return Math.hypot(latDistance, lngDistance) < 0.2;
+  });
+}
+
 export async function searchPlaces(query: string, near: Circle): Promise<PlaceResult[]> {
   const q = query.trim().slice(0, 120);
   if (q.length < 3) return [];
+
   const key = process.env.GOOGLE_MAPS_SERVER_KEY;
-  try {
-    return key ? await searchGoogle(key, q, near) : await searchPhoton(q, near);
-  } catch (error) {
-    logger.warn({ module: "maps", operation: "place_search", provider: key ? "google" : "photon", err: error }, "place search failed");
-    return [];
+  const [googleResults, photonResults] = await Promise.all([
+    key
+      ? searchGoogle(key, q, near).catch((error: unknown) => {
+          logger.warn({ module: "maps", operation: "place_search", provider: "google", err: error }, "Google Places search failed; using other map results");
+          return [];
+        })
+      : Promise.resolve([]),
+    searchPhoton(q, near).catch((error: unknown) => {
+      logger.warn({ module: "maps", operation: "place_search", provider: "photon", err: error }, "OpenStreetMap place search failed");
+      return [];
+    }),
+  ]);
+
+  // Google results stay first; Photon can fill gaps and contribute local listings.
+  const combined = [...googleResults];
+  for (const result of photonResults) {
+    if (!isDuplicate(result, combined)) combined.push(result);
   }
+  return combined.slice(0, 10);
 }
