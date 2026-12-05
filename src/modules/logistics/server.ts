@@ -80,3 +80,4 @@ export {
 } from "./personal";
 
 export { getDeliveryChat, sendDeliveryChatMessage, type DeliveryChatMessage } from "./delivery-chat";
+export { getDeliveryVoiceCall, startDeliveryVoiceCall, acceptDeliveryVoiceCall, declineDeliveryVoiceCall, endDeliveryVoiceCall, getDeliveryVoiceToken } from "./voice-calls";
