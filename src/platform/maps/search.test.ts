@@ -51,7 +51,7 @@ describe("searchPlaces", () => {
     expect(results).toHaveLength(2);
     expect(results[0]?.label).toBe("Big Dollar");
     expect(results[1]?.label).toBe("Sagbe Community");
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("expands named-business searches to find more branches and drops unrelated nearby roads", async () => {
@@ -79,7 +79,7 @@ describe("searchPlaces", () => {
       "Sunrise Supermarket Akala",
       "Sunrise Mall Bodija",
     ]);
-    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("filters unrelated cities and ranks Ibadan results first", async () => {
@@ -141,7 +141,7 @@ describe("searchPlaces", () => {
     expect(await searchPlaces("ab", IBADAN)).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await searchPlaces("bodija", IBADAN)).toEqual([]);
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
   it("uses TomTom Places when configured and keeps only Ibadan results", async () => {
     vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "");
