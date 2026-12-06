@@ -123,7 +123,8 @@ describe("searchPlaces", () => {
       if (input.includes("api.tomtom.com")) {
         const body = JSON.parse(String(init?.body));
         expect(body.filters.countryCodesIso2).toEqual(["NG"]);
-        expect(body.filters.geometry.radiusInMeters).toBe(45_000);
+        expect(body.filters.geometry).toBeUndefined();
+        expect(body.preferences.geometry).toEqual({ type: "point", coordinates: [3.947, 7.3775] });
         expect(body.origin.coordinates).toEqual([3.947, 7.3775]);
         return new Response(JSON.stringify({ results: [
           { title: "Big Dollar", position: { coordinates: [3.91, 7.53] }, address: { freeformAddress: "Sagbe Road, Ibadan, Nigeria" } },
