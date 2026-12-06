@@ -10,7 +10,7 @@ import type { Circle, PlaceResult } from "./tiles";
  * Results from both providers are suggestions; the person still confirms the pin.
  */
 
-const TIMEOUT_MS = 4000;
+const TIMEOUT_MS = 7000;
 
 // QuickReach's current service area is Ibadan. Provider "bias" is soft, so
 // explicitly keep results within the wider Ibadan search region to prevent
@@ -210,6 +210,20 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
     }))).then((results) => results.flat()),
   ]);
 
+  // Log provider yield separately from ranking/filtering. This lets us distinguish
+  // missing provider coverage from results discarded by application logic.
+  const withinRadius = (items: PlaceResult[]) => items.filter((result) => distanceKm(result, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM);
+  const providerCounts = {
+    google: googleResults.length,
+    tomtom: tomtomResults.length,
+    photon: photonResults.length,
+  };
+  const inRadiusCounts = {
+    google: withinRadius(googleResults).length,
+    tomtom: withinRadius(tomtomResults).length,
+    photon: withinRadius(photonResults).length,
+  };
+
   // Google and TomTom results take priority; Photon fills gaps with OSM listings.
   const combined: PlaceResult[] = [];
   for (const result of googleResults) {
@@ -221,12 +235,28 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   for (const result of photonResults) {
     if (!isDuplicate(result, combined)) combined.push(result);
   }
-  return combined
-    .filter((result) => distanceKm(result, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM)
+  const inRadius = combined.filter((result) => distanceKm(result, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM);
+  const ranked = inRadius
     // A nearby but unrelated road or POI must not outrank the business searched.
-    .map((result) => ({ result, relevance: relevanceScore(q, result) }))
-    .filter(({ relevance }) => relevance > 0)
+    .map((result) => ({ result, relevance: relevanceScore(q, result) }));
+  const relevant = ranked.filter(({ relevance }) => relevance > 0);
+  const sorted = relevant
     .sort((a, b) => b.relevance - a.relevance || distanceKm(a.result, rankingOrigin) - distanceKm(b.result, rankingOrigin))
-    .slice(0, 20)
-    .map(({ result }) => result);
+    .slice(0, 20);
+
+  logger.info({
+    module: "maps",
+    operation: "place_search_summary",
+    query: q,
+    queryVariants: queries.length,
+    providerCandidates: providerCounts,
+    providerCandidatesInIbadanRadius: inRadiusCounts,
+    combinedAfterDeduplication: combined.length,
+    candidatesInIbadanRadius: inRadius.length,
+    rejectedByTextRelevance: ranked.length - relevant.length,
+    returned: sorted.length,
+    returnedPlaces: sorted.map(({ result }) => ({ label: result.label, detail: result.detail, latitude: result.latitude, longitude: result.longitude })),
+  }, "Place search provider and filtering summary");
+
+  return sorted.map(({ result }) => result);
 }
