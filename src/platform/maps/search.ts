@@ -18,6 +18,40 @@ const TIMEOUT_MS = 4000;
 const IBADAN_CENTER = { latitude: 7.3775, longitude: 3.947 };
 const IBADAN_SEARCH_RADIUS_KM = 45;
 
+// Generic category/location words add little value when identifying a named POI.
+// Removing them lets "Sunrise Supermarket" also search "Sunrise", which can
+// expose branches indexed under names such as "Sunrise Mall Akala".
+const GENERIC_QUERY_WORDS = new Set([
+  "a", "an", "and", "at", "branch", "in", "near", "of", "on", "the",
+  "shop", "store", "supermarket", "market", "mall", "ibadan", "nigeria", "oyo",
+]);
+
+function buildSearchQueries(query: string): string[] {
+  const core = query
+    .split(/\\s+/)
+    .filter((word) => !GENERIC_QUERY_WORDS.has(word.toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]/gu, "")))
+    .join(" ")
+    .trim();
+  return [...new Set([query, `${query}, Ibadan, Nigeria`, ...(core ? [core, `${core}, Ibadan, Nigeria`] : [])])];
+}
+
+function relevanceScore(query: string, place: PlaceResult): number {
+  const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+  const phrase = normalize(query);
+  const label = normalize(place.label);
+  const detail = normalize(place.detail);
+  const tokens = phrase.split(/\\s+/).filter((word) => word.length > 1 && !GENERIC_QUERY_WORDS.has(word));
+  // Category-only searches (for example, "supermarket") remain location-ranked.
+  if (tokens.length === 0) return 1;
+  const labelMatches = tokens.filter((word) => label.split(" ").includes(word)).length;
+  const detailMatches = tokens.filter((word) => detail.split(" ").includes(word)).length;
+  const matched = new Set([...label.split(" "), ...detail.split(" ")]);
+  const coverage = tokens.filter((word) => matched.has(word)).length;
+  if (coverage === 0) return 0;
+  const exactPhraseBonus = label.includes(phrase) ? 100 : 0;
+  return exactPhraseBonus + labelMatches * 10 + detailMatches * 3 + (coverage / tokens.length);
+}
+
 function distanceKm(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }): number {
   const radians = (degrees: number) => (degrees * Math.PI) / 180;
   const dLat = radians(b.latitude - a.latitude);
@@ -75,7 +109,7 @@ async function searchTomTom(key: string, query: string, near: Circle): Promise<P
     },
     body: JSON.stringify({
       query,
-      maxResults: 20,
+      maxResults: 50,
       origin: { type: "point", coordinates: [near.longitude, near.latitude] },
       // Keep the search country-scoped. The application applies its own
       // 45 km Ibadan radius after results are returned. Omitting the API's
@@ -114,7 +148,7 @@ async function searchPhoton(query: string, near: Circle): Promise<PlaceResult[]>
   // Use the Ibadan-area centre to rank nearby matches, but do not send a
   // bounding box: a delivery-zone-sized box can hide valid places elsewhere
   // in the city (for example Oluyole Estate when the zone is around Moniya).
-  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=20&lang=en&lat=${near.latitude}&lon=${near.longitude}`;
+  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=50&lang=en&lat=${near.latitude}&lon=${near.longitude}`;
   const res = await fetch(url, { headers: { "user-agent": "Deliverr (delivery app; address search)" }, signal: AbortSignal.timeout(TIMEOUT_MS), next: { revalidate: 86_400 } });
   if (!res.ok) throw new Error(`photon responded ${res.status}`);
   const body = (await res.json()) as { features?: PhotonFeature[] };
@@ -184,6 +218,10 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   }
   return combined
     .filter((result) => distanceKm(result, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM)
-    .sort((a, b) => distanceKm(a, rankingOrigin) - distanceKm(b, rankingOrigin))
-    .slice(0, 10);
+    // A nearby but unrelated road or POI must not outrank the business searched.
+    .map((result) => ({ result, relevance: relevanceScore(q, result) }))
+    .filter(({ relevance }) => relevance > 0)
+    .sort((a, b) => b.relevance - a.relevance || distanceKm(a.result, rankingOrigin) - distanceKm(b.result, rankingOrigin))
+    .slice(0, 20)
+    .map(({ result }) => result);
 }
