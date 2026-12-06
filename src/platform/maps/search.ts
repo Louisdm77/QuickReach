@@ -28,15 +28,15 @@ const GENERIC_QUERY_WORDS = new Set([
 
 function buildSearchQueries(query: string): string[] {
   const core = query
-    .split(/\s+/)
-    .filter((word) => !GENERIC_QUERY_WORDS.has(word.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "")))
+    .split(/\\s+/)
+    .filter((word) => !GENERIC_QUERY_WORDS.has(word.toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]/gu, "")))
     .join(" ")
     .trim();
-  const alreadyCityQualified = /\bibadan\b/i.test(query);
+  // Provider calls already carry an Ibadan search origin and the server
+  // enforces the Ibadan radius. City-qualified duplicates only multiply load.
   return [...new Set([
     query,
-    ...(!alreadyCityQualified ? [`${query}, Ibadan, Nigeria`] : []),
-    ...(core ? [core, ...(!alreadyCityQualified ? [`${core}, Ibadan, Nigeria`] : [])] : []),
+    ...(core && core.toLocaleLowerCase() !== query.toLocaleLowerCase() ? [core] : []),
   ])];
 }
 
