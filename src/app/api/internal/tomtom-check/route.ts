@@ -21,10 +21,16 @@ export async function GET() {
         body: JSON.stringify({
           query,
           maxResults: 20,
-          origin: { type: "Point", coordinates: [3.947, 7.3775] },
-          filters: { countryCodesIso2: ["NG"] },
-          geometry: { type: "Circle", center: [3.947, 7.3775], radius: 45000 },
-          preferences: { geometry: { type: "Point", coordinates: [3.947, 7.3775] } },
+          origin: { type: "point", coordinates: [3.947, 7.3775] },
+          filters: {
+            countryCodesIso2: ["NG"],
+            geometry: {
+              type: "circle",
+              center: { type: "point", coordinates: [3.947, 7.3775] },
+              radiusInMeters: 45000,
+            },
+          },
+          preferences: { geometry: { type: "point", coordinates: [3.947, 7.3775] } },
         }),
         cache: "no-store",
       });
@@ -33,7 +39,7 @@ export async function GET() {
       return {
         query,
         status: response.status,
-        error: typeof body.error === "string" ? body.error : undefined,
+        error: body.detailedError ?? body.error ?? undefined,
         results: items.slice(0, 12).map((item: any) => ({
           name: item.title,
           address: item.address?.freeformAddress ?? item.address?.municipality ?? "",
