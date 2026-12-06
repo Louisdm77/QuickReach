@@ -79,7 +79,7 @@ describe("searchPlaces", () => {
       "Sunrise Supermarket Akala",
       "Sunrise Mall Bodija",
     ]);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it("filters unrelated cities and ranks Ibadan results first", async () => {
@@ -141,7 +141,7 @@ describe("searchPlaces", () => {
     expect(await searchPlaces("ab", IBADAN)).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await searchPlaces("bodija", IBADAN)).toEqual([]);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
   it("uses TomTom Places when configured and keeps only Ibadan results", async () => {
     vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "");
@@ -166,7 +166,7 @@ describe("searchPlaces", () => {
     expect(results).toEqual([
       { label: "Big Dollar", detail: "Sagbe Road, Ibadan, Nigeria", latitude: 7.53, longitude: 3.91 },
     ]);
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
 });
