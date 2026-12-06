@@ -24,7 +24,6 @@ describe("searchPlaces", () => {
     vi.stubGlobal("fetch", fetchMock);
     const results = await searchPlaces("bodija market", IBADAN);
     expect(results).toEqual([
-      { label: "12 Ring Road", detail: "Ibadan", latitude: 7.39, longitude: 3.9 },
       { label: "Bodija Market", detail: "Bodija, Ibadan, Oyo", latitude: 7.4353, longitude: 3.9153 },
     ]);
     const url = String(fetchMock.mock.calls.find(([input]) => String(input).includes("photon.komoot.io"))?.[0]);
@@ -53,6 +52,34 @@ describe("searchPlaces", () => {
     expect(results[0]?.label).toBe("Big Dollar");
     expect(results[1]?.label).toBe("Sagbe Community");
     expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("expands named-business searches to find more branches and drops unrelated nearby roads", async () => {
+    vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "test-key");
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      if (input.includes("places.googleapis.com")) {
+        const body = JSON.parse(String(init?.body));
+        if (body.textQuery === "Sunrise") {
+          return new Response(JSON.stringify({ places: [
+            { displayName: { text: "Sunrise Supermarket Akala" }, formattedAddress: "Akala, Ibadan", location: { latitude: 7.3515, longitude: 3.8404 } },
+            { displayName: { text: "Sunrise Mall Bodija" }, formattedAddress: "Bodija, Ibadan", location: { latitude: 7.405, longitude: 3.91 } },
+            { displayName: { text: "Lagos-Ibadan Expressway" }, formattedAddress: "Apete, Ibadan", location: { latitude: 7.39, longitude: 3.9 } },
+          ] }));
+        }
+        return new Response(JSON.stringify({ places: [
+          { displayName: { text: "Sunrise Supermarket Akala" }, formattedAddress: "Akala, Ibadan", location: { latitude: 7.3515, longitude: 3.8404 } },
+        ] }));
+      }
+      return new Response(JSON.stringify({ features: [] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("Sunrise Supermarket", IBADAN);
+    expect(results.map((result) => result.label)).toEqual([
+      "Sunrise Supermarket Akala",
+      "Sunrise Mall Bodija",
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(8);
   });
 
   it("filters unrelated cities and ranks Ibadan results first", async () => {
