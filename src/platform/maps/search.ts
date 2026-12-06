@@ -77,14 +77,10 @@ async function searchTomTom(key: string, query: string, near: Circle): Promise<P
       query,
       maxResults: 20,
       origin: { type: "point", coordinates: [near.longitude, near.latitude] },
-      filters: {
-        countryCodesIso2: ["NG"],
-        geometry: {
-          type: "circle",
-          center: [near.longitude, near.latitude],
-          radiusInMeters: 45_000,
-        },
-      },
+      // Keep the search country-scoped. The application applies its own
+      // 45 km Ibadan radius after results are returned. Omitting the API's
+      // optional geometry filter avoids provider-specific circle schema errors.
+      filters: { countryCodesIso2: ["NG"] },
       preferences: {
         geometry: { type: "point", coordinates: [near.longitude, near.latitude] },
       },
