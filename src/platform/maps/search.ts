@@ -237,12 +237,22 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   }
   const inRadius = combined.filter((result) => distanceKm(result, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM);
   const ranked = inRadius
-    // A nearby but unrelated road or POI must not outrank the business searched.
     .map((result) => ({ result, relevance: relevanceScore(q, result) }));
-  const relevant = ranked.filter(({ relevance }) => relevance > 0);
-  const sorted = relevant
-    .sort((a, b) => b.relevance - a.relevance || distanceKm(a.result, rankingOrigin) - distanceKm(b.result, rankingOrigin))
-    .slice(0, 20);
+  const relevant = ranked
+    .filter(({ relevance }) => relevance > 0)
+    .sort((a, b) => b.relevance - a.relevance || distanceKm(a.result, rankingOrigin) - distanceKm(b.result, rankingOrigin));
+
+  // Providers sometimes return a valid branch under a different indexed name.
+  // Keep a small, lower-ranked fallback set rather than discarding every result
+  // with no literal token match. Exclude road/route features, which caused
+  // false positives such as Lagos-Ibadan Expressway.
+  const roadLikeLabel = /\\b(road|rd|street|st|expressway|highway|motorway|avenue|ave|lane)\\b/i;
+  const fallback = ranked
+    .filter(({ relevance, result }) => relevance === 0 && !roadLikeLabel.test(result.label))
+    .sort((a, b) => distanceKm(a.result, rankingOrigin) - distanceKm(b.result, rankingOrigin))
+    .slice(0, 5);
+
+  const sorted = [...relevant, ...fallback].slice(0, 20);
 
   logger.info({
     module: "maps",
@@ -253,7 +263,8 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
     providerCandidatesInIbadanRadius: inRadiusCounts,
     combinedAfterDeduplication: combined.length,
     candidatesInIbadanRadius: inRadius.length,
-    rejectedByTextRelevance: ranked.length - relevant.length,
+    rejectedByTextRelevance: ranked.length - relevant.length - fallback.length,
+    retainedAsLowConfidenceFallback: fallback.length,
     returned: sorted.length,
     returnedPlaces: sorted.map(({ result }) => ({ label: result.label, detail: result.detail, latitude: result.latitude, longitude: result.longitude })),
   }, "Place search provider and filtering summary");
