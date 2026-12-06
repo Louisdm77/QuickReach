@@ -174,12 +174,12 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
     }))).then((results) => results.flat()),
   ]);
 
-  // Google results stay first; Photon can fill gaps and contribute local listings.
+  // Google and TomTom results take priority; Photon fills gaps with OSM listings.
   const combined: PlaceResult[] = [];
   for (const result of googleResults) {
     if (!isDuplicate(result, combined)) combined.push(result);
   }
-  for (const result of photonResults) {
+  for (const result of tomtomResults) {\n    if (!isDuplicate(result, combined)) combined.push(result);\n  }\n  for (const result of photonResults) {
     if (!isDuplicate(result, combined)) combined.push(result);
   }
   return combined
