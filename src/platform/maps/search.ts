@@ -38,7 +38,7 @@ async function searchGoogle(key: string, query: string, near: Circle): Promise<P
     },
     body: JSON.stringify({
       textQuery: query,
-      maxResultCount: 6,
+      maxResultCount: 20,
       locationBias: { circle: { center: { latitude: near.latitude, longitude: near.longitude }, radius: 50_000 } },
     }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -60,7 +60,7 @@ async function searchPhoton(query: string, near: Circle): Promise<PlaceResult[]>
   // Use the Ibadan-area centre to rank nearby matches, but do not send a
   // bounding box: a delivery-zone-sized box can hide valid places elsewhere
   // in the city (for example Oluyole Estate when the zone is around Moniya).
-  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=6&lang=en&lat=${near.latitude}&lon=${near.longitude}`;
+  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=20&lang=en&lat=${near.latitude}&lon=${near.longitude}`;
   const res = await fetch(url, { headers: { "user-agent": "Deliverr (delivery app; address search)" }, signal: AbortSignal.timeout(TIMEOUT_MS), next: { revalidate: 86_400 } });
   if (!res.ok) throw new Error(`photon responded ${res.status}`);
   const body = (await res.json()) as { features?: PhotonFeature[] };
@@ -93,17 +93,21 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   // Never let a soft provider bias turn an Ibadan search into worldwide results.
   // Use the selected map area for ranking only when it is itself in Ibadan.
   const rankingOrigin = distanceKm(near, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM ? near : IBADAN_CENTER;
+  // Local POI databases often index the same business under a city-qualified
+  // name. Search both the user's exact phrase and an Ibadan-qualified variant.
+  const queries = /\\bibadan\\b/i.test(q) ? [q] : [q, `${q}, Ibadan, Nigeria`];
+  const searchArea = { ...IBADAN_CENTER, radiusKm: IBADAN_SEARCH_RADIUS_KM };
   const [googleResults, photonResults] = await Promise.all([
     key
-      ? searchGoogle(key, q, { ...IBADAN_CENTER, radiusKm: IBADAN_SEARCH_RADIUS_KM }).catch((error: unknown) => {
-          logger.warn({ module: "maps", operation: "place_search", provider: "google", err: error }, "Google Places search failed; using other map results");
+      ? Promise.all(queries.map((term) => searchGoogle(key, term, searchArea).catch((error: unknown) => {
+          logger.warn({ module: "maps", operation: "place_search", provider: "google", query: term, err: error }, "Google Places search failed for a query variant");
           return [];
-        })
+        }))).then((results) => results.flat())
       : Promise.resolve([]),
-    searchPhoton(q, { ...IBADAN_CENTER, radiusKm: IBADAN_SEARCH_RADIUS_KM }).catch((error: unknown) => {
-      logger.warn({ module: "maps", operation: "place_search", provider: "photon", err: error }, "OpenStreetMap place search failed");
+    Promise.all(queries.map((term) => searchPhoton(term, searchArea).catch((error: unknown) => {
+      logger.warn({ module: "maps", operation: "place_search", provider: "photon", query: term, err: error }, "OpenStreetMap search failed for a query variant");
       return [];
-    }),
+    }))).then((results) => results.flat()),
   ]);
 
   // Google results stay first; Photon can fill gaps and contribute local listings.
