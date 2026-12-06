@@ -51,6 +51,64 @@ async function searchGoogle(key: string, query: string, near: Circle): Promise<P
     .map((p) => ({ label: p.displayName?.text ?? p.formattedAddress ?? query, detail: p.formattedAddress ?? "", latitude: p.location!.latitude, longitude: p.location!.longitude }));
 }
 
+type TomTomResult = {
+  title?: string;
+  position?: { coordinates?: [number, number] };
+  address?: {
+    municipality?: string;
+    municipalitySubdivision?: string;
+    countrySubdivision?: string;
+    street?: string;
+    houseNumber?: string;
+    freeformAddress?: string;
+  };
+};
+
+async function searchTomTom(key: string, query: string, near: Circle): Promise<PlaceResult[]> {
+  const res = await fetch("https://api.tomtom.com/maps/orbis/places/discover", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "TomTom-Api-Key": key,
+      "TomTom-Api-Version": "3",
+      "Attributes": "results(title,position,address)",
+    },
+    body: JSON.stringify({
+      query,
+      maxResults: 20,
+      origin: { type: "point", coordinates: [near.longitude, near.latitude] },
+      filters: {
+        countryCodesIso2: ["NG"],
+        geometry: {
+          type: "circle",
+          center: { type: "point", coordinates: [near.longitude, near.latitude] },
+          radiusInMeters: 45_000,
+        },
+      },
+      preferences: {
+        geometry: { type: "point", coordinates: [near.longitude, near.latitude] },
+      },
+    }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+    next: { revalidate: 86_400 },
+  });
+  if (!res.ok) throw new Error(`TomTom Places responded ${res.status}`);
+  const body = (await res.json()) as { results?: TomTomResult[] };
+  return (body.results ?? []).flatMap((place) => {
+    const coordinates = place.position?.coordinates;
+    if (!coordinates || coordinates.length < 2) return [];
+    const address = place.address;
+    const detail = address?.freeformAddress
+      ?? [address?.street && [address.houseNumber, address.street].filter(Boolean).join(" "), address?.municipalitySubdivision, address?.municipality, address?.countrySubdivision].filter(Boolean).join(", ");
+    return [{
+      label: place.title ?? detail ?? query,
+      detail: detail ?? "",
+      latitude: coordinates[1],
+      longitude: coordinates[0],
+    }];
+  });
+}
+
 type PhotonFeature = {
   geometry: { coordinates: [number, number] };
   properties: { name?: string; street?: string; housenumber?: string; district?: string; locality?: string; city?: string; county?: string; state?: string };
@@ -89,7 +147,7 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   const q = query.trim().slice(0, 120);
   if (q.length < 3) return [];
 
-  const key = process.env.GOOGLE_MAPS_SERVER_KEY;
+  const key = process.env.GOOGLE_MAPS_SERVER_KEY;\n  const tomtomKey = process.env.TOMTOM_API_KEY;
   // Never let a soft provider bias turn an Ibadan search into worldwide results.
   // Use the selected map area for ranking only when it is itself in Ibadan.
   const rankingOrigin = distanceKm(near, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM ? near : IBADAN_CENTER;
@@ -97,10 +155,16 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   // name. Search both the user's exact phrase and an Ibadan-qualified variant.
   const queries = /\bibadan\b/i.test(q) ? [q] : [q, `${q}, Ibadan, Nigeria`];
   const searchArea = { ...IBADAN_CENTER, radiusKm: IBADAN_SEARCH_RADIUS_KM };
-  const [googleResults, photonResults] = await Promise.all([
+  const [googleResults, tomtomResults, photonResults] = await Promise.all([
     key
       ? Promise.all(queries.map((term) => searchGoogle(key, term, searchArea).catch((error: unknown) => {
           logger.warn({ module: "maps", operation: "place_search", provider: "google", query: term, err: error }, "Google Places search failed for a query variant");
+          return [];
+        }))).then((results) => results.flat())
+      : Promise.resolve([]),
+    tomtomKey
+      ? Promise.all(queries.map((term) => searchTomTom(tomtomKey, term, searchArea).catch((error: unknown) => {
+          logger.warn({ module: "maps", operation: "place_search", provider: "tomtom", query: term, err: error }, "TomTom Places search failed for a query variant");
           return [];
         }))).then((results) => results.flat())
       : Promise.resolve([]),
