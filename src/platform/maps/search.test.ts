@@ -27,7 +27,7 @@ describe("searchPlaces", () => {
       { label: "12 Ring Road", detail: "Ibadan", latitude: 7.39, longitude: 3.9 },
       { label: "Bodija Market", detail: "Bodija, Ibadan, Oyo", latitude: 7.4353, longitude: 3.9153 },
     ]);
-    const url = String(fetchMock.mock.calls[0]?.[0]);
+    const url = String(fetchMock.mock.calls.find(([input]) => String(input).includes("photon.komoot.io"))?.[0]);
     expect(url).toContain("photon.komoot.io");
     expect(url).toContain("lat=7.3775");
     expect(url).not.toContain("bbox=");
@@ -52,7 +52,7 @@ describe("searchPlaces", () => {
     expect(results).toHaveLength(2);
     expect(results[0]?.label).toBe("Big Dollar");
     expect(results[1]?.label).toBe("Sagbe Community");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it("filters unrelated cities and ranks Ibadan results first", async () => {
@@ -114,6 +114,32 @@ describe("searchPlaces", () => {
     expect(await searchPlaces("ab", IBADAN)).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await searchPlaces("bodija", IBADAN)).toEqual([]);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
+  it("uses TomTom Places when configured and keeps only Ibadan results", async () => {
+    vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "");
+    vi.stubEnv("TOMTOM_API_KEY", "tomtom-test-key");
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      if (input.includes("api.tomtom.com")) {
+        const body = JSON.parse(String(init?.body));
+        expect(body.filters.countryCodesIso2).toEqual(["NG"]);
+        expect(body.filters.geometry).toBeUndefined();
+        expect(body.preferences.geometry).toEqual({ type: "point", coordinates: [3.947, 7.3775] });
+        expect(body.origin.coordinates).toEqual([3.947, 7.3775]);
+        return new Response(JSON.stringify({ results: [
+          { title: "Big Dollar", position: { coordinates: [3.91, 7.53] }, address: { freeformAddress: "Sagbe Road, Ibadan, Nigeria" } },
+          { title: "Wrong city result", position: { coordinates: [3.3792, 6.5244] }, address: { freeformAddress: "Lagos, Nigeria" } },
+        ] }));
+      }
+      return new Response(JSON.stringify({ features: [] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("Big Dollar", IBADAN);
+    expect(results).toEqual([
+      { label: "Big Dollar", detail: "Sagbe Road, Ibadan, Nigeria", latitude: 7.53, longitude: 3.91 },
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
 });

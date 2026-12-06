@@ -38,7 +38,7 @@ async function searchGoogle(key: string, query: string, near: Circle): Promise<P
     },
     body: JSON.stringify({
       textQuery: query,
-      maxResultCount: 6,
+      maxResultCount: 20,
       locationBias: { circle: { center: { latitude: near.latitude, longitude: near.longitude }, radius: 50_000 } },
     }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -51,6 +51,60 @@ async function searchGoogle(key: string, query: string, near: Circle): Promise<P
     .map((p) => ({ label: p.displayName?.text ?? p.formattedAddress ?? query, detail: p.formattedAddress ?? "", latitude: p.location!.latitude, longitude: p.location!.longitude }));
 }
 
+type TomTomResult = {
+  title?: string;
+  position?: { coordinates?: [number, number] };
+  address?: {
+    municipality?: string;
+    municipalitySubdivision?: string;
+    countrySubdivision?: string;
+    street?: string;
+    houseNumber?: string;
+    freeformAddress?: string;
+  };
+};
+
+async function searchTomTom(key: string, query: string, near: Circle): Promise<PlaceResult[]> {
+  const res = await fetch("https://api.tomtom.com/maps/orbis/places/discover", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "TomTom-Api-Key": key,
+      "TomTom-Api-Version": "3",
+      "Attributes": "results(title,position,address)",
+    },
+    body: JSON.stringify({
+      query,
+      maxResults: 20,
+      origin: { type: "point", coordinates: [near.longitude, near.latitude] },
+      // Keep the search country-scoped. The application applies its own
+      // 45 km Ibadan radius after results are returned. Omitting the API's
+      // optional geometry filter avoids provider-specific circle schema errors.
+      filters: { countryCodesIso2: ["NG"] },
+      preferences: {
+        geometry: { type: "point", coordinates: [near.longitude, near.latitude] },
+      },
+    }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+    next: { revalidate: 86_400 },
+  });
+  if (!res.ok) throw new Error(`TomTom Places responded ${res.status}`);
+  const body = (await res.json()) as { results?: TomTomResult[] };
+  return (body.results ?? []).flatMap((place) => {
+    const coordinates = place.position?.coordinates;
+    if (!coordinates || coordinates.length < 2) return [];
+    const address = place.address;
+    const detail = address?.freeformAddress
+      ?? [address?.street && [address.houseNumber, address.street].filter(Boolean).join(" "), address?.municipalitySubdivision, address?.municipality, address?.countrySubdivision].filter(Boolean).join(", ");
+    return [{
+      label: place.title ?? detail ?? query,
+      detail: detail ?? "",
+      latitude: coordinates[1],
+      longitude: coordinates[0],
+    }];
+  });
+}
+
 type PhotonFeature = {
   geometry: { coordinates: [number, number] };
   properties: { name?: string; street?: string; housenumber?: string; district?: string; locality?: string; city?: string; county?: string; state?: string };
@@ -60,7 +114,7 @@ async function searchPhoton(query: string, near: Circle): Promise<PlaceResult[]>
   // Use the Ibadan-area centre to rank nearby matches, but do not send a
   // bounding box: a delivery-zone-sized box can hide valid places elsewhere
   // in the city (for example Oluyole Estate when the zone is around Moniya).
-  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=6&lang=en&lat=${near.latitude}&lon=${near.longitude}`;
+  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=20&lang=en&lat=${near.latitude}&lon=${near.longitude}`;
   const res = await fetch(url, { headers: { "user-agent": "Deliverr (delivery app; address search)" }, signal: AbortSignal.timeout(TIMEOUT_MS), next: { revalidate: 86_400 } });
   if (!res.ok) throw new Error(`photon responded ${res.status}`);
   const body = (await res.json()) as { features?: PhotonFeature[] };
@@ -90,24 +144,41 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   if (q.length < 3) return [];
 
   const key = process.env.GOOGLE_MAPS_SERVER_KEY;
+  const tomtomKey = process.env.TOMTOM_API_KEY;
   // Never let a soft provider bias turn an Ibadan search into worldwide results.
   // Use the selected map area for ranking only when it is itself in Ibadan.
   const rankingOrigin = distanceKm(near, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM ? near : IBADAN_CENTER;
-  const [googleResults, photonResults] = await Promise.all([
+  // Local POI databases often index the same business under a city-qualified
+  // name. Search both the user's exact phrase and an Ibadan-qualified variant.
+  const queries = /\bibadan\b/i.test(q) ? [q] : [q, `${q}, Ibadan, Nigeria`];
+  const searchArea = { ...IBADAN_CENTER, radiusKm: IBADAN_SEARCH_RADIUS_KM };
+  const [googleResults, tomtomResults, photonResults] = await Promise.all([
     key
-      ? searchGoogle(key, q, { ...IBADAN_CENTER, radiusKm: IBADAN_SEARCH_RADIUS_KM }).catch((error: unknown) => {
-          logger.warn({ module: "maps", operation: "place_search", provider: "google", err: error }, "Google Places search failed; using other map results");
+      ? Promise.all(queries.map((term) => searchGoogle(key, term, searchArea).catch((error: unknown) => {
+          logger.warn({ module: "maps", operation: "place_search", provider: "google", query: term, err: error }, "Google Places search failed for a query variant");
           return [];
-        })
+        }))).then((results) => results.flat())
       : Promise.resolve([]),
-    searchPhoton(q, { ...IBADAN_CENTER, radiusKm: IBADAN_SEARCH_RADIUS_KM }).catch((error: unknown) => {
-      logger.warn({ module: "maps", operation: "place_search", provider: "photon", err: error }, "OpenStreetMap place search failed");
+    tomtomKey
+      ? Promise.all(queries.map((term) => searchTomTom(tomtomKey, term, searchArea).catch((error: unknown) => {
+          logger.warn({ module: "maps", operation: "place_search", provider: "tomtom", query: term, err: error }, "TomTom Places search failed for a query variant");
+          return [];
+        }))).then((results) => results.flat())
+      : Promise.resolve([]),
+    Promise.all(queries.map((term) => searchPhoton(term, searchArea).catch((error: unknown) => {
+      logger.warn({ module: "maps", operation: "place_search", provider: "photon", query: term, err: error }, "OpenStreetMap search failed for a query variant");
       return [];
-    }),
+    }))).then((results) => results.flat()),
   ]);
 
-  // Google results stay first; Photon can fill gaps and contribute local listings.
-  const combined = [...googleResults];
+  // Google and TomTom results take priority; Photon fills gaps with OSM listings.
+  const combined: PlaceResult[] = [];
+  for (const result of googleResults) {
+    if (!isDuplicate(result, combined)) combined.push(result);
+  }
+  for (const result of tomtomResults) {
+    if (!isDuplicate(result, combined)) combined.push(result);
+  }
   for (const result of photonResults) {
     if (!isDuplicate(result, combined)) combined.push(result);
   }
