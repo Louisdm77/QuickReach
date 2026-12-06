@@ -32,7 +32,12 @@ function buildSearchQueries(query: string): string[] {
     .filter((word) => !GENERIC_QUERY_WORDS.has(word.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "")))
     .join(" ")
     .trim();
-  return [...new Set([query, `${query}, Ibadan, Nigeria`, ...(core ? [core, `${core}, Ibadan, Nigeria`] : [])])];
+  const alreadyCityQualified = /\\bibadan\\b/i.test(query);
+  return [...new Set([
+    query,
+    ...(!alreadyCityQualified ? [`${query}, Ibadan, Nigeria`] : []),
+    ...(core ? [core, ...(!alreadyCityQualified ? [`${core}, Ibadan, Nigeria`] : [])] : []),
+  ])];
 }
 
 function relevanceScore(query: string, place: PlaceResult): number {
