@@ -246,7 +246,7 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   // Keep a small, lower-ranked fallback set rather than discarding every result
   // with no literal token match. Exclude road/route features, which caused
   // false positives such as Lagos-Ibadan Expressway.
-  const roadLikeLabel = /\\b(road|rd|street|st|expressway|highway|motorway|avenue|ave|lane)\\b/i;
+  const roadLikeLabel = /\b(road|rd|street|st|expressway|highway|motorway|avenue|ave|lane)\b/i;
   const fallback = ranked
     .filter(({ relevance, result }) => relevance === 0 && !roadLikeLabel.test(result.label))
     .sort((a, b) => distanceKm(a.result, rankingOrigin) - distanceKm(b.result, rankingOrigin))
