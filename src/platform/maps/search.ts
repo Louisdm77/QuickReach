@@ -28,19 +28,19 @@ const GENERIC_QUERY_WORDS = new Set([
 
 function buildSearchQueries(query: string): string[] {
   const core = query
-    .split(/\\s+/)
-    .filter((word) => !GENERIC_QUERY_WORDS.has(word.toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]/gu, "")))
+    .split(/\s+/)
+    .filter((word) => !GENERIC_QUERY_WORDS.has(word.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "")))
     .join(" ")
     .trim();
   return [...new Set([query, `${query}, Ibadan, Nigeria`, ...(core ? [core, `${core}, Ibadan, Nigeria`] : [])])];
 }
 
 function relevanceScore(query: string, place: PlaceResult): number {
-  const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+  const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const phrase = normalize(query);
   const label = normalize(place.label);
   const detail = normalize(place.detail);
-  const tokens = phrase.split(/\\s+/).filter((word) => word.length > 1 && !GENERIC_QUERY_WORDS.has(word));
+  const tokens = phrase.split(/\s+/).filter((word) => word.length > 1 && !GENERIC_QUERY_WORDS.has(word));
   // Category-only searches (for example, "supermarket") remain location-ranked.
   if (tokens.length === 0) return 1;
   const labelMatches = tokens.filter((word) => label.split(" ").includes(word)).length;
@@ -184,7 +184,7 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   const rankingOrigin = distanceKm(near, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM ? near : IBADAN_CENTER;
   // Local POI databases often index the same business under a city-qualified
   // name. Search both the user's exact phrase and an Ibadan-qualified variant.
-  const queries = /\bibadan\b/i.test(q) ? [q] : [q, `${q}, Ibadan, Nigeria`];
+  const queries = /\bibadan\b/i.test(q) ? [q] : buildSearchQueries(q);
   const searchArea = { ...IBADAN_CENTER, radiusKm: IBADAN_SEARCH_RADIUS_KM };
   const [googleResults, tomtomResults, photonResults] = await Promise.all([
     key
