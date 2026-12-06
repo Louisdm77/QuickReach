@@ -27,7 +27,7 @@ describe("searchPlaces", () => {
       { label: "12 Ring Road", detail: "Ibadan", latitude: 7.39, longitude: 3.9 },
       { label: "Bodija Market", detail: "Bodija, Ibadan, Oyo", latitude: 7.4353, longitude: 3.9153 },
     ]);
-    const url = String(fetchMock.mock.calls[0]?.[0]);
+    const url = String(fetchMock.mock.calls.find(([input]) => String(input).includes("photon.komoot.io"))?.[0]);
     expect(url).toContain("photon.komoot.io");
     expect(url).toContain("lat=7.3775");
     expect(url).not.toContain("bbox=");
@@ -52,7 +52,7 @@ describe("searchPlaces", () => {
     expect(results).toHaveLength(2);
     expect(results[0]?.label).toBe("Big Dollar");
     expect(results[1]?.label).toBe("Sagbe Community");
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it("filters unrelated cities and ranks Ibadan results first", async () => {
