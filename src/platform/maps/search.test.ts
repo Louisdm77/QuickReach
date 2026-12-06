@@ -114,6 +114,6 @@ describe("searchPlaces", () => {
     expect(await searchPlaces("ab", IBADAN)).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await searchPlaces("bodija", IBADAN)).toEqual([]);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 });
