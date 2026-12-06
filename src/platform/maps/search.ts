@@ -95,7 +95,7 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   const rankingOrigin = distanceKm(near, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM ? near : IBADAN_CENTER;
   // Local POI databases often index the same business under a city-qualified
   // name. Search both the user's exact phrase and an Ibadan-qualified variant.
-  const queries = /\\bibadan\\b/i.test(q) ? [q] : [q, `${q}, Ibadan, Nigeria`];
+  const queries = /\bibadan\b/i.test(q) ? [q] : [q, `${q}, Ibadan, Nigeria`];
   const searchArea = { ...IBADAN_CENTER, radiusKm: IBADAN_SEARCH_RADIUS_KM };
   const [googleResults, photonResults] = await Promise.all([
     key
