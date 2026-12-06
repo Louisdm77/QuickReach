@@ -111,7 +111,10 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   ]);
 
   // Google results stay first; Photon can fill gaps and contribute local listings.
-  const combined = [...googleResults];
+  const combined: PlaceResult[] = [];
+  for (const result of googleResults) {
+    if (!isDuplicate(result, combined)) combined.push(result);
+  }
   for (const result of photonResults) {
     if (!isDuplicate(result, combined)) combined.push(result);
   }
