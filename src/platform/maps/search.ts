@@ -147,7 +147,8 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   const q = query.trim().slice(0, 120);
   if (q.length < 3) return [];
 
-  const key = process.env.GOOGLE_MAPS_SERVER_KEY;\n  const tomtomKey = process.env.TOMTOM_API_KEY;
+  const key = process.env.GOOGLE_MAPS_SERVER_KEY;
+  const tomtomKey = process.env.TOMTOM_API_KEY;
   // Never let a soft provider bias turn an Ibadan search into worldwide results.
   // Use the selected map area for ranking only when it is itself in Ibadan.
   const rankingOrigin = distanceKm(near, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM ? near : IBADAN_CENTER;
@@ -179,7 +180,10 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   for (const result of googleResults) {
     if (!isDuplicate(result, combined)) combined.push(result);
   }
-  for (const result of tomtomResults) {\n    if (!isDuplicate(result, combined)) combined.push(result);\n  }\n  for (const result of photonResults) {
+  for (const result of tomtomResults) {
+    if (!isDuplicate(result, combined)) combined.push(result);
+  }
+  for (const result of photonResults) {
     if (!isDuplicate(result, combined)) combined.push(result);
   }
   return combined
