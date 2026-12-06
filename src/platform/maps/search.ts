@@ -81,7 +81,7 @@ async function searchTomTom(key: string, query: string, near: Circle): Promise<P
         countryCodesIso2: ["NG"],
         geometry: {
           type: "circle",
-          center: { type: "point", coordinates: [near.longitude, near.latitude] },
+          center: [near.longitude, near.latitude],
           radiusInMeters: 45_000,
         },
       },
