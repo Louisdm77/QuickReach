@@ -26,7 +26,7 @@ export async function GET() {
             countryCodesIso2: ["NG"],
             geometry: {
               type: "circle",
-              center: { type: "point", coordinates: [3.947, 7.3775] },
+              center: [3.947, 7.3775],
               radiusInMeters: 45000,
             },
           },
