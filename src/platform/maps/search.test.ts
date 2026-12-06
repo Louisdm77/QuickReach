@@ -63,6 +63,7 @@ describe("searchPlaces", () => {
           return new Response(JSON.stringify({ places: [
             { displayName: { text: "Sunrise Supermarket Akala" }, formattedAddress: "Akala, Ibadan", location: { latitude: 7.3515, longitude: 3.8404 } },
             { displayName: { text: "Sunrise Mall Bodija" }, formattedAddress: "Bodija, Ibadan", location: { latitude: 7.405, longitude: 3.91 } },
+            { displayName: { text: "Akobo Shopping Centre" }, formattedAddress: "Akobo, Ibadan", location: { latitude: 7.42, longitude: 3.91 } },
             { displayName: { text: "Lagos-Ibadan Expressway" }, formattedAddress: "Apete, Ibadan", location: { latitude: 7.39, longitude: 3.9 } },
           ] }));
         }
@@ -78,6 +79,7 @@ describe("searchPlaces", () => {
     expect(results.map((result) => result.label)).toEqual([
       "Sunrise Supermarket Akala",
       "Sunrise Mall Bodija",
+      "Akobo Shopping Centre",
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
