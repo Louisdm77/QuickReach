@@ -28,8 +28,8 @@ const GENERIC_QUERY_WORDS = new Set([
 
 function buildSearchQueries(query: string): string[] {
   const core = query
-    .split(/\\s+/)
-    .filter((word) => !GENERIC_QUERY_WORDS.has(word.toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]/gu, "")))
+    .split(/\s+/)
+    .filter((word) => !GENERIC_QUERY_WORDS.has(word.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "")))
     .join(" ")
     .trim();
   // Provider calls already carry an Ibadan search origin and the server
