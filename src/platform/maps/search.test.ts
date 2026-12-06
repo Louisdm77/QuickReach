@@ -141,7 +141,7 @@ describe("searchPlaces", () => {
     expect(await searchPlaces("ab", IBADAN)).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await searchPlaces("bodija", IBADAN)).toEqual([]);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
   it("uses TomTom Places when configured and keeps only Ibadan results", async () => {
     vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "");
