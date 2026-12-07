@@ -18,8 +18,8 @@ const INSTITUTION_WORDS = new Set([
 
 function buildSearchQueries(query: string): string[] {
   const words = query
-    .split(/\\s+/)
-    .map((word) => word.replace(/[^\\p{L}\\p{N}]/gu, ""))
+    .split(/\s+/)
+    .map((word) => word.replace(/[^\p{L}\p{N}]/gu, ""))
     .filter(Boolean);
   const normalizedWords = words.map((word) => word.toLocaleLowerCase());
   const core = words
@@ -33,7 +33,7 @@ function buildSearchQueries(query: string): string[] {
     .join("")
     .toLocaleUpperCase();
   const directAcronym = words.length === 1
-    && /^[\\p{L}]{2,5}$/u.test(words[0] ?? "")
+    && /^[\p{L}]{2,5}$/u.test(words[0] ?? "")
     && words[0] === words[0]?.toLocaleUpperCase()
     ? words[0]
     : undefined;
@@ -43,7 +43,7 @@ function buildSearchQueries(query: string): string[] {
   const variants = [
     query,
     ...(core && core.toLocaleLowerCase() !== query.toLocaleLowerCase()
-      && !(isInstitution && core.split(/\\s+/).length === 1)
+      && !(isInstitution && core.split(/\s+/).length === 1)
       ? [core]
       : []),
     ...(acronym ? [acronym, `${acronym} Gate`] : []),
@@ -62,11 +62,11 @@ function distanceKm(a: { latitude: number; longitude: number }, b: { latitude: n
 }
 
 function relevanceScore(query: string, place: PlaceResult): number {
-  const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+  const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const phrase = normalize(query);
   const label = normalize(place.label);
   const detail = normalize(place.detail);
-  const tokens = phrase.split(/\\s+/).filter((word) => word.length > 1 && !GENERIC_QUERY_WORDS.has(word));
+  const tokens = phrase.split(/\s+/).filter((word) => word.length > 1 && !GENERIC_QUERY_WORDS.has(word));
   if (tokens.length === 0) return 1;
   const labelWords = label.split(" ");
   const detailWords = detail.split(" ");
@@ -80,7 +80,7 @@ function relevanceScore(query: string, place: PlaceResult): number {
 }
 
 function isDuplicate(candidate: PlaceResult, existing: PlaceResult[]): boolean {
-  const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ");
+  const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ");
   const label = normalize(candidate.label);
   return existing.some((place) => {
     if (label !== normalize(place.label)) return false;
