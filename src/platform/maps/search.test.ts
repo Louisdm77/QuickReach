@@ -47,7 +47,7 @@ describe("searchPlaces with registered branches, HERE discovery, and TomTom fall
   it("uses HERE for external discovery and returns matching results", async () => {
     vi.stubEnv("HERE_API_KEY", "here-test-key");
     vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "google-must-not-be-used");
-    vi.stubEnv("TOMTOM_API_KEY", "tomtom-must-not-be-used");
+    vi.stubEnv("TOMTOM_API_KEY", "");
     const fetchMock = vi.fn(async (input: string | URL) => {
       const url = new URL(String(input));
       expect(url.hostname).toBe("discover.search.hereapi.com");
@@ -100,19 +100,27 @@ describe("searchPlaces with registered branches, HERE discovery, and TomTom fall
     expect(results.map((result) => result.label)).not.toContain("Far place");
   });
 
-  it("uses HERE for query expansion and skips TomTom when HERE has a strong match", async () => {
+  it("searches TomTom as well as HERE even when HERE has a strong match", async () => {
     vi.stubEnv("HERE_API_KEY", "here-test-key");
     vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "google-must-not-be-used");
     vi.stubEnv("TOMTOM_API_KEY", "tomtom-must-not-be-used");
-    const fetchMock = vi.fn(async (_input: string | URL) => new Response(JSON.stringify({ items: [
-      { title: "IITA Gate", address: { label: "Ajibode, Ibadan" }, position: { lat: 7.45, lng: 3.89 } },
-    ] })));
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = new URL(String(input));
+      if (url.hostname === "discover.search.hereapi.com") {
+        return new Response(JSON.stringify({ items: [
+          { title: "IITA Gate", address: { label: "Ajibode, Ibadan" }, position: { lat: 7.45, lng: 3.89 } },
+        ] }));
+      }
+      expect(url.hostname).toBe("api.tomtom.com");
+      return new Response(JSON.stringify({ results: [] }));
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     const results = await searchPlaces("International Institute of Tropical Agriculture", IBADAN);
     expect(results[0]?.label).toBe("IITA Gate");
     const urls = fetchMock.mock.calls.map(([input]) => new URL(String(input)));
-    expect(urls.every((url) => url.hostname === "discover.search.hereapi.com")).toBe(true);
+    expect(urls.some((url) => url.hostname === "discover.search.hereapi.com")).toBe(true);
+    expect(urls.some((url) => url.hostname === "api.tomtom.com")).toBe(true);
     expect(urls.map((url) => url.searchParams.get("q"))).toContain("IITA Gate");
   });
 
