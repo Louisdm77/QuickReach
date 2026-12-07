@@ -18,41 +18,56 @@ const TIMEOUT_MS = 7000;
 const IBADAN_CENTER = { latitude: 7.3775, longitude: 3.947 };
 const IBADAN_SEARCH_RADIUS_KM = 45;
 
-// Generic category/location words add little value when identifying a named POI.
-// Removing them lets "Sunrise Supermarket" also search "Sunrise", which can
-// expose branches indexed under names such as "Sunrise Mall Akala".
+// Generic category and locality words add little value when identifying a named POI.
+// Stripping them lets a business search discover branches indexed under a shorter
+// brand name, while retaining distinctive words such as estate names and landmarks.
 const GENERIC_QUERY_WORDS = new Set([
-  "a", "an", "and", "at", "branch", "in", "near", "of", "on", "the",
-  "shop", "store", "supermarket", "market", "mall", "ibadan", "nigeria", "oyo",
+  "a", "an", "and", "at", "branch", "branches", "in", "near", "of", "on", "the",
+  "shop", "store", "supermarket", "market", "mall", "outlet", "location",
+  "estate", "estates", "ibadan", "nigeria", "oyo",
+]);
+const ACRONYM_STOP_WORDS = new Set(["a", "an", "and", "at", "for", "in", "of", "on", "the", "to"]);
+const INSTITUTION_WORDS = new Set([
+  "college", "institute", "institution", "polytechnic", "school", "university", "campus",
 ]);
 
 function buildSearchQueries(query: string): string[] {
-  const core = query
-    .split(/\s+/)
-    .filter((word) => !GENERIC_QUERY_WORDS.has(word.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "")))
+  const words = query
+    .split(/\\s+/)
+    .map((word) => word.replace(/[^\\p{L}\\p{N}]/gu, ""))
+    .filter(Boolean);
+  const normalizedWords = words.map((word) => word.toLocaleLowerCase());
+  const core = words
+    .filter((word) => !GENERIC_QUERY_WORDS.has(word.toLocaleLowerCase()))
     .join(" ")
     .trim();
-  const normalized = query.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const aliases: string[] = [];
-
-  // Ibadan institutions and estates are often indexed by their local short
-  // names or by a specific gate/estate name rather than the parent institution.
-  if (/\b(university of ibadan|ui)\b/.test(normalized)) {
-    aliases.push("UI Gate", "UI First Gate", "UI Second Gate", "University of Ibadan Gate");
-  }
-  if (/\biita\b/.test(normalized)) aliases.push("IITA Gate", "International Institute of Tropical Agriculture Gate");
-  if (/\balegongo\b/.test(normalized)) aliases.push("Alegongo Estate Akobo", "Alegongo Akobo");
-  if (/\bkolapo\b/.test(normalized)) aliases.push("Kolapo Ishola Estate Akobo", "Kolapo Ishola");
-
-  // Provider calls use an Ibadan origin and the server enforces the Ibadan
-  // radius. Search meaningful local aliases without broad city-qualified noise.
-  return [...new Set([
+  const isInstitution = normalizedWords.some((word) => INSTITUTION_WORDS.has(word));
+  const phraseAcronym = words
+    .filter((word) => !ACRONYM_STOP_WORDS.has(word.toLocaleLowerCase()))
+    .map((word) => [...word][0] ?? "")
+    .join("")
+    .toLocaleUpperCase();
+  // Also recognise a short acronym entered directly, without maintaining a
+  // place-by-place alias list for every institution in the service area.
+  const directAcronym = words.length === 1 && /^[\\p{L}]{2,5}$/u.test(words[0] ?? "")
+    ? words[0]?.toLocaleUpperCase()
+    : undefined;
+  const acronym = isInstitution && phraseAcronym.length >= 2 && phraseAcronym.length <= 6
+    ? phraseAcronym
+    : directAcronym;
+  const variants = [
     query,
-    ...(core && core.toLocaleLowerCase() !== query.toLocaleLowerCase() ? [core] : []),
-    ...aliases,
-  ])];
-}
+    ...(core && core.toLocaleLowerCase() !== query.toLocaleLowerCase()
+      && !(isInstitution && core.split(/\\s+/).length === 1)
+      ? [core]
+      : []),
+    ...(acronym ? [acronym, `${acronym} Gate`] : []),
+  ];
 
+  // Keep provider fan-out bounded. The same rules work for institutions,
+  // estates, commercial brands and multi-branch businesses across the service area.
+  return [...new Set(variants)].slice(0, 4);
+}
 function relevanceScore(query: string, place: PlaceResult): number {
   const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const phrase = normalize(query);
@@ -200,8 +215,8 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   // Never let a soft provider bias turn an Ibadan search into worldwide results.
   // Use the selected map area for ranking only when it is itself in Ibadan.
   const rankingOrigin = distanceKm(near, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM ? near : IBADAN_CENTER;
-  // Local POI databases often index the same business under a city-qualified
-  // name. Search both the user's exact phrase and an Ibadan-qualified variant.
+  // Search the exact phrase plus bounded generic variants (short brand names
+  // and institution acronyms) so branch coverage does not depend on hardcoded POIs.
   const queries = buildSearchQueries(q);
   const searchArea = { ...IBADAN_CENTER, radiusKm: IBADAN_SEARCH_RADIUS_KM };
   const [googleResults, tomtomResults, photonResults] = await Promise.all([
