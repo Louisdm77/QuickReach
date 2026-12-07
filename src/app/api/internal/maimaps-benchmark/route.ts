@@ -77,7 +77,7 @@ function distanceKm(latitude: number, longitude: number): number {
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const apiKey = process.env.MAIMAPS_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
@@ -86,8 +86,14 @@ export async function GET() {
     );
   }
 
-  const results = await Promise.all(
-    TEST_QUERIES.map(async (query) => {
+  const url = new URL(request.url);
+  const batch = Math.max(0, Math.min(2, Number(url.searchParams.get("batch") ?? "0") || 0));
+  const batchQueries = TEST_QUERIES.slice(batch * 12, batch * 12 + 12);
+  const results = [];
+  // Keep concurrency low to respect the staging API rate limit.
+  for (let index = 0; index < batchQueries.length; index += 2) {
+    const pair = batchQueries.slice(index, index + 2);
+    const pairResults = await Promise.all(pair.map(async (query) => {
       const params = new URLSearchParams({
         q: query,
         latitude: String(IBADAN.latitude),
@@ -167,13 +173,16 @@ export async function GET() {
           results: [],
         };
       }
-    }),
-  );
+    }));
+    results.push(...pairResults);
+  }
 
   return NextResponse.json(
     {
       provider: "Maimaps Search API (staging)",
       mode: "isolated_ibadan_benchmark",
+      batch,
+      totalBatches: 3,
       center: IBADAN,
       radiusKm: RADIUS_KM,
       resultLimitPerQuery: 10,
