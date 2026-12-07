@@ -4,9 +4,6 @@ import { logger } from "../logging";
 import { searchHerePlaces } from "./here";
 import type { Circle, PlaceResult } from "./tiles";
 
-const IBADAN_CENTER = { latitude: 7.3775, longitude: 3.947 };
-const IBADAN_SEARCH_RADIUS_KM = 45;
-
 const GENERIC_QUERY_WORDS = new Set([
   "a", "an", "and", "at", "branch", "branches", "in", "near", "of", "on", "the",
   "shop", "store", "supermarket", "market", "mall", "outlet", "location",
@@ -17,10 +14,19 @@ const INSTITUTION_WORDS = new Set([
   "college", "institute", "institution", "polytechnic", "school", "university", "campus",
 ]);
 
+/**
+ * Common Ibadan names people use in conversation. Search both the familiar
+ * name and its expanded form so a sender does not need to know a formal POI name.
+ */
+const IBADAN_PLACE_ALIASES: Record<string, string> = {
+  ui: "University of Ibadan",
+  iita: "International Institute of Tropical Agriculture",
+};
+
 function buildSearchQueries(query: string): string[] {
   const words = query
-    .split(/\s+/)
-    .map((word) => word.replace(/[^\p{L}\p{N}]/gu, ""))
+    .split(/\\s+/)
+    .map((word) => word.replace(/[^\\p{L}\\p{N}]/gu, ""))
     .filter(Boolean);
   const normalizedWords = words.map((word) => word.toLocaleLowerCase());
   const core = words
@@ -34,22 +40,33 @@ function buildSearchQueries(query: string): string[] {
     .join("")
     .toLocaleUpperCase();
   const directAcronym = words.length === 1
-    && /^[\p{L}]{2,5}$/u.test(words[0] ?? "")
+    && /^[\\p{L}]{2,5}$/u.test(words[0] ?? "")
     && words[0] === words[0]?.toLocaleUpperCase()
     ? words[0]
     : undefined;
   const acronym = isInstitution && phraseAcronym.length >= 2 && phraseAcronym.length <= 6
     ? phraseAcronym
     : directAcronym;
+
+  const expandedWords = words.map((word) => IBADAN_PLACE_ALIASES[word.toLocaleLowerCase()] ?? word);
+  const aliasExpansion = expandedWords.some((word, index) => word !== words[index])
+    ? expandedWords.join(" ")
+    : undefined;
+  const aliasMainGate = aliasExpansion && normalizedWords.includes("gate")
+    ? aliasExpansion.replace(/\\bgate\\b/i, "Main Gate")
+    : undefined;
+
   const variants = [
     query,
+    ...(aliasExpansion ? [aliasExpansion] : []),
+    ...(aliasMainGate ? [aliasMainGate] : []),
     ...(core && core.toLocaleLowerCase() !== query.toLocaleLowerCase()
-      && !(isInstitution && core.split(/\s+/).length === 1)
+      && !(isInstitution && core.split(/\\s+/).length === 1)
       ? [core]
       : []),
     ...(acronym ? [acronym, `${acronym} Gate`] : []),
   ];
-  return [...new Set(variants)].slice(0, 4);
+  return [...new Set(variants)].slice(0, 5);
 }
 
 function distanceKm(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }): number {
@@ -65,7 +82,7 @@ function distanceKm(a: { latitude: number; longitude: number }, b: { latitude: n
 async function searchRegisteredBranches(query: string, near: Circle): Promise<PlaceResult[]> {
   try {
     const sql = db();
-    const tokens = query.toLocaleLowerCase().split(/\s+/).map((token) => token.replace(/[^\p{L}\p{N}]/gu, "")).filter(Boolean);
+    const tokens = query.toLocaleLowerCase().split(/\\s+/).map((token) => token.replace(/[^\\p{L}\\p{N}]/gu, "")).filter(Boolean);
     if (tokens.length === 0) return [];
     const rows = await sql<{
       organizationName: string;
@@ -114,11 +131,11 @@ async function searchRegisteredBranches(query: string, near: Circle): Promise<Pl
   }
 }
 function relevanceScore(query: string, place: PlaceResult): number {
-  const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
   const phrase = normalize(query);
   const label = normalize(place.label);
   const detail = normalize(place.detail);
-  const tokens = phrase.split(/\s+/).filter((word) => word.length > 1 && !GENERIC_QUERY_WORDS.has(word));
+  const tokens = phrase.split(/\\s+/).filter((word) => word.length > 1 && !GENERIC_QUERY_WORDS.has(word));
   if (tokens.length === 0) return 1;
   const labelWords = label.split(" ");
   const detailWords = detail.split(" ");
@@ -132,7 +149,7 @@ function relevanceScore(query: string, place: PlaceResult): number {
 }
 
 function isDuplicate(candidate: PlaceResult, existing: PlaceResult[]): boolean {
-  const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ");
+  const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ");
   const label = normalize(candidate.label);
   return existing.some((place) => {
     if (label !== normalize(place.label)) return false;
@@ -143,8 +160,9 @@ function isDuplicate(candidate: PlaceResult, existing: PlaceResult[]): boolean {
 }
 
 /**
- * Registered, verified QuickReach branches are searched first. HERE remains
- * the external discovery source for places that have not been registered.
+ * Registered, verified QuickReach branches are searched first. HERE provides
+ * external landmark discovery, centred on the actual delivery area supplied
+ * by the picker rather than a hard-coded point in Ibadan.
  */
 export async function searchPlaces(query: string, near: Circle): Promise<PlaceResult[]> {
   const q = query.trim().slice(0, 120);
@@ -154,9 +172,8 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   if (!process.env.HERE_API_KEY) return registered;
 
   const queries = buildSearchQueries(q);
-  const searchArea = { ...IBADAN_CENTER, radiusKm: IBADAN_SEARCH_RADIUS_KM };
   const responses = await Promise.all(queries.map((term) =>
-    searchHerePlaces(term, searchArea).catch((error: unknown) => {
+    searchHerePlaces(term, near).catch((error: unknown) => {
       logger.warn({ module: "maps", operation: "place_search", provider: "here", query: term, err: error }, "HERE Discover search failed for a query variant");
       return [];
     }),
@@ -164,7 +181,7 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   const hereResults = responses.flat();
   const combined: PlaceResult[] = [...registered];
   for (const result of hereResults) {
-    if (distanceKm(result, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM && !isDuplicate(result, combined)) {
+    if (distanceKm(result, near) <= near.radiusKm && !isDuplicate(result, combined)) {
       combined.push(result);
     }
   }
