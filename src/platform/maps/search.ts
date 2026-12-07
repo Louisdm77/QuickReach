@@ -1,4 +1,5 @@
 import "server-only";
+import { db } from "@/platform/db";
 import { logger } from "../logging";
 import { searchHerePlaces } from "./here";
 import type { Circle, PlaceResult } from "./tiles";
@@ -61,6 +62,57 @@ function distanceKm(a: { latitude: number; longitude: number }, b: { latitude: n
   return 6371 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
+async function searchRegisteredBranches(query: string, near: Circle): Promise<PlaceResult[]> {
+  try {
+    const sql = db();
+    const tokens = query.toLocaleLowerCase().split(/\s+/).map((token) => token.replace(/[^\p{L}\p{N}]/gu, "")).filter(Boolean);
+    if (tokens.length === 0) return [];
+    const rows = await sql<{
+      organizationName: string;
+      branchName: string;
+      line1: string;
+      area: string | null;
+      city: string;
+      latitude: number;
+      longitude: number;
+    }[]>`
+      select o.display_name as "organizationName", b.name as "branchName",
+             a.line1, a.area, c.name as city,
+             extensions.st_y(b.point)::float8 as latitude,
+             extensions.st_x(b.point)::float8 as longitude
+      from org.vendor_branches b
+      join org.organizations o on o.id = b.organization_id
+      join org.vendors v on v.id = b.vendor_id
+      join geo.addresses a on a.id = b.address_id
+      join geo.cities c on c.id = b.city_id
+      where b.is_active
+        and o.status = 'active'
+        and v.status = 'active'
+        and not exists (
+          select 1
+          from unnest(${sql.array(tokens)}::text[]) as terms(term)
+          where lower(concat_ws(' ', o.display_name, b.name, a.line1, a.area, a.landmark, c.name)) not like '%' || term || '%'
+        )
+      order by o.display_name, b.name
+      limit 100
+    `;
+    return rows
+      .filter((row) => distanceKm(row, near) <= near.radiusKm)
+      .map((row) => ({
+        label: row.organizationName.toLocaleLowerCase() === row.branchName.toLocaleLowerCase()
+          ? row.organizationName
+          : `${row.organizationName} — ${row.branchName}`,
+        detail: [row.line1, row.area, row.city].filter(Boolean).join(", "),
+        latitude: row.latitude,
+        longitude: row.longitude,
+      }))
+      .slice(0, 10);
+  } catch (error) {
+    // A branch-directory lookup must never prevent external place search from working.
+    logger.warn({ module: "maps", operation: "registered_branch_search", err: error }, "Registered branch lookup failed");
+    return [];
+  }
+}
 function relevanceScore(query: string, place: PlaceResult): number {
   const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const phrase = normalize(query);
@@ -91,17 +143,15 @@ function isDuplicate(candidate: PlaceResult, existing: PlaceResult[]): boolean {
 }
 
 /**
- * HERE-only place search mode. Google, TomTom and Photon are intentionally
- * disconnected so returned results can be attributed exclusively to HERE.
+ * Registered, verified QuickReach branches are searched first. HERE remains
+ * the external discovery source for places that have not been registered.
  */
-export async function searchPlaces(query: string, _near: Circle): Promise<PlaceResult[]> {
+export async function searchPlaces(query: string, near: Circle): Promise<PlaceResult[]> {
   const q = query.trim().slice(0, 120);
   if (q.length < 3) return [];
 
-  if (!process.env.HERE_API_KEY) {
-    logger.warn({ module: "maps", operation: "place_search", provider: "here" }, "HERE_API_KEY is not configured");
-    return [];
-  }
+  const registered = await searchRegisteredBranches(q, near);
+  if (!process.env.HERE_API_KEY) return registered;
 
   const queries = buildSearchQueries(q);
   const searchArea = { ...IBADAN_CENTER, radiusKm: IBADAN_SEARCH_RADIUS_KM };
@@ -112,7 +162,7 @@ export async function searchPlaces(query: string, _near: Circle): Promise<PlaceR
     }),
   ));
   const hereResults = responses.flat();
-  const combined: PlaceResult[] = [];
+  const combined: PlaceResult[] = [...registered];
   for (const result of hereResults) {
     if (distanceKm(result, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM && !isDuplicate(result, combined)) {
       combined.push(result);
@@ -125,21 +175,20 @@ export async function searchPlaces(query: string, _near: Circle): Promise<PlaceR
       relevance: Math.max(...queries.map((term) => relevanceScore(term, result))),
     }))
     .filter(({ relevance }) => relevance > 0)
-    .sort((a, b) => b.relevance - a.relevance || distanceKm(a.result, IBADAN_CENTER) - distanceKm(b.result, IBADAN_CENTER));
+    .sort((a, b) => b.relevance - a.relevance || distanceKm(a.result, near) - distanceKm(b.result, near));
 
   const sorted = ranked.slice(0, 10);
   logger.info({
     module: "maps",
     operation: "place_search_summary",
-    providerMode: "here_only",
+    providerMode: "registered_branches_plus_here",
     query: q,
     queryVariants: queries,
+    registeredBranchCandidates: registered.length,
     hereCandidates: hereResults.length,
-    candidatesInIbadanRadius: combined.length,
-    rejectedByTextRelevance: combined.length - ranked.length,
     returned: sorted.length,
     returnedPlaces: sorted.map(({ result }) => ({ label: result.label, detail: result.detail, latitude: result.latitude, longitude: result.longitude })),
-  }, "HERE-only place search summary");
+  }, "Registered-branch plus HERE place search summary");
 
   return sorted.map(({ result }) => result);
 }

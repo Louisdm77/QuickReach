@@ -37,6 +37,7 @@ export function BranchFields({
       <Field label="Landmark" name="landmark" required hint='Something a rider can spot, for example "opposite the mosque, blue gate".' defaultValue={values?.landmark} error={errors?.landmark} />
       <Field label="Phone number for this place" name="phone" type="tel" autoComplete="tel" required hint="Riders call this number when collecting." defaultValue={values?.phone} error={errors?.phone} />
       <LocationPicker
+        gpsFirst
         search={searchPlacesAction}
         key={city?.id ?? "none"}
         defaultValue={values?.latitude && values?.longitude ? { latitude: Number(values.latitude), longitude: Number(values.longitude), accuracyM: null } : null}
