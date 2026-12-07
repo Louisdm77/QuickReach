@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/platform/db";
 import { logger } from "../logging";
 import { searchHerePlaces } from "./here";
+import { searchTomTomPlaces } from "./tomtom";
 import type { Circle, PlaceResult } from "./tiles";
 
 const GENERIC_QUERY_WORDS = new Set([
@@ -160,29 +161,54 @@ function isDuplicate(candidate: PlaceResult, existing: PlaceResult[]): boolean {
 }
 
 /**
- * Registered, verified QuickReach branches are searched first. HERE provides
- * external landmark discovery, centred on the actual delivery area supplied
- * by the picker rather than a hard-coded point in Ibadan.
+ * Registered, verified QuickReach branches are searched first. HERE remains
+ * primary; TomTom is queried only when HERE has no sufficiently strong match.
+ * Both external providers are constrained to the delivery area selected by
+ * the sender, and the final list is relevance-ranked and capped at ten.
  */
 export async function searchPlaces(query: string, near: Circle): Promise<PlaceResult[]> {
   const q = query.trim().slice(0, 120);
   if (q.length < 3) return [];
 
   const registered = await searchRegisteredBranches(q, near);
-  if (!process.env.HERE_API_KEY) return registered;
-
   const queries = buildSearchQueries(q);
-  const responses = await Promise.all(queries.map((term) =>
-    searchHerePlaces(term, near).catch((error: unknown) => {
-      logger.warn({ module: "maps", operation: "place_search", provider: "here", query: term, err: error }, "HERE Discover search failed for a query variant");
-      return [];
-    }),
-  ));
-  const hereResults = responses.flat();
   const combined: PlaceResult[] = [...registered];
+  let hereResults: PlaceResult[] = [];
+  let tomTomResults: PlaceResult[] = [];
+
+  if (process.env.HERE_API_KEY) {
+    const responses = await Promise.all(queries.map((term) =>
+      searchHerePlaces(term, near).catch((error: unknown) => {
+        logger.warn({ module: "maps", operation: "place_search", provider: "here", query: term, err: error }, "HERE Discover search failed for a query variant");
+        return [];
+      }),
+    ));
+    hereResults = responses.flat();
+  }
+
   for (const result of hereResults) {
-    if (distanceKm(result, near) <= near.radiusKm && !isDuplicate(result, combined)) {
-      combined.push(result);
+    if (distanceKm(result, near) <= near.radiusKm && !isDuplicate(result, combined)) combined.push(result);
+  }
+
+  const queryTokens = q.toLocaleLowerCase().split(/\s+/).filter((word) => word.length > 1 && !GENERIC_QUERY_WORDS.has(word));
+  const strongMatchThreshold = Math.max(1, queryTokens.length) * 10 + 1;
+  const hereStrength = hereResults.reduce(
+    (best, place) => Math.max(best, ...queries.map((term) => relevanceScore(term, place))),
+    0,
+  );
+  const shouldUseTomTom = Boolean(process.env.TOMTOM_API_KEY)
+    && (!process.env.HERE_API_KEY || hereStrength < strongMatchThreshold);
+
+  if (shouldUseTomTom) {
+    const responses = await Promise.all(queries.map((term) =>
+      searchTomTomPlaces(term, near).catch((error: unknown) => {
+        logger.warn({ module: "maps", operation: "place_search", provider: "tomtom", query: term, err: error }, "TomTom Search failed for a query variant");
+        return [];
+      }),
+    ));
+    tomTomResults = responses.flat();
+    for (const result of tomTomResults) {
+      if (distanceKm(result, near) <= near.radiusKm && !isDuplicate(result, combined)) combined.push(result);
     }
   }
 
@@ -190,22 +216,26 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
     .map((result) => ({
       result,
       relevance: Math.max(...queries.map((term) => relevanceScore(term, result))),
+      isRegistered: registered.includes(result),
     }))
     .filter(({ relevance }) => relevance > 0)
-    .sort((a, b) => b.relevance - a.relevance || distanceKm(a.result, near) - distanceKm(b.result, near));
+    .sort((a, b) => Number(b.isRegistered) - Number(a.isRegistered)
+      || b.relevance - a.relevance
+      || distanceKm(a.result, near) - distanceKm(b.result, near));
 
   const sorted = ranked.slice(0, 10);
   logger.info({
     module: "maps",
     operation: "place_search_summary",
-    providerMode: "registered_branches_plus_here",
+    providerMode: shouldUseTomTom ? "registered_branches_here_tomtom_fallback" : process.env.HERE_API_KEY ? "registered_branches_plus_here" : "registered_branches_plus_tomtom",
     query: q,
     queryVariants: queries,
     registeredBranchCandidates: registered.length,
     hereCandidates: hereResults.length,
+    tomTomCandidates: tomTomResults.length,
     returned: sorted.length,
     returnedPlaces: sorted.map(({ result }) => ({ label: result.label, detail: result.detail, latitude: result.latitude, longitude: result.longitude })),
-  }, "Registered-branch plus HERE place search summary");
+  }, "Registered-branch plus external place search summary");
 
   return sorted.map(({ result }) => result);
 }
