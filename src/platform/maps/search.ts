@@ -32,11 +32,24 @@ function buildSearchQueries(query: string): string[] {
     .filter((word) => !GENERIC_QUERY_WORDS.has(word.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "")))
     .join(" ")
     .trim();
-  // Provider calls already carry an Ibadan search origin and the server
-  // enforces the Ibadan radius. City-qualified duplicates only multiply load.
+  const normalized = query.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const aliases: string[] = [];
+
+  // Ibadan institutions and estates are often indexed by their local short
+  // names or by a specific gate/estate name rather than the parent institution.
+  if (/\b(university of ibadan|ui)\b/.test(normalized)) {
+    aliases.push("UI Gate", "UI First Gate", "UI Second Gate", "University of Ibadan Gate");
+  }
+  if (/\biita\b/.test(normalized)) aliases.push("IITA Gate", "International Institute of Tropical Agriculture Gate");
+  if (/\balegongo\b/.test(normalized)) aliases.push("Alegongo Estate Akobo", "Alegongo Akobo");
+  if (/\bkolapo\b/.test(normalized)) aliases.push("Kolapo Ishola Estate Akobo", "Kolapo Ishola");
+
+  // Provider calls use an Ibadan origin and the server enforces the Ibadan
+  // radius. Search meaningful local aliases without broad city-qualified noise.
   return [...new Set([
     query,
     ...(core && core.toLocaleLowerCase() !== query.toLocaleLowerCase() ? [core] : []),
+    ...aliases,
   ])];
 }
 
@@ -237,7 +250,12 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   }
   const inRadius = combined.filter((result) => distanceKm(result, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM);
   const ranked = inRadius
-    .map((result) => ({ result, relevance: relevanceScore(q, result) }));
+    .map((result) => ({
+      result,
+      // A result can be relevant to a recognised local alias even when its
+      // indexed name differs from the full phrase the person typed.
+      relevance: Math.max(...queries.map((term) => relevanceScore(term, result))),
+    }));
   const relevant = ranked
     .filter(({ relevance }) => relevance > 0)
     .sort((a, b) => b.relevance - a.relevance || distanceKm(a.result, rankingOrigin) - distanceKm(b.result, rankingOrigin));
