@@ -54,7 +54,7 @@ describe("searchPlaces", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("expands named-business searches to find more branches and drops unrelated nearby roads", async () => {
+  it("returns matching business branches and excludes unrelated nearby places", async () => {
     vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "test-key");
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
       if (input.includes("places.googleapis.com")) {
@@ -77,11 +77,39 @@ describe("searchPlaces", () => {
 
     const results = await searchPlaces("Sunrise Supermarket", IBADAN);
     expect(results.map((result) => result.label)).toEqual([
-      "Sunrise Supermarket Akala",
       "Sunrise Mall Bodija",
-      "Akobo Shopping Centre",
+      "Sunrise Supermarket Akala",
     ]);
+    expect(results.some((result) => result.label === "Akobo Shopping Centre")).toBe(false);
+    expect(results.some((result) => result.label === "Lagos-Ibadan Expressway")).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("searches local aliases for University of Ibadan gates and ranks the actual gate name", async () => {
+    vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "test-key");
+    vi.stubEnv("TOMTOM_API_KEY", "");
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      if (input.includes("places.googleapis.com")) {
+        const body = JSON.parse(String(init?.body));
+        if (body.textQuery === "UI Gate") {
+          return new Response(JSON.stringify({ places: [
+            { displayName: { text: "UI Gate" }, formattedAddress: "University of Ibadan, Ibadan", location: { latitude: 7.445, longitude: 3.895 } },
+          ] }));
+        }
+        return new Response(JSON.stringify({ places: [] }));
+      }
+      return new Response(JSON.stringify({ features: [] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("University of Ibadan", IBADAN);
+    expect(results[0]?.label).toBe("UI Gate");
+    const googleQueries = fetchMock.mock.calls
+      .filter(([input]) => String(input).includes("places.googleapis.com"))
+      .map(([, init]) => JSON.parse(String(init?.body)).textQuery);
+    expect(googleQueries).toContain("UI Gate");
+    expect(googleQueries).toContain("UI First Gate");
+    expect(googleQueries).toContain("UI Second Gate");
   });
 
   it("filters unrelated cities and ranks Ibadan results first", async () => {

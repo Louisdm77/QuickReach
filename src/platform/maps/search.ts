@@ -32,11 +32,24 @@ function buildSearchQueries(query: string): string[] {
     .filter((word) => !GENERIC_QUERY_WORDS.has(word.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "")))
     .join(" ")
     .trim();
-  // Provider calls already carry an Ibadan search origin and the server
-  // enforces the Ibadan radius. City-qualified duplicates only multiply load.
+  const normalized = query.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const aliases: string[] = [];
+
+  // Ibadan institutions and estates are often indexed by their local short
+  // names or by a specific gate/estate name rather than the parent institution.
+  if (/\b(university of ibadan|ui)\b/.test(normalized)) {
+    aliases.push("UI Gate", "UI First Gate", "UI Second Gate", "University of Ibadan Gate");
+  }
+  if (/\biita\b/.test(normalized)) aliases.push("IITA Gate", "International Institute of Tropical Agriculture Gate");
+  if (/\balegongo\b/.test(normalized)) aliases.push("Alegongo Estate Akobo", "Alegongo Akobo");
+  if (/\bkolapo\b/.test(normalized)) aliases.push("Kolapo Ishola Estate Akobo", "Kolapo Ishola");
+
+  // Provider calls use an Ibadan origin and the server enforces the Ibadan
+  // radius. Search meaningful local aliases without broad city-qualified noise.
   return [...new Set([
     query,
     ...(core && core.toLocaleLowerCase() !== query.toLocaleLowerCase() ? [core] : []),
+    ...aliases,
   ])];
 }
 
@@ -237,22 +250,19 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   }
   const inRadius = combined.filter((result) => distanceKm(result, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM);
   const ranked = inRadius
-    .map((result) => ({ result, relevance: relevanceScore(q, result) }));
+    .map((result) => ({
+      result,
+      // A result can be relevant to a recognised local alias even when its
+      // indexed name differs from the full phrase the person typed.
+      relevance: Math.max(...queries.map((term) => relevanceScore(term, result))),
+    }));
   const relevant = ranked
     .filter(({ relevance }) => relevance > 0)
     .sort((a, b) => b.relevance - a.relevance || distanceKm(a.result, rankingOrigin) - distanceKm(b.result, rankingOrigin));
 
-  // Providers sometimes return a valid branch under a different indexed name.
-  // Keep a small, lower-ranked fallback set rather than discarding every result
-  // with no literal token match. Exclude road/route features, which caused
-  // false positives such as Lagos-Ibadan Expressway.
-  const roadLikeLabel = /\b(road|rd|street|st|expressway|highway|motorway|avenue|ave|lane)\b/i;
-  const fallback = ranked
-    .filter(({ relevance, result }) => relevance === 0 && !roadLikeLabel.test(result.label))
-    .sort((a, b) => distanceKm(a.result, rankingOrigin) - distanceKm(b.result, rankingOrigin))
-    .slice(0, 5);
-
-  const sorted = [...relevant, ...fallback].slice(0, 20);
+  // Return only relevant matches, up to ten. This keeps the picker focused
+  // while allowing multiple branches to appear when providers have them indexed.
+  const sorted = relevant.slice(0, 10);
 
   logger.info({
     module: "maps",
@@ -263,8 +273,8 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
     providerCandidatesInIbadanRadius: inRadiusCounts,
     combinedAfterDeduplication: combined.length,
     candidatesInIbadanRadius: inRadius.length,
-    rejectedByTextRelevance: ranked.length - relevant.length - fallback.length,
-    retainedAsLowConfidenceFallback: fallback.length,
+    rejectedByTextRelevance: ranked.length - relevant.length,
+    retainedAsLowConfidenceFallback: 0,
     returned: sorted.length,
     returnedPlaces: sorted.map(({ result }) => ({ label: result.label, detail: result.detail, latitude: result.latitude, longitude: result.longitude })),
   }, "Place search provider and filtering summary");
