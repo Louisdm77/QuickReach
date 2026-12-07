@@ -85,7 +85,34 @@ describe("searchPlaces", () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
-  it("searches local aliases for University of Ibadan gates and ranks the actual gate name", async () => {
+  it("returns multiple branches when a provider indexes them under the shorter brand name", async () => {
+    vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "test-key");
+    vi.stubEnv("TOMTOM_API_KEY", "");
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      if (input.includes("places.googleapis.com")) {
+        const body = JSON.parse(String(init?.body));
+        if (body.textQuery === "Northstar") {
+          return new Response(JSON.stringify({ places: [
+            { displayName: { text: "Northstar Market Downtown" }, formattedAddress: "Downtown, Ibadan", location: { latitude: 7.38, longitude: 3.94 } },
+            { displayName: { text: "Northstar Market East" }, formattedAddress: "Akobo, Ibadan", location: { latitude: 7.43, longitude: 3.96 } },
+            { displayName: { text: "Northstar Market West" }, formattedAddress: "Apete, Ibadan", location: { latitude: 7.39, longitude: 3.88 } },
+          ] }));
+        }
+        return new Response(JSON.stringify({ places: [] }));
+      }
+      return new Response(JSON.stringify({ features: [] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("Northstar Supermarket", IBADAN);
+    expect(results.map((result) => result.label)).toEqual([
+      "Northstar Market Downtown",
+      "Northstar Market East",
+      "Northstar Market West",
+    ]);
+  });
+
+  it("derives institution acronyms and searches for their gate listings", async () => {
     vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "test-key");
     vi.stubEnv("TOMTOM_API_KEY", "");
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
@@ -107,9 +134,68 @@ describe("searchPlaces", () => {
     const googleQueries = fetchMock.mock.calls
       .filter(([input]) => String(input).includes("places.googleapis.com"))
       .map(([, init]) => JSON.parse(String(init?.body)).textQuery);
+    expect(googleQueries).toContain("UI");
     expect(googleQueries).toContain("UI Gate");
-    expect(googleQueries).toContain("UI First Gate");
-    expect(googleQueries).toContain("UI Second Gate");
+    expect(googleQueries).not.toContain("UI First Gate");
+    expect(googleQueries).not.toContain("UI Second Gate");
+  });
+
+  it("derives acronyms from institution names and accepts a direct acronym search", async () => {
+    vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "test-key");
+    vi.stubEnv("TOMTOM_API_KEY", "");
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      if (input.includes("places.googleapis.com")) {
+        const body = JSON.parse(String(init?.body));
+        if (body.textQuery === "IITA") {
+          return new Response(JSON.stringify({ places: [
+            { displayName: { text: "IITA Gate" }, formattedAddress: "Ajibode, Ibadan", location: { latitude: 7.45, longitude: 3.89 } },
+          ] }));
+        }
+        return new Response(JSON.stringify({ places: [] }));
+      }
+      return new Response(JSON.stringify({ features: [] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("International Institute of Tropical Agriculture", IBADAN);
+    expect(results[0]?.label).toBe("IITA Gate");
+    const googleQueries = fetchMock.mock.calls
+      .filter(([input]) => String(input).includes("places.googleapis.com"))
+      .map(([, init]) => JSON.parse(String(init?.body)).textQuery);
+    expect(googleQueries).toContain("IITA");
+    expect(googleQueries).toContain("IITA Gate");
+
+    fetchMock.mockClear();
+    await searchPlaces("IITA", IBADAN);
+    const directQueries = fetchMock.mock.calls
+      .filter(([input]) => String(input).includes("places.googleapis.com"))
+      .map(([, init]) => JSON.parse(String(init?.body)).textQuery);
+    expect(directQueries).toContain("IITA Gate");
+  });
+
+  it("strips generic estate terms to discover differently indexed estate names", async () => {
+    vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "test-key");
+    vi.stubEnv("TOMTOM_API_KEY", "");
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      if (input.includes("places.googleapis.com")) {
+        const body = JSON.parse(String(init?.body));
+        if (body.textQuery === "Kolapo Ishola Akobo") {
+          return new Response(JSON.stringify({ places: [
+            { displayName: { text: "Kolapo Ishola Estate" }, formattedAddress: "Akobo, Ibadan", location: { latitude: 7.45, longitude: 3.93 } },
+          ] }));
+        }
+        return new Response(JSON.stringify({ places: [] }));
+      }
+      return new Response(JSON.stringify({ features: [] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("Kolapo Ishola Estate Akobo", IBADAN);
+    expect(results[0]?.label).toBe("Kolapo Ishola Estate");
+    const googleQueries = fetchMock.mock.calls
+      .filter(([input]) => String(input).includes("places.googleapis.com"))
+      .map(([, init]) => JSON.parse(String(init?.body)).textQuery);
+    expect(googleQueries).toContain("Kolapo Ishola Akobo");
   });
 
   it("filters unrelated cities and ranks Ibadan results first", async () => {
