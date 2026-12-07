@@ -54,7 +54,7 @@ describe("searchPlaces", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("expands named-business searches to find more branches and drops unrelated nearby roads", async () => {
+  it("returns matching business branches and excludes unrelated nearby places", async () => {
     vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "test-key");
     const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
       if (input.includes("places.googleapis.com")) {
@@ -77,10 +77,11 @@ describe("searchPlaces", () => {
 
     const results = await searchPlaces("Sunrise Supermarket", IBADAN);
     expect(results.map((result) => result.label)).toEqual([
-      "Sunrise Supermarket Akala",
       "Sunrise Mall Bodija",
-      "Akobo Shopping Centre",
+      "Sunrise Supermarket Akala",
     ]);
+    expect(results.some((result) => result.label === "Akobo Shopping Centre")).toBe(false);
+    expect(results.some((result) => result.label === "Lagos-Ibadan Expressway")).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
