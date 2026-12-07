@@ -161,10 +161,10 @@ function isDuplicate(candidate: PlaceResult, existing: PlaceResult[]): boolean {
 }
 
 /**
- * Registered, verified QuickReach branches are searched first. HERE remains
- * primary; TomTom is queried only when HERE has no sufficiently strong match.
- * Both external providers are constrained to the delivery area selected by
- * the sender, and the final list is relevance-ranked and capped at ten.
+ * Search every configured place provider for the same query variants. Provider
+ * coverage differs by locality, so a result from one provider must not suppress
+ * potentially better matches from another. Registered QuickReach branches stay
+ * prioritised and all external results remain constrained to the selected area.
  */
 export async function searchPlaces(query: string, near: Circle): Promise<PlaceResult[]> {
   const q = query.trim().slice(0, 120);
@@ -190,16 +190,7 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
     if (distanceKm(result, near) <= near.radiusKm && !isDuplicate(result, combined)) combined.push(result);
   }
 
-  const queryTokens = q.toLocaleLowerCase().split(/\s+/).filter((word) => word.length > 1 && !GENERIC_QUERY_WORDS.has(word));
-  const strongMatchThreshold = Math.max(1, queryTokens.length) * 10 + 1;
-  const hereStrength = hereResults.reduce(
-    (best, place) => Math.max(best, ...queries.map((term) => relevanceScore(term, place))),
-    0,
-  );
-  const shouldUseTomTom = Boolean(process.env.TOMTOM_API_KEY)
-    && (!process.env.HERE_API_KEY || hereStrength < strongMatchThreshold);
-
-  if (shouldUseTomTom) {
+  if (process.env.TOMTOM_API_KEY) {
     const responses = await Promise.all(queries.map((term) =>
       searchTomTomPlaces(term, near).catch((error: unknown) => {
         logger.warn({ module: "maps", operation: "place_search", provider: "tomtom", query: term, err: error }, "TomTom Search failed for a query variant");
@@ -227,7 +218,7 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   logger.info({
     module: "maps",
     operation: "place_search_summary",
-    providerMode: shouldUseTomTom ? "registered_branches_here_tomtom_fallback" : process.env.HERE_API_KEY ? "registered_branches_plus_here" : "registered_branches_plus_tomtom",
+    providerMode: [process.env.HERE_API_KEY ? "here" : null, process.env.TOMTOM_API_KEY ? "tomtom" : null].filter(Boolean).join("_plus_") || "registered_branches_only",
     query: q,
     queryVariants: queries,
     registeredBranchCandidates: registered.length,
