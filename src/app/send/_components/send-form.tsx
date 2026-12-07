@@ -238,7 +238,7 @@ export function SendForm({ area, defaultName, defaultPhone = "", home = null }: 
               ))}
             </ul>
             <p className="flex items-baseline justify-between border-t border-border pt-2">
-              <span className="text-sm text-fg-muted">About {quote.distanceKm} km · price held 15 min</span>
+              <span className="text-sm text-fg-muted">About {quote.distanceKm} km by road{quote.estimatedDistance ? " (estimated)" : ""} · price held 15 min</span>
               <span className="font-display text-2xl font-extrabold tabular-nums">{format(fromDto(quote.total))}</span>
             </p>
             {!quote.canPay && <Alert tone="warning">Online payment isn&apos;t switched on yet, so packages can&apos;t be sent. Please try again later.</Alert>}
