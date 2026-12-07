@@ -34,6 +34,7 @@ export function BranchPin({
             {state.error && <Alert tone="danger">{state.error}</Alert>}
             <input type="hidden" name="branchId" value={branch.id} />
             <LocationPicker
+              gpsFirst
               search={searchPlacesAction}
               defaultValue={{ ...here, accuracyM: null }}
               area={area}
