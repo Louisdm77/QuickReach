@@ -10,7 +10,7 @@ import { searchPlaces } from "./search";
 
 const IBADAN = { latitude: 7.3775, longitude: 3.947, radiusKm: 25 };
 
-describe("searchPlaces with registered branches and HERE discovery", () => {
+describe("searchPlaces with registered branches, HERE discovery, and TomTom fallback", () => {
   beforeEach(() => {
     mockSql.mockReset();
     mockSql.mockResolvedValue([]);
@@ -100,7 +100,7 @@ describe("searchPlaces with registered branches and HERE discovery", () => {
     expect(results.map((result) => result.label)).not.toContain("Far place");
   });
 
-  it("uses HERE for query expansion and does not call other providers", async () => {
+  it("uses HERE for query expansion and skips TomTom when HERE has a strong match", async () => {
     vi.stubEnv("HERE_API_KEY", "here-test-key");
     vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "google-must-not-be-used");
     vi.stubEnv("TOMTOM_API_KEY", "tomtom-must-not-be-used");
@@ -116,10 +116,49 @@ describe("searchPlaces with registered branches and HERE discovery", () => {
     expect(urls.map((url) => url.searchParams.get("q"))).toContain("IITA Gate");
   });
 
-  it("returns no results when HERE key is absent and no registered branch matches", async () => {
+
+  it("uses TomTom when HERE returns no sufficiently relevant place", async () => {
+    vi.stubEnv("HERE_API_KEY", "here-test-key");
+    vi.stubEnv("TOMTOM_API_KEY", "tomtom-test-key");
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = new URL(String(input));
+      if (url.hostname === "discover.search.hereapi.com") return new Response(JSON.stringify({ items: [] }));
+      expect(url.hostname).toBe("api.tomtom.com");
+      expect(url.searchParams.get("key")).toBe("tomtom-test-key");
+      expect(url.searchParams.get("countrySet")).toBe("NG");
+      expect(url.searchParams.get("lat")).toBe(String(IBADAN.latitude));
+      expect(url.searchParams.get("lon")).toBe(String(IBADAN.longitude));
+      expect(url.searchParams.get("radius")).toBe("25000");
+      return new Response(JSON.stringify({ results: [
+        { type: "POI", poi: { name: "Shokem" }, address: { freeformAddress: "Agbowo, Ibadan, Oyo" }, position: { lat: 7.43, lon: 3.91 } },
+      ] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("Shokem", IBADAN);
+
+    expect(results[0]?.label).toBe("Shokem");
+    expect(fetchMock.mock.calls.some(([input]) => new URL(String(input)).hostname === "api.tomtom.com")).toBe(true);
+  });
+
+  it("uses TomTom when HERE is not configured", async () => {
+    vi.stubEnv("HERE_API_KEY", "");
+    vi.stubEnv("TOMTOM_API_KEY", "tomtom-test-key");
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ results: [
+      { type: "POI", poi: { name: "Big Dollar" }, address: { freeformAddress: "Moniya, Ibadan" }, position: { lat: 7.52, lon: 3.91 } },
+    ] })));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("Big Dollar", IBADAN);
+
+    expect(results[0]?.label).toBe("Big Dollar");
+    expect(fetchMock).toHaveBeenCalled();
+  });
+
+  it("returns no results when neither external provider is configured and no registered branch matches", async () => {
     vi.stubEnv("HERE_API_KEY", "");
     vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "google-must-not-be-used");
-    vi.stubEnv("TOMTOM_API_KEY", "tomtom-must-not-be-used");
+    vi.stubEnv("TOMTOM_API_KEY", "");
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
