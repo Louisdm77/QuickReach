@@ -7,6 +7,8 @@ import { estimatedRoadDistanceM, priceDelivery, PricingError, type Quote } from 
 import { riderPhotoUrl } from "@/modules/fleet/server";
 import { loadActiveRuleSet } from "@/modules/pricing/server";
 import { db, type Tx, withTransaction } from "@/platform/db";
+import { logger } from "@/platform/logging";
+import { getTomTomRoadDistanceM } from "@/platform/maps/tomtom-routing";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { AppError, ConflictError, NotFoundError, ValidationError } from "@/platform/errors";
 import { canonicalJson } from "@/platform/idempotency";
@@ -121,7 +123,7 @@ function fingerprint(organizationId: string, input: DeliveryRequestInput): strin
   return createHash("sha256").update(canonicalJson(facts)).digest("hex");
 }
 
-async function priceFor(tx: Tx, ctx: Context, input: Pick<DeliveryRequestInput, "latitude" | "longitude" | "sizeClass" | "priority">) {
+async function priceFor(tx: Tx, ctx: Context, input: Pick<DeliveryRequestInput, "latitude" | "longitude" | "sizeClass" | "priority">, useRoadRouting = true) {
   const dropoff = tx`extensions.st_setsrid(extensions.st_makepoint(${input.longitude}, ${input.latitude}), 4326)`;
   const [geo] = await tx<{ area_id: string | null; pickup_inside: boolean; distance_m: number; local_time: string; city: string; dropoff_from_city_m: number; pickup_from_city_m: number }[]>`
     select
@@ -156,7 +158,18 @@ async function priceFor(tx: Tx, ctx: Context, input: Pick<DeliveryRequestInput, 
   const ruleSet = await loadActiveRuleSet(tx, ctx.branch.cityId);
   if (!ruleSet) throw new AppError("forbidden", "delivery.no_prices", "Delivery prices have not been set for this city yet.");
 
-  const distanceM = estimatedRoadDistanceM(geo.distance_m);
+  let routedDistanceM: number | null = null;
+  if (useRoadRouting) {
+    try {
+      routedDistanceM = await getTomTomRoadDistanceM(
+        { latitude: ctx.branch.lat, longitude: ctx.branch.lng },
+        { latitude: input.latitude, longitude: input.longitude },
+      );
+    } catch (error) {
+      logger.warn({ module: "pricing", operation: "road_distance", err: error }, "TomTom Routing failed; using estimated road distance");
+    }
+  }
+  const distanceM = routedDistanceM ?? estimatedRoadDistanceM(geo.distance_m);
   let quote: Quote;
   try {
     quote = priceDelivery(ruleSet.rules, {
@@ -172,7 +185,7 @@ async function priceFor(tx: Tx, ctx: Context, input: Pick<DeliveryRequestInput, 
     if (error instanceof PricingError) throw new AppError("internal", "delivery.pricing_misconfigured", "We can't price deliveries right now. Please try again later.", { cause: error });
     throw error;
   }
-  return { quote, ruleSetId: ruleSet.id, distanceM, serviceAreaId: geo.area_id };
+  return { quote, ruleSetId: ruleSet.id, distanceM, serviceAreaId: geo.area_id, estimatedDistance: routedDistanceM === null };
 }
 
 export type QuoteView = {
@@ -189,10 +202,11 @@ export async function quoteDelivery(actor: Actor, organizationId: string, input:
     const ctx = await loadContext(tx, organizationId, input.branchId);
     assertCanRequest(ctx);
     await assertUnderDailyLimit(tx, ctx);
-    const { quote, ruleSetId, distanceM } = await priceFor(tx, ctx, input);
+    const { quote, ruleSetId, distanceM, estimatedDistance } = await priceFor(tx, ctx, input);
 
     const breakdown: JSONValue = {
-      estimatedDistance: true,
+      estimatedDistance,
+      distanceSource: estimatedDistance ? "straight_line_x_1.35" : "tomtom_motorcycle_route",
       billableKm: quote.billableKm,
       lines: quote.lines.map((l) => ({ kind: l.kind, label: l.label, amount_minor: l.amount.amountMinor.toString() })),
     };
@@ -250,7 +264,7 @@ export async function createDeliveryRequest(
     // Lock the business so two quick confirms can't both slip under the daily limit.
     await tx`select 1 from org.organizations where id = ${organizationId} for update`;
     await assertUnderDailyLimit(tx, ctx);
-    const { serviceAreaId } = await priceFor(tx, ctx, input); // re-checks the area is still served
+    const { serviceAreaId } = await priceFor(tx, ctx, input, false); // re-checks the area without making another routing API call
 
     let externalRefId: string | null = null;
     if (input.externalReference) {
