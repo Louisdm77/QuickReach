@@ -180,8 +180,13 @@ export function LocationPicker({
             type="search"
             value={query}
             onChange={(e) => {
-              setQuery(e.target.value);
-              if (e.target.value.trim().length < 3) setResults(null);
+              const nextQuery = e.target.value;
+              // Invalidate any in-flight request immediately, before React's
+              // effect/debounce runs, so old results can never appear under new text.
+              latest.current++;
+              setQuery(nextQuery);
+              setResults(null);
+              setSearching(false);
             }}
             onKeyDown={(e) => {
               if (e.key === "Enter") e.preventDefault(); // don't submit the whole form
