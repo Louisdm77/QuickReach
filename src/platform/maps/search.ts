@@ -49,8 +49,10 @@ function buildSearchQueries(query: string): string[] {
     .toLocaleUpperCase();
   // Also recognise a short acronym entered directly, without maintaining a
   // place-by-place alias list for every institution in the service area.
-  const directAcronym = words.length === 1 && /^[\p{L}]{2,5}$/u.test(words[0] ?? "")
-    ? words[0]?.toLocaleUpperCase()
+  const directAcronym = words.length === 1
+    && /^[\p{L}]{2,5}$/u.test(words[0] ?? "")
+    && words[0] === words[0]?.toLocaleUpperCase()
+    ? words[0]
     : undefined;
   const acronym = isInstitution && phraseAcronym.length >= 2 && phraseAcronym.length <= 6
     ? phraseAcronym
