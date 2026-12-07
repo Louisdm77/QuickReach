@@ -260,17 +260,9 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
     .filter(({ relevance }) => relevance > 0)
     .sort((a, b) => b.relevance - a.relevance || distanceKm(a.result, rankingOrigin) - distanceKm(b.result, rankingOrigin));
 
-  // Providers sometimes return a valid branch under a different indexed name.
-  // Keep a small, lower-ranked fallback set rather than discarding every result
-  // with no literal token match. Exclude road/route features, which caused
-  // false positives such as Lagos-Ibadan Expressway.
-  const roadLikeLabel = /\b(road|rd|street|st|expressway|highway|motorway|avenue|ave|lane)\b/i;
-  const fallback = ranked
-    .filter(({ relevance, result }) => relevance === 0 && !roadLikeLabel.test(result.label))
-    .sort((a, b) => distanceKm(a.result, rankingOrigin) - distanceKm(b.result, rankingOrigin))
-    .slice(0, 5);
-
-  const sorted = [...relevant, ...fallback].slice(0, 20);
+  // Return only relevant matches, up to ten. This keeps the picker focused
+  // while allowing multiple branches to appear when providers have them indexed.
+  const sorted = relevant.slice(0, 10);
 
   logger.info({
     module: "maps",
