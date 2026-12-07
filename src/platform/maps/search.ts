@@ -64,8 +64,10 @@ function distanceKm(a: { latitude: number; longitude: number }, b: { latitude: n
 
 async function searchRegisteredBranches(query: string, near: Circle): Promise<PlaceResult[]> {
   try {
-    const pattern = `%${query.trim().replace(/[\%_]/g, "\$&")}%`;
-    const rows = await db()<{
+    const sql = db();
+    const tokens = query.toLocaleLowerCase().split(/\s+/).map((token) => token.replace(/[^\p{L}\p{N}]/gu, "")).filter(Boolean);
+    if (tokens.length === 0) return [];
+    const rows = await sql<{
       organizationName: string;
       branchName: string;
       line1: string;
@@ -86,7 +88,11 @@ async function searchRegisteredBranches(query: string, near: Circle): Promise<Pl
       where b.is_active
         and o.status = 'active'
         and v.status = 'active'
-        and concat_ws(' ', o.display_name, b.name, a.line1, a.area, a.landmark, c.name) ilike ${pattern} escape '\\'
+        and not exists (
+          select 1
+          from unnest(${sql.array(tokens)}::text[]) as term
+          where lower(concat_ws(' ', o.display_name, b.name, a.line1, a.area, a.landmark, c.name)) not like '%' || term || '%'
+        )
       order by o.display_name, b.name
       limit 100
     `;
@@ -107,7 +113,6 @@ async function searchRegisteredBranches(query: string, near: Circle): Promise<Pl
     return [];
   }
 }
-
 function relevanceScore(query: string, place: PlaceResult): number {
   const normalize = (value: string) => value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const phrase = normalize(query);
