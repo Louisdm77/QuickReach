@@ -281,8 +281,8 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
     providerCandidatesInIbadanRadius: inRadiusCounts,
     combinedAfterDeduplication: combined.length,
     candidatesInIbadanRadius: inRadius.length,
-    rejectedByTextRelevance: ranked.length - relevant.length - fallback.length,
-    retainedAsLowConfidenceFallback: fallback.length,
+    rejectedByTextRelevance: ranked.length - relevant.length,
+    retainedAsLowConfidenceFallback: 0,
     returned: sorted.length,
     returnedPlaces: sorted.map(({ result }) => ({ label: result.label, detail: result.detail, latitude: result.latitude, longitude: result.longitude })),
   }, "Place search provider and filtering summary");
