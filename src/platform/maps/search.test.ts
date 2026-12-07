@@ -34,7 +34,7 @@ describe("searchPlaces in HERE-only mode", () => {
     vi.stubEnv("HERE_API_KEY", "here-test-key");
     vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "google-must-not-be-used");
     vi.stubEnv("TOMTOM_API_KEY", "tomtom-must-not-be-used");
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ items: [
+    const fetchMock = vi.fn(async (_input: string | URL) => new Response(JSON.stringify({ items: [
       { title: "IITA Gate", address: { label: "Ajibode, Ibadan" }, position: { lat: 7.45, lng: 3.89 } },
     ] })));
     vi.stubGlobal("fetch", fetchMock);
