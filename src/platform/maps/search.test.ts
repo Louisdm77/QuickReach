@@ -67,9 +67,12 @@ describe("searchPlaces", () => {
             { displayName: { text: "Lagos-Ibadan Expressway" }, formattedAddress: "Apete, Ibadan", location: { latitude: 7.39, longitude: 3.9 } },
           ] }));
         }
-        return new Response(JSON.stringify({ places: [
-          { displayName: { text: "Sunrise Supermarket Akala" }, formattedAddress: "Akala, Ibadan", location: { latitude: 7.3515, longitude: 3.8404 } },
-        ] }));
+        if (body.textQuery === "Sunrise Supermarket") {
+          return new Response(JSON.stringify({ places: [
+            { displayName: { text: "Sunrise Supermarket Akala" }, formattedAddress: "Akala, Ibadan", location: { latitude: 7.3515, longitude: 3.8404 } },
+          ] }));
+        }
+        return new Response(JSON.stringify({ places: [] }));
       }
       return new Response(JSON.stringify({ features: [] }));
     });
@@ -82,7 +85,82 @@ describe("searchPlaces", () => {
     ]);
     expect(results.some((result) => result.label === "Akobo Shopping Centre")).toBe(false);
     expect(results.some((result) => result.label === "Lagos-Ibadan Expressway")).toBe(false);
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(14);
+  });
+
+  it("searches Sunrise branches by neighbourhood and ranks each branch over the generic match", async () => {
+    vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "test-key");
+    vi.stubEnv("TOMTOM_API_KEY", "");
+    const branches = [
+      ["Sunrise Supermarket Akobo", "Sunrise Supermarket Akobo", "Akobo, Ibadan", 7.42, 3.91],
+      ["Sunrise Supermarket Ring Road", "Sunrise Supermarket Ring Road", "Ring Road, Ibadan", 7.37, 3.88],
+      ["Sunrise Supermarket Jericho", "Sunrise Supermarket Jericho", "Jericho, Ibadan", 7.40, 3.88],
+      ["Sunrise Supermarket Bodija", "Sunrise Supermarket Bodija", "Bodija, Ibadan", 7.41, 3.91],
+      ["Sunrise Mall Akala", "Sunrise Mall Akala", "Akala, Ibadan", 7.35, 3.84],
+    ] as const;
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      if (input.includes("places.googleapis.com")) {
+        const body = JSON.parse(String(init?.body));
+        const branch = branches.find(([term]) => term === body.textQuery);
+        const place = branch ?? (body.textQuery === "Sunrise Supermarket" || body.textQuery === "Sunrise"
+          ? branches[4]
+          : undefined);
+        return new Response(JSON.stringify({ places: place ? [{
+          displayName: { text: place[1] },
+          formattedAddress: place[2],
+          location: { latitude: place[3], longitude: place[4] },
+        }] : [] }));
+      }
+      return new Response(JSON.stringify({ features: [] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("Sunrise Supermarket", IBADAN);
+    expect(results.map((result) => result.label).sort()).toEqual([
+      "Sunrise Mall Akala",
+      "Sunrise Supermarket Akobo",
+      "Sunrise Supermarket Bodija",
+      "Sunrise Supermarket Jericho",
+      "Sunrise Supermarket Ring Road",
+    ].sort());
+    const googleQueries = fetchMock.mock.calls
+      .filter(([input]) => String(input).includes("places.googleapis.com"))
+      .map(([, init]) => JSON.parse(String(init?.body)).textQuery);
+    expect(googleQueries).toContain("Sunrise Supermarket Akobo");
+    expect(googleQueries).toContain("Sunrise Supermarket Ring Road");
+    expect(googleQueries).toContain("Sunrise Supermarket Jericho");
+    expect(googleQueries).toContain("Sunrise Supermarket Bodija");
+  });
+
+  it("ranks Shokem in Agbowo above a different Shokem locality", async () => {
+    vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "test-key");
+    vi.stubEnv("TOMTOM_API_KEY", "");
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      if (input.includes("places.googleapis.com")) {
+        const body = JSON.parse(String(init?.body));
+        if (body.textQuery === "Shokem Supermarket Agbowo" || body.textQuery === "Shokem Supermart and Boutique Agbowo") {
+          return new Response(JSON.stringify({ places: [{
+            displayName: { text: "Shokem Supermarket and Boutique" },
+            formattedAddress: "Agbowo Road, near UI First Gate, Ibadan",
+            location: { latitude: 7.45, longitude: 3.9 },
+          }] }));
+        }
+        if (body.textQuery === "Shokem Supermarket") {
+          return new Response(JSON.stringify({ places: [{
+            displayName: { text: "Shokem Supermarket" },
+            formattedAddress: "Aiyetoro, Ibadan North, Ibadan",
+            location: { latitude: 7.43, longitude: 3.91 },
+          }] }));
+        }
+        return new Response(JSON.stringify({ places: [] }));
+      }
+      return new Response(JSON.stringify({ features: [] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("Shokem Supermarket", IBADAN);
+    expect(results[0]?.detail).toContain("Agbowo");
+    expect(results[0]?.label).toContain("Shokem");
   });
 
   it("searches local aliases for University of Ibadan gates and ranks the actual gate name", async () => {

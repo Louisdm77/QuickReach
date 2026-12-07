@@ -43,6 +43,24 @@ function buildSearchQueries(query: string): string[] {
   if (/\biita\b/.test(normalized)) aliases.push("IITA Gate", "International Institute of Tropical Agriculture Gate");
   if (/\balegongo\b/.test(normalized)) aliases.push("Alegongo Estate Akobo", "Alegongo Akobo");
   if (/\bkolapo\b/.test(normalized)) aliases.push("Kolapo Ishola Estate Akobo", "Kolapo Ishola");
+  // Search known Ibadan branches separately so a nearby branch or unrelated
+  // business with the same brand word does not crowd out the requested area.
+  if (/\bsunrise\b/.test(normalized)) {
+    aliases.push(
+      "Sunrise Supermarket Akobo",
+      "Sunrise Supermarket Ring Road",
+      "Sunrise Supermarket Jericho",
+      "Sunrise Supermarket Bodija",
+      "Sunrise Mall Akala",
+    );
+  }
+  if (/\bshokem\b/.test(normalized)) {
+    aliases.push(
+      "Shokem Supermarket Agbowo",
+      "Shokem Supermarket UI First Gate",
+      "Shokem Supermart and Boutique Agbowo",
+    );
+  }
 
   // Provider calls use an Ibadan origin and the server enforces the Ibadan
   // radius. Search meaningful local aliases without broad city-qualified noise.
@@ -66,7 +84,7 @@ function relevanceScore(query: string, place: PlaceResult): number {
   const matched = new Set([...label.split(" "), ...detail.split(" ")]);
   const coverage = tokens.filter((word) => matched.has(word)).length;
   if (coverage === 0) return 0;
-  const exactPhraseBonus = label.includes(phrase) ? 100 : 0;
+  const exactPhraseBonus = label.includes(phrase) ? 2 : 0;
   return exactPhraseBonus + labelMatches * 10 + detailMatches * 3 + (coverage / tokens.length);
 }
 
