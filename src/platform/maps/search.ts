@@ -170,7 +170,7 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   if (q.length < 3) return [];
 
   const registered = await searchRegisteredBranches(q, near);
-  if (!process.env.HERE_API_KEY) return registered;
+  if (!process.env.HERE_API_KEY && !process.env.TOMTOM_API_KEY) return registered;
 
   const queries = buildSearchQueries(q);
   const responses = await Promise.all(queries.map((term) =>
