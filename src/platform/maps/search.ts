@@ -84,7 +84,7 @@ function relevanceScore(query: string, place: PlaceResult): number {
   const matched = new Set([...label.split(" "), ...detail.split(" ")]);
   const coverage = tokens.filter((word) => matched.has(word)).length;
   if (coverage === 0) return 0;
-  const exactPhraseBonus = label.includes(phrase) ? 100 : 0;
+  const exactPhraseBonus = label.includes(phrase) ? 2 : 0;
   return exactPhraseBonus + labelMatches * 10 + detailMatches * 3 + (coverage / tokens.length);
 }
 
