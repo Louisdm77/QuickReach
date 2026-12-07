@@ -7,7 +7,7 @@ describe("searchHerePlaces", () => {
     vi.unstubAllEnvs();
   });
 
-  it("calls HERE Discover directly and returns only results inside Ibadan", async () => {
+  it("calls HERE Discover directly and returns only results inside the default Ibadan area", async () => {
     vi.stubEnv("HERE_API_KEY", "here-test-key");
     const fetchMock = vi.fn(async (input: string) => {
       expect(input).toContain("discover.search.hereapi.com/v1/discover");
@@ -26,6 +26,23 @@ describe("searchHerePlaces", () => {
       { label: "UI Gate", detail: "University of Ibadan, Ibadan", latitude: 7.445, longitude: 3.895 },
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("centres and filters results around the supplied delivery area", async () => {
+    vi.stubEnv("HERE_API_KEY", "here-test-key");
+    const near = { latitude: 6.5244, longitude: 3.3792, radiusKm: 8 };
+    const fetchMock = vi.fn(async (input: string) => {
+      expect(input).toContain("at=6.5244%2C3.3792");
+      return new Response(JSON.stringify({ items: [
+        { title: "Nearby Lagos place", position: { lat: 6.53, lng: 3.38 } },
+        { title: "Ibadan place", position: { lat: 7.3775, lng: 3.947 } },
+      ] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(searchHerePlaces("Nearby Lagos place", near)).resolves.toEqual([
+      { label: "Nearby Lagos place", detail: "", latitude: 6.53, longitude: 3.38 },
+    ]);
   });
 
   it("does not make a provider request without a key or for a short query", async () => {

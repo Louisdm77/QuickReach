@@ -65,6 +65,41 @@ describe("searchPlaces with registered branches and HERE discovery", () => {
     expect(fetchMock.mock.calls.every(([input]) => new URL(String(input)).hostname === "discover.search.hereapi.com")).toBe(true);
   });
 
+  it("expands familiar Ibadan abbreviations so a verbal landmark name can match its formal POI name", async () => {
+    vi.stubEnv("HERE_API_KEY", "here-test-key");
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = new URL(String(input));
+      return new Response(JSON.stringify({ items: url.searchParams.get("q") === "University of Ibadan Main Gate"
+        ? [{ title: "University of Ibadan Main Gate", address: { label: "University of Ibadan, Ibadan" }, position: { lat: 7.445, lng: 3.895 } }]
+        : [] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("UI Gate", IBADAN);
+
+    expect(results[0]?.label).toBe("University of Ibadan Main Gate");
+    expect(fetchMock.mock.calls.map(([input]) => new URL(String(input)).searchParams.get("q"))).toContain("University of Ibadan Main Gate");
+  });
+
+  it("uses the selected delivery area as HERE's search centre and boundary", async () => {
+    vi.stubEnv("HERE_API_KEY", "here-test-key");
+    const near = { latitude: 7.42, longitude: 3.91, radiusKm: 12 };
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = new URL(String(input));
+      expect(url.searchParams.get("at")).toBe("7.42,3.91");
+      return new Response(JSON.stringify({ items: [
+        { title: "Nearby place", position: { lat: 7.421, lng: 3.911 } },
+        { title: "Far place", position: { lat: 7.6, lng: 3.9 } },
+      ] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("Nearby place", near);
+
+    expect(results.map((result) => result.label)).toContain("Nearby place");
+    expect(results.map((result) => result.label)).not.toContain("Far place");
+  });
+
   it("uses HERE for query expansion and does not call other providers", async () => {
     vi.stubEnv("HERE_API_KEY", "here-test-key");
     vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "google-must-not-be-used");

@@ -3,8 +3,7 @@ import type { Circle, PlaceResult } from "./tiles";
 
 const HERE_DISCOVER_URL = "https://discover.search.hereapi.com/v1/discover";
 const TIMEOUT_MS = 7000;
-const IBADAN_CENTER = { latitude: 7.3775, longitude: 3.947 };
-const IBADAN_RADIUS_KM = 45;
+const DEFAULT_NEAR: Circle = { latitude: 7.3775, longitude: 3.947, radiusKm: 45 };
 
 type HereItem = {
   title?: string;
@@ -25,7 +24,7 @@ function distanceKm(a: { latitude: number; longitude: number }, b: { latitude: n
 }
 
 /** Direct HERE Discover query for provider benchmarking; deliberately does not call other providers. */
-export async function searchHerePlaces(query: string, near: Circle = { ...IBADAN_CENTER, radiusKm: 30 }): Promise<PlaceResult[]> {
+export async function searchHerePlaces(query: string, near: Circle = DEFAULT_NEAR): Promise<PlaceResult[]> {
   const q = query.trim().slice(0, 120);
   const key = process.env.HERE_API_KEY;
   if (q.length < 3 || !key) return [];
@@ -57,7 +56,7 @@ export async function searchHerePlaces(query: string, near: Circle = { ...IBADAN
         latitude,
         longitude,
       };
-      return distanceKm(result, IBADAN_CENTER) <= IBADAN_RADIUS_KM ? [result] : [];
+      return distanceKm(result, near) <= near.radiusKm ? [result] : [];
     })
     .slice(0, 10);
 }
