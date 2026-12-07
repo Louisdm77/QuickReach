@@ -85,6 +85,33 @@ describe("searchPlaces", () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
+  it("returns multiple branches when a provider indexes them under the shorter brand name", async () => {
+    vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "test-key");
+    vi.stubEnv("TOMTOM_API_KEY", "");
+    const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+      if (input.includes("places.googleapis.com")) {
+        const body = JSON.parse(String(init?.body));
+        if (body.textQuery === "Northstar") {
+          return new Response(JSON.stringify({ places: [
+            { displayName: { text: "Northstar Market Downtown" }, formattedAddress: "Downtown, Ibadan", location: { latitude: 7.38, longitude: 3.94 } },
+            { displayName: { text: "Northstar Market East" }, formattedAddress: "Akobo, Ibadan", location: { latitude: 7.43, longitude: 3.96 } },
+            { displayName: { text: "Northstar Market West" }, formattedAddress: "Apete, Ibadan", location: { latitude: 7.39, longitude: 3.88 } },
+          ] }));
+        }
+        return new Response(JSON.stringify({ places: [] }));
+      }
+      return new Response(JSON.stringify({ features: [] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("Northstar Supermarket", IBADAN);
+    expect(results.map((result) => result.label)).toEqual([
+      "Northstar Market Downtown",
+      "Northstar Market East",
+      "Northstar Market West",
+    ]);
+  });
+
   it("derives institution acronyms and searches for their gate listings", async () => {
     vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "test-key");
     vi.stubEnv("TOMTOM_API_KEY", "");
@@ -107,7 +134,6 @@ describe("searchPlaces", () => {
     const googleQueries = fetchMock.mock.calls
       .filter(([input]) => String(input).includes("places.googleapis.com"))
       .map(([, init]) => JSON.parse(String(init?.body)).textQuery);
-    expect(googleQueries).toContain("UI Gate");
     expect(googleQueries).toContain("UI");
     expect(googleQueries).toContain("UI Gate");
     expect(googleQueries).not.toContain("UI First Gate");
