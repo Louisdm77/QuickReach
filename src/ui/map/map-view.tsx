@@ -61,6 +61,8 @@ export function MapView({
   const map = useRef<Leaflet.Map | null>(null);
   const lib = useRef<typeof Leaflet | null>(null);
   const layer = useRef<Leaflet.LayerGroup | null>(null);
+  const riderMarker = useRef<Leaflet.Marker | null>(null);
+  const riderAnimation = useRef<number | null>(null);
   const pick = useRef(onPick);
   const centered = useRef(centerPin);
   const fitted = useRef(false);
@@ -105,6 +107,9 @@ export function MapView({
     });
     return () => {
       cancelled = true;
+      if (riderAnimation.current !== null) window.cancelAnimationFrame(riderAnimation.current);
+      riderAnimation.current = null;
+      riderMarker.current = null;
       map.current?.remove();
       map.current = null;
     };
@@ -129,12 +134,58 @@ export function MapView({
       bounds.push([b.getSouth(), b.getWest()], [b.getNorth(), b.getEast()]);
     }
     for (const mk of markers) {
+      if (mk.tone === "rider") continue;
       const [variable, fallback] = TONE_VAR[mk.tone];
-      L.circleMarker([mk.latitude, mk.longitude], { radius: mk.tone === "pin" || mk.tone === "rider" ? 10 : 8, color: "#ffffff", weight: 3, fillColor: cssColor(variable, fallback), fillOpacity: 1 })
+      L.circleMarker([mk.latitude, mk.longitude], { radius: mk.tone === "pin" ? 10 : 8, color: "#ffffff", weight: 3, fillColor: cssColor(variable, fallback), fillOpacity: 1 })
         .bindTooltip(mk.label, { permanent: markers.length > 1 || (Boolean(centerPin) && mk.tone === "pickup"), direction: "top", offset: [0, -8] })
         .addTo(group);
       bounds.push([mk.latitude, mk.longitude]);
     }
+
+    // Keep the rider marker on its own layer so ordinary marker redraws do not
+    // destroy it. Interpolate only between GPS positions actually received.
+    const rider = markers.find((mk) => mk.tone === "rider");
+    if (rider) {
+      const target: [number, number] = [rider.latitude, rider.longitude];
+      if (!riderMarker.current) {
+        const icon = L.divIcon({
+          className: "",
+          html: '<div style="display:grid;width:44px;height:44px;place-items:center;border:3px solid #fff;border-radius:50%;background:#0f6b4a;box-shadow:0 2px 8px #0006;color:#fff"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="17.5" r="3.25"/><circle cx="18.5" cy="17.5" r="3.25"/><path d="m15 6 3.5 11.5M12 6h3l-3 6h5M9 12l-3.5 5.5M12 6l-2 6"/></svg></div>',
+          iconSize: [44, 44],
+          iconAnchor: [22, 22],
+        });
+        riderMarker.current = L.marker(target, { icon, zIndexOffset: 1000 })
+          .bindTooltip(rider.label, { permanent: false, direction: "top", offset: [0, -20] })
+          .addTo(m);
+      } else {
+        const marker = riderMarker.current;
+        if (riderAnimation.current !== null) window.cancelAnimationFrame(riderAnimation.current);
+        const start = marker.getLatLng();
+        const distance = start.distanceTo(L.latLng(target));
+        if (distance > 1) {
+          const startedAt = performance.now();
+          const duration = 7_000;
+          const step = (now: number) => {
+            const progress = Math.min(1, (now - startedAt) / duration);
+            const eased = progress * progress * (3 - 2 * progress);
+            marker.setLatLng([
+              start.lat + (target[0] - start.lat) * eased,
+              start.lng + (target[1] - start.lng) * eased,
+            ]);
+            if (progress < 1) riderAnimation.current = window.requestAnimationFrame(step);
+            else riderAnimation.current = null;
+          };
+          riderAnimation.current = window.requestAnimationFrame(step);
+        }
+      }
+      bounds.push(target);
+    } else if (riderMarker.current) {
+      if (riderAnimation.current !== null) window.cancelAnimationFrame(riderAnimation.current);
+      riderAnimation.current = null;
+      riderMarker.current.remove();
+      riderMarker.current = null;
+    }
+
     if (fit && bounds.length > 0) {
       const markerBounds = markers.map((mk) => [mk.latitude, mk.longitude] as [number, number]);
       m.fitBounds(markerBounds.length > 1 ? markerBounds : bounds, { padding: [32, 32], maxZoom: 16 });

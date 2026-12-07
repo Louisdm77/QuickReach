@@ -39,7 +39,7 @@ export default async function TrackingPage({ params }: PageProps<"/t/[token]">) 
 
   return (
     <div className="flex min-h-full flex-1 flex-col bg-surface">
-      {live && <AutoRefresh seconds={15} />}
+      {live && <AutoRefresh seconds={8} />}
       <header className="border-b border-border bg-bg">
         <div className="mx-auto flex w-full max-w-xl items-center px-4 py-2.5">
           <Logo />
