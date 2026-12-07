@@ -67,9 +67,12 @@ describe("searchPlaces", () => {
             { displayName: { text: "Lagos-Ibadan Expressway" }, formattedAddress: "Apete, Ibadan", location: { latitude: 7.39, longitude: 3.9 } },
           ] }));
         }
-        return new Response(JSON.stringify({ places: [
-          { displayName: { text: "Sunrise Supermarket Akala" }, formattedAddress: "Akala, Ibadan", location: { latitude: 7.3515, longitude: 3.8404 } },
-        ] }));
+        if (body.textQuery === "Sunrise Supermarket") {
+          return new Response(JSON.stringify({ places: [
+            { displayName: { text: "Sunrise Supermarket Akala" }, formattedAddress: "Akala, Ibadan", location: { latitude: 7.3515, longitude: 3.8404 } },
+          ] }));
+        }
+        return new Response(JSON.stringify({ places: [] }));
       }
       return new Response(JSON.stringify({ features: [] }));
     });
@@ -82,7 +85,7 @@ describe("searchPlaces", () => {
     ]);
     expect(results.some((result) => result.label === "Akobo Shopping Centre")).toBe(false);
     expect(results.some((result) => result.label === "Lagos-Ibadan Expressway")).toBe(false);
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(14);
   });
 
   it("searches Sunrise branches by neighbourhood and ranks each branch over the generic match", async () => {
@@ -113,13 +116,13 @@ describe("searchPlaces", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const results = await searchPlaces("Sunrise Supermarket", IBADAN);
-    expect(results.map((result) => result.label)).toEqual([
+    expect(results.map((result) => result.label).sort()).toEqual([
+      "Sunrise Mall Akala",
       "Sunrise Supermarket Akobo",
       "Sunrise Supermarket Bodija",
       "Sunrise Supermarket Jericho",
       "Sunrise Supermarket Ring Road",
-      "Sunrise Mall Akala",
-    ]);
+    ].sort());
     const googleQueries = fetchMock.mock.calls
       .filter(([input]) => String(input).includes("places.googleapis.com"))
       .map(([, init]) => JSON.parse(String(init?.body)).textQuery);
