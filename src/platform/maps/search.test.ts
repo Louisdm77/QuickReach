@@ -1,15 +1,50 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { mockSql } = vi.hoisted(() => ({
+  mockSql: Object.assign(vi.fn(), { array: vi.fn((value: unknown[]) => value) }),
+}));
+
+vi.mock("@/platform/db", () => ({ db: () => mockSql }));
+
 import { searchPlaces } from "./search";
 
 const IBADAN = { latitude: 7.3775, longitude: 3.947, radiusKm: 25 };
 
-describe("searchPlaces in HERE-only mode", () => {
+describe("searchPlaces with registered branches and HERE discovery", () => {
+  beforeEach(() => {
+    mockSql.mockReset();
+    mockSql.mockResolvedValue([]);
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
 
-  it("uses HERE exclusively and returns matching results", async () => {
+  it("returns a registered branch match even when HERE is not configured", async () => {
+    mockSql.mockResolvedValue([{
+      organizationName: "Sunrise Supermarket",
+      branchName: "Akala",
+      line1: "Akala Express",
+      area: "Akala",
+      city: "Ibadan",
+      latitude: 7.37,
+      longitude: 3.91,
+    }]);
+    vi.stubEnv("HERE_API_KEY", "");
+
+    const results = await searchPlaces("Sunrise Akala", IBADAN);
+
+    expect(results).toEqual([{
+      label: "Sunrise Supermarket — Akala",
+      detail: "Akala Express, Akala, Ibadan",
+      latitude: 7.37,
+      longitude: 3.91,
+    }]);
+    expect(mockSql.array).toHaveBeenCalledWith(["sunrise", "akala"]);
+  });
+
+  it("uses HERE for external discovery and returns matching results", async () => {
     vi.stubEnv("HERE_API_KEY", "here-test-key");
     vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "google-must-not-be-used");
     vi.stubEnv("TOMTOM_API_KEY", "tomtom-must-not-be-used");
@@ -46,7 +81,7 @@ describe("searchPlaces in HERE-only mode", () => {
     expect(urls.map((url) => url.searchParams.get("q"))).toContain("IITA Gate");
   });
 
-  it("returns no results when HERE key is absent and does not call fallback providers", async () => {
+  it("returns no results when HERE key is absent and no registered branch matches", async () => {
     vi.stubEnv("HERE_API_KEY", "");
     vi.stubEnv("GOOGLE_MAPS_SERVER_KEY", "google-must-not-be-used");
     vi.stubEnv("TOMTOM_API_KEY", "tomtom-must-not-be-used");
