@@ -267,8 +267,8 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   const ranked = inRadius
     .map((result) => ({
       result,
-      // A result can be relevant to a recognised local alias even when its
-      // indexed name differs from the full phrase the person typed.
+      // A result can match a generated short-name or acronym variant even when
+      // its indexed name differs from the full phrase the person typed.
       relevance: Math.max(...queries.map((term) => relevanceScore(term, result))),
     }));
   const relevant = ranked
