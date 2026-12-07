@@ -96,7 +96,7 @@ export function DeliveryRequestForm({ organizationId, slug, branches }: { organi
             <span className="tabular-nums">{format(fromDto(quote.total))}</span>
           </p>
           <p className="text-xs text-fg-muted">
-            Based on about {quote.distanceKm} km by road (estimated). Price held for 15 minutes. If you change the details, get a new price.
+            Based on about {quote.distanceKm} km by road{quote.estimatedDistance ? " (estimated)" : ""}. Price held for 15 minutes. If you change the details, get a new price.
           </p>
           <input type="hidden" name="quoteId" value={quote.quoteId} />
           <div className="flex flex-wrap gap-2">
