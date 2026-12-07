@@ -127,6 +127,47 @@ describe("searchPlaces with registered branches and HERE discovery", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("uses TomTom as a fallback when HERE has no convincing match", async () => {
+    vi.stubEnv("HERE_API_KEY", "here-test-key");
+    vi.stubEnv("TOMTOM_API_KEY", "tomtom-test-key");
+    const fetchMock = vi.fn(async (input: string | URL) => {
+      const url = new URL(String(input));
+      if (url.hostname === "discover.search.hereapi.com") {
+        return new Response(JSON.stringify({ items: [] }));
+      }
+      expect(url.hostname).toBe("api.tomtom.com");
+      expect(url.pathname).toContain("/search/2/search/Shokem.json");
+      expect(url.searchParams.get("key")).toBe("tomtom-test-key");
+      expect(url.searchParams.get("countrySet")).toBe("NG");
+      expect(url.searchParams.get("maxFuzzyLevel")).toBe("4");
+      expect(url.searchParams.get("lat")).toBe(String(IBADAN.latitude));
+      return new Response(JSON.stringify({ results: [
+        { type: "POI", poi: { name: "Shokem" }, address: { freeformAddress: "Agbowo, Ibadan" }, position: { lat: 7.45, lon: 3.91 } },
+        { type: "POI", poi: { name: "Far Shokem" }, address: { freeformAddress: "Lagos, Nigeria" }, position: { lat: 6.5244, lon: 3.3792 } },
+      ] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const results = await searchPlaces("Shokem", IBADAN);
+
+    expect(results.map((result) => result.label)).toContain("Shokem");
+    expect(results.map((result) => result.label)).not.toContain("Far Shokem");
+    expect(fetchMock.mock.calls.some(([input]) => new URL(String(input)).hostname === "api.tomtom.com")).toBe(true);
+  });
+
+  it("does not call TomTom when HERE already returns a strong match", async () => {
+    vi.stubEnv("HERE_API_KEY", "here-test-key");
+    vi.stubEnv("TOMTOM_API_KEY", "tomtom-test-key");
+    const fetchMock = vi.fn(async (_input: string | URL) => new Response(JSON.stringify({ items: [
+      { title: "Bodija Market", address: { label: "Bodija, Ibadan" }, position: { lat: 7.4353, lng: 3.9153 } },
+    ] })));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await searchPlaces("Bodija Market", IBADAN);
+
+    expect(fetchMock.mock.calls.every(([input]) => new URL(String(input)).hostname === "discover.search.hereapi.com")).toBe(true);
+  });
+
   it("ignores very short searches", async () => {
     vi.stubEnv("HERE_API_KEY", "here-test-key");
     const fetchMock = vi.fn();
