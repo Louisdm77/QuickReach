@@ -24,7 +24,7 @@ export function TrackingMap({ markers, back, label }: { markers: MapMarker[]; ba
   const first = markers[0];
   return (
     <div className="relative -mx-4 -mt-5">
-      {first && <MapView center={first} markers={markers} fit label={label} className="h-[42vh] min-h-72" bare />}
+      {first && <MapView center={first} markers={markers} fitOnce label={label} className="h-[42vh] min-h-72" bare />}
       {back && (
         <Link
           href={back.href as Route}
