@@ -136,7 +136,7 @@ export function MapView({
     for (const mk of markers) {
       if (mk.tone === "rider") continue;
       const [variable, fallback] = TONE_VAR[mk.tone];
-      L.circleMarker([mk.latitude, mk.longitude], { radius: mk.tone === "pin" || mk.tone === "rider" ? 10 : 8, color: "#ffffff", weight: 3, fillColor: cssColor(variable, fallback), fillOpacity: 1 })
+      L.circleMarker([mk.latitude, mk.longitude], { radius: mk.tone === "pin" ? 10 : 8, color: "#ffffff", weight: 3, fillColor: cssColor(variable, fallback), fillOpacity: 1 })
         .bindTooltip(mk.label, { permanent: markers.length > 1 || (Boolean(centerPin) && mk.tone === "pickup"), direction: "top", offset: [0, -8] })
         .addTo(group);
       bounds.push([mk.latitude, mk.longitude]);
