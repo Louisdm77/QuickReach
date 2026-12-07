@@ -33,8 +33,8 @@ const INSTITUTION_WORDS = new Set([
 
 function buildSearchQueries(query: string): string[] {
   const words = query
-    .split(/\\s+/)
-    .map((word) => word.replace(/[^\\p{L}\\p{N}]/gu, ""))
+    .split(/\s+/)
+    .map((word) => word.replace(/[^\p{L}\p{N}]/gu, ""))
     .filter(Boolean);
   const normalizedWords = words.map((word) => word.toLocaleLowerCase());
   const core = words
@@ -49,7 +49,7 @@ function buildSearchQueries(query: string): string[] {
     .toLocaleUpperCase();
   // Also recognise a short acronym entered directly, without maintaining a
   // place-by-place alias list for every institution in the service area.
-  const directAcronym = words.length === 1 && /^[\\p{L}]{2,5}$/u.test(words[0] ?? "")
+  const directAcronym = words.length === 1 && /^[\p{L}]{2,5}$/u.test(words[0] ?? "")
     ? words[0]?.toLocaleUpperCase()
     : undefined;
   const acronym = isInstitution && phraseAcronym.length >= 2 && phraseAcronym.length <= 6
@@ -58,7 +58,7 @@ function buildSearchQueries(query: string): string[] {
   const variants = [
     query,
     ...(core && core.toLocaleLowerCase() !== query.toLocaleLowerCase()
-      && !(isInstitution && core.split(/\\s+/).length === 1)
+      && !(isInstitution && core.split(/\s+/).length === 1)
       ? [core]
       : []),
     ...(acronym ? [acronym, `${acronym} Gate`] : []),
