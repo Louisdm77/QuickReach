@@ -1,5 +1,6 @@
 import "server-only";
 import { logger } from "../logging";
+import { searchHerePlaces } from "./here";
 import type { Circle, PlaceResult } from "./tiles";
 
 /**
@@ -213,6 +214,7 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   if (q.length < 3) return [];
 
   const key = process.env.GOOGLE_MAPS_SERVER_KEY;
+  const hereKey = process.env.HERE_API_KEY;
   const tomtomKey = process.env.TOMTOM_API_KEY;
   // Never let a soft provider bias turn an Ibadan search into worldwide results.
   // Use the selected map area for ranking only when it is itself in Ibadan.
@@ -221,10 +223,16 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   // and institution acronyms) so branch coverage does not depend on hardcoded POIs.
   const queries = buildSearchQueries(q);
   const searchArea = { ...IBADAN_CENTER, radiusKm: IBADAN_SEARCH_RADIUS_KM };
-  const [googleResults, tomtomResults, photonResults] = await Promise.all([
+  const [googleResults, hereResults, tomtomResults, photonResults] = await Promise.all([
     key
       ? Promise.all(queries.map((term) => searchGoogle(key, term, searchArea).catch((error: unknown) => {
           logger.warn({ module: "maps", operation: "place_search", provider: "google", query: term, err: error }, "Google Places search failed for a query variant");
+          return [];
+        }))).then((results) => results.flat())
+      : Promise.resolve([]),
+    hereKey
+      ? Promise.all(queries.map((term) => searchHerePlaces(term, searchArea).catch((error: unknown) => {
+          logger.warn({ module: "maps", operation: "place_search", provider: "here", query: term, err: error }, "HERE Discover search failed for a query variant");
           return [];
         }))).then((results) => results.flat())
       : Promise.resolve([]),
@@ -245,18 +253,23 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
   const withinRadius = (items: PlaceResult[]) => items.filter((result) => distanceKm(result, IBADAN_CENTER) <= IBADAN_SEARCH_RADIUS_KM);
   const providerCounts = {
     google: googleResults.length,
+    here: hereResults.length,
     tomtom: tomtomResults.length,
     photon: photonResults.length,
   };
   const inRadiusCounts = {
     google: withinRadius(googleResults).length,
+    here: withinRadius(hereResults).length,
     tomtom: withinRadius(tomtomResults).length,
     photon: withinRadius(photonResults).length,
   };
 
-  // Google and TomTom results take priority; Photon fills gaps with OSM listings.
+  // HERE and TomTom results supplement Google; Photon fills gaps with OSM listings.
   const combined: PlaceResult[] = [];
   for (const result of googleResults) {
+    if (!isDuplicate(result, combined)) combined.push(result);
+  }
+  for (const result of hereResults) {
     if (!isDuplicate(result, combined)) combined.push(result);
   }
   for (const result of tomtomResults) {
