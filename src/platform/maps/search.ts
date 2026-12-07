@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/platform/db";
 import { logger } from "../logging";
 import { searchHerePlaces } from "./here";
+import { searchTomTomPlaces } from "./tomtom";
 import type { Circle, PlaceResult } from "./tiles";
 
 const GENERIC_QUERY_WORDS = new Set([
@@ -179,8 +180,22 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
     }),
   ));
   const hereResults = responses.flat();
+  const bestHereRelevance = hereResults.length
+    ? Math.max(...hereResults.map((result) => Math.max(...queries.map((term) => relevanceScore(term, result)))))
+    : 0;
+  // Use TomTom only when HERE has no convincing match, keeping HERE as the primary provider.
+  let tomtomResults: PlaceResult[] = [];
+  if (process.env.TOMTOM_API_KEY && bestHereRelevance < 10) {
+    const tomtomResponses = await Promise.all(queries.map((term) =>
+      searchTomTomPlaces(term, near).catch((error: unknown) => {
+        logger.warn({ module: "maps", operation: "place_search", provider: "tomtom", query: term, err: error }, "TomTom Search failed for a query variant");
+        return [];
+      }),
+    ));
+    tomtomResults = tomtomResponses.flat();
+  }
   const combined: PlaceResult[] = [...registered];
-  for (const result of hereResults) {
+  for (const result of [...hereResults, ...tomtomResults]) {
     if (distanceKm(result, near) <= near.radiusKm && !isDuplicate(result, combined)) {
       combined.push(result);
     }
@@ -203,9 +218,11 @@ export async function searchPlaces(query: string, near: Circle): Promise<PlaceRe
     queryVariants: queries,
     registeredBranchCandidates: registered.length,
     hereCandidates: hereResults.length,
+    tomtomFallbackUsed: tomtomResults.length > 0,
+    tomtomCandidates: tomtomResults.length,
     returned: sorted.length,
     returnedPlaces: sorted.map(({ result }) => ({ label: result.label, detail: result.detail, latitude: result.latitude, longitude: result.longitude })),
-  }, "Registered-branch plus HERE place search summary");
+  }, "Registered-branch plus HERE/TomTom place search summary");
 
   return sorted.map(({ result }) => result);
 }
