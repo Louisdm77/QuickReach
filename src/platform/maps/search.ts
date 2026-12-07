@@ -90,7 +90,7 @@ async function searchRegisteredBranches(query: string, near: Circle): Promise<Pl
         and v.status = 'active'
         and not exists (
           select 1
-          from unnest(${sql.array(tokens)}::text[]) as term
+          from unnest(${sql.array(tokens)}::text[]) as terms(term)
           where lower(concat_ws(' ', o.display_name, b.name, a.line1, a.area, a.landmark, c.name)) not like '%' || term || '%'
         )
       order by o.display_name, b.name
