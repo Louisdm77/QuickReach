@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { reportLocationAction } from "../job-actions";
 
-const SEND_EVERY_MS = 15_000;
-const SEND_IF_MOVED_M = 40;
+const SEND_EVERY_MS = 8_000;
+const SEND_IF_MOVED_M = 15;
 
 function metresBetween(a: GeolocationCoordinates, b: GeolocationCoordinates): number {
   const rad = (d: number) => (d * Math.PI) / 180;
@@ -46,7 +46,7 @@ export function LocationReporter() {
         });
       },
       (err) => setState(err.code === err.PERMISSION_DENIED ? "denied" : "unavailable"),
-      { enableHighAccuracy: true, maximumAge: 10_000, timeout: 30_000 },
+      { enableHighAccuracy: true, maximumAge: 3_000, timeout: 20_000 },
     );
     return () => navigator.geolocation.clearWatch(id);
   }, []);
