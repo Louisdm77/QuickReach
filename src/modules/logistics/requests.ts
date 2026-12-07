@@ -194,6 +194,7 @@ export type QuoteView = {
   lines: { label: string; amount: MoneyDto }[];
   distanceKm: string;
   expiresAt: Date;
+  estimatedDistance: boolean;
 };
 
 export async function quoteDelivery(actor: Actor, organizationId: string, input: DeliveryRequestInput, requestId: string): Promise<QuoteView> {
@@ -225,6 +226,7 @@ export async function quoteDelivery(actor: Actor, organizationId: string, input:
       lines: quote.lines.map((l) => ({ label: l.label, amount: toDto(l.amount) })),
       distanceKm: quote.billableKm,
       expiresAt: row!.expires_at,
+      estimatedDistance,
     };
   });
 }
