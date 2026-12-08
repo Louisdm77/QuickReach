@@ -211,7 +211,7 @@ export function ShopOrder({
           {latest.error && <Alert tone="danger">{latest.error}</Alert>}
           {missingLabels.length > 0 && (
             <Alert tone="danger" title="Please complete the missing information">
-              We need: {missingLabels.join(", ")}. We've taken you back to the first field that needs attention.
+              We need: {missingLabels.join(", ")}. We&apos;ve taken you back to the first field that needs attention.
             </Alert>
           )}
           {e?.items && <Alert tone="danger">{e.items}</Alert>}
