@@ -68,6 +68,7 @@ export function LocationPicker({
     return { latitude: start.latitude, longitude: start.longitude, zoom: defaultValue ? 16 : area ? 11 : 13 };
   });
   const [status, setStatus] = useState<string | null>(null);
+  const [gpsConfirmed, setGpsConfirmed] = useState(false);
   const [pasted, setPasted] = useState("");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PlaceResult[] | null>(null);
@@ -114,8 +115,9 @@ export function LocationPicker({
     setStatus("Pin moved there. Check it's exactly right, and move the map to adjust.");
   }
 
-  function place(p: Point, moveView: boolean) {
+  function place(p: Point, moveView: boolean, confirmGps = false) {
     setPoint(p);
+    setGpsConfirmed(confirmGps);
     if (moveView) setView({ latitude: p.latitude, longitude: p.longitude, zoom: 16 });
   }
 
@@ -127,8 +129,8 @@ export function LocationPicker({
     setStatus("Finding your location...");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        place({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracyM: Math.round(pos.coords.accuracy) }, true);
-        setStatus(null);
+        place({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracyM: Math.round(pos.coords.accuracy) }, true, true);
+        setStatus("Location confirmed. Your delivery pin is set to your current location.");
       },
       () => setStatus("We couldn't get your location. Allow location access, or move the map to the place instead."),
       { enableHighAccuracy: true, timeout: 20_000, maximumAge: 0 },
@@ -241,8 +243,8 @@ export function LocationPicker({
       />
       {point ? (
         <p className="text-sm" role="status">
-          <span className="font-semibold text-success">✓ Location set</span> ({point.latitude.toFixed(5)}, {point.longitude.toFixed(5)}
-          {point.accuracyM !== null ? `, GPS, accurate to about ${point.accuracyM} m` : ""}). Move the map to adjust.
+          <span className="font-semibold text-success">{gpsConfirmed ? "✓ Location confirmed" : "✓ Location set"}</span> ({point.latitude.toFixed(5)}, {point.longitude.toFixed(5)}
+          {point.accuracyM !== null ? `, GPS, accurate to about ${point.accuracyM} m` : ""}). {gpsConfirmed ? "If you move the pin, you will need to confirm your location again." : "Move the map to adjust."}
         </p>
       ) : (
         <p className="text-sm font-medium text-danger">No location yet: move the map or tap the place.</p>
