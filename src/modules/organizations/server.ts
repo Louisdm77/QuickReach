@@ -9,6 +9,7 @@ export {
   listVendorTypes,
   registerBusiness,
   removeBusinessStaff,
+  setBusinessStaffWithdrawalPermission,
   reviewBusiness,
   updateBranchLocation,
   updateBusinessDetails,
