@@ -324,11 +324,12 @@ export type OpenWithdrawal = { id: string; at: Date; who: string; kind: "rider" 
 export async function listRecentWithdrawals(actor: Actor): Promise<OpenWithdrawal[]> {
   authorize(actor, "settlements.view");
   const rows = await db()<{ id: string; at: Date; who: string; kind: "rider" | "business"; amount: bigint; currency: string; status: string; failure: string | null }[]>`
-    select p.id, p.created_at as at, coalesce(u.display_name, o.display_name, 'Unknown') as who,
+    select p.id, p.created_at as at, coalesce(u.display_name, case when p.branch_id is not null then o.display_name || ' — ' || b.name else o.display_name end, 'Unknown') as who,
            case when p.driver_id is not null then 'rider' else 'business' end as kind, p.amount_minor as amount, p.currency, p.status, p.failure_reason as failure
     from finance.payouts p
     left join fleet.drivers d on d.id = p.driver_id left join identity.users u on u.id = d.user_id
     left join org.organizations o on o.id = p.organization_id and p.driver_id is null
+    left join org.vendor_branches b on b.id = p.branch_id
     where p.provider = 'paystack' and (p.status in ('pending', 'processing') or (p.status in ('failed', 'reversed') and p.created_at > now() - interval '14 days'))
     order by p.created_at desc limit 50`;
   return rows.map((r) => ({ id: r.id, at: r.at, who: r.who, kind: r.kind, amount: toDto(money(r.amount, r.currency as CurrencyCode)), status: r.status, failure: r.failure }));
