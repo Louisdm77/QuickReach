@@ -779,10 +779,11 @@ export async function releaseJob(actor: Actor, reference: string, reason: Releas
 
 /** A business cancels a delivery that has not been collected yet. */
 export async function cancelDelivery(actor: Actor, organizationId: string, reference: string, requestId: string): Promise<void> {
-  authorize(actor, "deliveries.cancel", { organizationId });
   const refund = await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const d = await lockDelivery(tx, reference);
     if (d.organization_id !== organizationId) throw NotFoundError("delivery");
+    const [branch] = await tx<{ branch_id: string | null }[]>`select pickup_branch_id as branch_id from logistics.deliveries where id = ${d.id}`;
+    authorize(actor, "deliveries.cancel", { organizationId, branchId: branch?.branch_id ?? null });
     if (d.status === "cancelled") return null;
     if (!["pending", "searching_for_driver", "assigned", "at_pickup"].includes(d.status)) {
       throw ConflictError("delivery.cannot_cancel", "The rider has already collected this package, so it can't be cancelled. Call Deliverr.");
