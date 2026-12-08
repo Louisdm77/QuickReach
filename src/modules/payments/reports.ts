@@ -156,7 +156,8 @@ export async function getMoneyReport(actor: Actor, range: ReportRange = 31): Pro
       select (coalesce(p.completed_at, p.created_at) at time zone 'Africa/Lagos')::date as day, sum(p.amount_minor)::bigint as total
       from finance.payouts p
       where p.status = 'paid' and p.recipient_type in ('organization', 'branch') and coalesce(p.completed_at, p.created_at) >= (select ts from since)
-        and (${all} or exists (select 1 from org.vendor_branches vb where vb.organization_id = p.organization_id and vb.city_id = any(${sql.array(cities)}::uuid[])))
+        and (${all} or (p.recipient_type = 'branch' and exists (select 1 from org.vendor_branches vb where vb.id = p.branch_id and vb.city_id = any(${sql.array(cities)}::uuid[])))
+          or (p.recipient_type = 'organization' and exists (select 1 from org.vendor_branches vb where vb.organization_id = p.organization_id and vb.city_id = any(${sql.array(cities)}::uuid[]))))
       group by 1
     )
     select to_char(days.day, 'YYYY-MM-DD') as day,
@@ -231,7 +232,8 @@ export async function getMoneyReport(actor: Actor, range: ReportRange = 31): Pro
       left join identity.users rb on rb.id = p.recorded_by
       where p.status = 'paid'
         and (${all} or dr.home_city_id = any(${sql.array(cities)}::uuid[])
-             or exists (select 1 from org.vendor_branches vb where vb.organization_id = org.id and vb.city_id = any(${sql.array(cities)}::uuid[])))
+             or (p.branch_id is not null and exists (select 1 from org.vendor_branches vb where vb.id = p.branch_id and vb.city_id = any(${sql.array(cities)}::uuid[])))
+             or (p.branch_id is null and exists (select 1 from org.vendor_branches vb where vb.organization_id = org.id and vb.city_id = any(${sql.array(cities)}::uuid[]))))
         ${ranged ? sql`and coalesce(p.completed_at, p.created_at) >= (${from}::date::timestamp at time zone 'Africa/Lagos') and coalesce(p.completed_at, p.created_at) < ((${to}::date + 1)::timestamp at time zone 'Africa/Lagos')` : sql``}
       order by p.created_at desc limit ${ranged ? 1000 : 50}`,
     sql<{ at: Date; reference: string; business: string; amount: bigint; currency: string; status: string; stuck: boolean }[]>`
