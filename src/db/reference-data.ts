@@ -20,7 +20,7 @@ import { edges, type MachineDef } from "@/platform/state-machine";
  * exactly the same rules. `npm run db:generate-reference` writes it to the
  * migration; a unit test fails if the committed migration is out of date.
  */
-export const REFERENCE_MIGRATION_FILE = "supabase/migrations/20261204000100_account_suspension_permission.sql";
+export const REFERENCE_MIGRATION_FILE = "supabase/migrations/20261204064615_account_suspension_permission.sql";
 
 const q = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
@@ -33,8 +33,8 @@ const humanize = (code: string) =>
 function transitionsSql<S extends string, E extends string>(table: string, machine: MachineDef<S, E>): string {
   const rows = edges(machine)
     .map((e) => `  (${q(e.event)}, ${q(e.from)}, ${q(e.to)})`)
-    .join(",\n");
-  return `delete from ${table};\ninsert into ${table} (event, from_status, to_status) values\n${rows};\n`;
+    .join(",\\n");
+  return `delete from ${table};\\ninsert into ${table} (event, from_status, to_status) values\\n${rows};\\n`;
 }
 
 export function buildReferenceSql(): string {
@@ -56,23 +56,23 @@ export function buildReferenceSql(): string {
     "-- Permissions, roles and state-machine edges shared by the app and the database.",
     "",
     "insert into identity.permissions (code) values",
-    PERMISSIONS.map((p) => `  (${q(p)})`).join(",\n") + "\non conflict (code) do nothing;",
+    PERMISSIONS.map((p) => `  (${q(p)})`).join(",\\n") + "\\non conflict (code) do nothing;",
     "",
     "insert into identity.roles (code, scope, name) values",
-    roles.map(([code, scope]) => `  (${q(code)}, ${q(scope)}, ${q(humanize(code))})`).join(",\n") +
-      "\non conflict (code) do update set scope = excluded.scope, name = excluded.name;",
+    roles.map(([code, scope]) => `  (${q(code)}, ${q(scope)}, ${q(humanize(code))})`).join(",\\n") +
+      "\\non conflict (code) do update set scope = excluded.scope, name = excluded.name;",
     "",
     "delete from identity.role_permissions;",
     "insert into identity.role_permissions (role_code, permission_code) values",
-    grants.map(([r, p]) => `  (${q(r)}, ${q(p)})`).join(",\n") + ";",
+    grants.map(([r, p]) => `  (${q(r)}, ${q(p)})`).join(",\\n") + ";",
     "",
     "delete from identity.step_up_permissions;",
     "insert into identity.step_up_permissions (permission_code) values",
-    STEP_UP_PERMISSIONS.map((p) => `  (${q(p)})`).join(",\n") + ";",
+    STEP_UP_PERMISSIONS.map((p) => `  (${q(p)})`).join(",\\n") + ";",
     "",
     transitionsSql("commerce.order_transitions", orderMachine),
     transitionsSql("commerce.fulfillment_transitions", fulfillmentMachine),
     transitionsSql("logistics.delivery_transitions", deliveryMachine),
     transitionsSql("finance.payment_transitions", paymentMachine),
-  ].join("\n");
+  ].join("\\n");
 }
