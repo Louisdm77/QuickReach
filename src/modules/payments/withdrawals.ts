@@ -135,14 +135,14 @@ export async function savePayoutAccount(actor: Actor, owner: PayoutOwner, input:
   await withTransaction({ actorId: actor.userId, actorType: owner.kind === "driver" ? "driver" : "user", requestId }, async (tx) => {
     await tx`update finance.payout_accounts set is_default = false where ${ownedBy(tx, owner)} and is_default`;
     const [saved] = await tx<{ id: string }[]>`
-      insert into finance.payout_accounts (owner_type, organization_id, driver_id, provider, provider_recipient_code, bank_name, bank_code, account_last4, account_name, verified_at, is_default)
-      values (${owner.kind}, ${owner.kind === "organization" ? owner.organizationId : null}, ${owner.kind === "driver" ? owner.driverId : null}, 'paystack',
+      insert into finance.payout_accounts (owner_type, organization_id, driver_id, branch_id, provider, provider_recipient_code, bank_name, bank_code, account_last4, account_name, verified_at, is_default)
+      values (${owner.kind}, ${owner.kind === "organization" || owner.kind === "branch" ? owner.organizationId : null}, ${owner.kind === "driver" ? owner.driverId : null}, ${owner.kind === "branch" ? owner.branchId : null}, 'paystack',
               ${recipient.recipientCode}, ${recipient.bankName || bank.name}, ${bank.code}, ${accountNumber.slice(-4)}, ${accountName}, now(), true)
       on conflict (provider, provider_recipient_code) do update set is_default = true, verified_at = now()
       returning id`;
     await recordAudit(tx, {
       actorId: actor.userId,
-      organizationId: owner.kind === "organization" ? owner.organizationId : null,
+      organizationId: owner.kind === "organization" || owner.kind === "branch" ? owner.organizationId : null,
       action: "payout_account.saved",
       resourceType: "payout_account",
       resourceId: saved!.id,
