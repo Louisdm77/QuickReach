@@ -163,6 +163,24 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect(shop?.products[0]?.price.amount_minor).toBe("250000");
   });
 
+  it("lets the owner assign and revoke branch staff accounts", async () => {
+    const orgs = await import("@/modules/organizations/server");
+    const staffUserId = await makeUser("teamstaff");
+    const [branch] = await sql<{ id: string }[]>\`select id from org.vendor_branches where organization_id = ${orgId} order by created_at limit 1\`;
+    const ownerWithRecentMfa: Actor = { ...owner, mfaVerifiedAt: new Date() };
+    const [staffEmail] = await sql<{ email: string }[]>\`select email::text as email from identity.users where id = ${staffUserId}\`;
+    await orgs.addBusinessStaff(ownerWithRecentMfa, orgId, {
+      email: staffEmail!.email,
+      role: "branch_manager",
+      branchId: branch!.id,
+    }, "req");
+    const members = await orgs.listBusinessStaff(owner, orgId);
+    expect(members.some((m) => m.email === staffEmail!.email && m.role === "branch_manager" && m.branchId === branch!.id)).toBe(true);
+    const member = members.find((m) => m.email === staffEmail!.email)!;
+    await orgs.removeBusinessStaff(ownerWithRecentMfa, orgId, member.id, "req");
+    expect((await orgs.listBusinessStaff(owner, orgId)).some((m) => m.id === member.id)).toBe(false);
+  });
+
   it("keeps one role per account", async () => {
     await expect(orders.becomeCustomer(owner.userId, "req")).rejects.toThrow(/business account/);
     await expect(orders.quoteOrder(owner, checkout(), "req")).rejects.toThrow();
