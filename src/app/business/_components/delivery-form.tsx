@@ -54,7 +54,12 @@ export function DeliveryRequestForm({ organizationId, slug, branches }: { organi
 
   return (
     <form action={quoteAction} className="flex flex-col gap-5" noValidate>
-      {latest.error && <Alert tone="danger">{latest.error}</Alert>}\n      {missingLabels.length > 0 && (\n        <Alert tone="danger" title="Please check the highlighted fields">\n          Complete or correct: {missingLabels.join(", ")}. We have moved you to the first field that needs attention.\n        </Alert>\n      )}
+      {latest.error && <Alert tone="danger">{latest.error}</Alert>}
+      {missingLabels.length > 0 && (
+        <Alert tone="danger" title="Please check the highlighted fields">
+          Complete or correct: {missingLabels.join(", ")}. We have moved you to the first field that needs attention.
+        </Alert>
+      )}
 
       <section className="flex flex-col gap-4">
         <h2 className="font-semibold">Pickup</h2>
