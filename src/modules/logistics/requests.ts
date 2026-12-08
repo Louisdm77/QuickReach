@@ -123,7 +123,7 @@ function fingerprint(organizationId: string, input: DeliveryRequestInput): strin
   return createHash("sha256").update(canonicalJson(facts)).digest("hex");
 }
 
-async function priceFor(tx: Tx, ctx: Context, input: Pick<DeliveryRequestInput, "latitude" | "longitude" | "sizeClass" | "priority">, useRoadRouting = true) {
+async function priceFor(tx: Tx, ctx: Context, input: Pick<DeliveryRequestInput, "latitude" | "longitude" | "sizeClass" | "priority">, routedDistanceM: number | null) {
   const dropoff = tx`extensions.st_setsrid(extensions.st_makepoint(${input.longitude}, ${input.latitude}), 4326)`;
   const [geo] = await tx<{ area_id: string | null; pickup_inside: boolean; distance_m: number; local_time: string; city: string; dropoff_from_city_m: number; pickup_from_city_m: number }[]>`
     select
@@ -158,17 +158,6 @@ async function priceFor(tx: Tx, ctx: Context, input: Pick<DeliveryRequestInput, 
   const ruleSet = await loadActiveRuleSet(tx, ctx.branch.cityId);
   if (!ruleSet) throw new AppError("forbidden", "delivery.no_prices", "Delivery prices have not been set for this city yet.");
 
-  let routedDistanceM: number | null = null;
-  if (useRoadRouting) {
-    try {
-      routedDistanceM = await getTomTomRoadDistanceM(
-        { latitude: ctx.branch.lat, longitude: ctx.branch.lng },
-        { latitude: input.latitude, longitude: input.longitude },
-      );
-    } catch (error) {
-      logger.warn({ module: "pricing", operation: "road_distance", err: error }, "TomTom Routing failed; using estimated road distance");
-    }
-  }
   const distanceM = routedDistanceM ?? estimatedRoadDistanceM(geo.distance_m);
   let quote: Quote;
   try {
@@ -199,11 +188,28 @@ export type QuoteView = {
 
 export async function quoteDelivery(actor: Actor, organizationId: string, input: DeliveryRequestInput, requestId: string): Promise<QuoteView> {
   authorize(actor, "deliveries.create", { organizationId, branchId: input.branchId });
+  // Resolve branch coordinates with a short read, then call TomTom before
+  // opening the transaction used to validate and persist the quote.
+  const [branchPoint] = await db()<{ lat: number; lng: number }[]>`
+    select extensions.st_y(b.point) as lat, extensions.st_x(b.point) as lng
+    from org.vendor_branches b
+    where b.id = ${input.branchId} and b.organization_id = ${organizationId} and b.is_active`;
+  let routedDistanceM: number | null = null;
+  if (branchPoint) {
+    try {
+      routedDistanceM = await getTomTomRoadDistanceM(
+        { latitude: branchPoint.lat, longitude: branchPoint.lng },
+        { latitude: input.latitude, longitude: input.longitude },
+      );
+    } catch (error) {
+      logger.warn({ module: "pricing", operation: "road_distance", err: error }, "TomTom Routing failed; using estimated road distance");
+    }
+  }
   return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const ctx = await loadContext(tx, organizationId, input.branchId);
     assertCanRequest(ctx);
     await assertUnderDailyLimit(tx, ctx);
-    const { quote, ruleSetId, distanceM, estimatedDistance } = await priceFor(tx, ctx, input);
+    const { quote, ruleSetId, distanceM, estimatedDistance } = await priceFor(tx, ctx, input, routedDistanceM);
 
     const breakdown: JSONValue = {
       estimatedDistance,
