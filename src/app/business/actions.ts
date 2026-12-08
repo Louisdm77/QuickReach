@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { branchSchema, locationSchema, registerBusinessSchema } from "@/modules/organizations";
 import { getActor, getSession } from "@/modules/identity/server";
-import { addBranch, registerBusiness, updateBranchLocation } from "@/modules/organizations/server";
+import { addBranch, addBusinessStaff, registerBusiness, removeBusinessStaff, updateBranchLocation } from "@/modules/organizations/server";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formChecked, formText, formValues, zodFieldErrors } from "../_lib/form-state";
 
@@ -62,6 +62,42 @@ export async function addBranchAction(organizationId: string, slug: string, _pre
   }
   revalidatePath(`/business/${slug}`, "layout");
   return { ok: true, message: `Branch "${parsed.data.branchName}" added.` };
+}
+
+
+export async function addBusinessStaffAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await getActor();
+  if (!actor) return { error: "Please sign in again." };
+  const values = { email: formText(form, "email"), role: formText(form, "role"), branchId: formText(form, "branchId") };
+  if (!["branch_manager", "staff"].includes(values.role)) return { error: "Choose a valid staff role.", values };
+  if (!values.branchId) return { error: "Choose a branch.", values };
+  try {
+    await addBusinessStaff(actor, organizationId, {
+      email: values.email,
+      role: values.role as "branch_manager" | "staff",
+      branchId: values.branchId,
+    }, await currentRequestId());
+  } catch (error) {
+    return errorToFormState(error, { operation: "add_business_staff", values });
+  }
+  revalidatePath(`/business/${slug}/team`);
+  revalidatePath(`/business/${slug}`, "layout");
+  return { ok: true, message: "Staff member added to the selected branch." };
+}
+
+export async function removeBusinessStaffAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await getActor();
+  if (!actor) return { error: "Please sign in again." };
+  const memberId = formText(form, "memberId");
+  if (!memberId) return { error: "Select a staff member." };
+  try {
+    await removeBusinessStaff(actor, organizationId, memberId, await currentRequestId());
+  } catch (error) {
+    return errorToFormState(error, { operation: "remove_business_staff" });
+  }
+  revalidatePath(`/business/${slug}/team`);
+  revalidatePath(`/business/${slug}`, "layout");
+  return { ok: true, message: "Staff access has been revoked." };
 }
 
 /** Move a branch's map pin. The branch id comes from the form; the service checks it belongs to this business. */
