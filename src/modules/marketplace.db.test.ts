@@ -361,14 +361,38 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
       select count(*)::int as n from (select journal_id from finance.ledger_entries group by journal_id having sum(amount_minor) <> 0) x`;
     expect(unbalanced?.n).toBe(0);
 
-    // Paying the business by bank transfer.
-    await expect(payments.recordManualBusinessPayout(admin, orgId, 600_000n, "Too much", "req")).rejects.toThrow(/more than/);
-    await payments.recordManualBusinessPayout(admin, orgId, 300_000n, "GTB transfer 28 Sept", "req");
+    // New earnings belong to the order's branch, not the business-wide legacy account.
+    const [branch] = await sql<{ id: string }[]>`
+      select id from org.vendor_branches where organization_id = ${orgId} order by created_at limit 1`;
+    const [branchLedger] = await sql<{ owner_type: string; owner_id: string; balance: bigint }[]>`
+      select a.owner_type, a.owner_id, b.balance_minor as balance
+      from finance.ledger_accounts a join finance.account_balances b on b.account_id = a.id
+      where a.owner_type = 'branch' and a.owner_id = ${branch!.id} and a.purpose = 'sales_payable'`;
+    expect(branchLedger).toMatchObject({ owner_type: "branch", owner_id: branch!.id, balance: -500_000n });
+
+    // A business owner cannot withdraw a branch's money just because they own the business.
+    const managerUserId = await makeUser("branchmanager");
+    const [managerUser] = await sql<{ email: string }[]>`select email::text as email from identity.users where id = ${managerUserId}`;
+    const orgs = await import("@/modules/organizations/server");
+    await orgs.addBusinessStaff({ ...owner, mfaVerifiedAt: new Date() }, orgId, {
+      email: managerUser!.email, role: "branch_manager", branchId: branch!.id,
+    }, "req_branch_manager");
+    const actorRepo = await import("@/modules/identity/actor-repository");
+    const actorBuilder = await import("@/modules/identity/actor");
+    const managerActor = actorBuilder.buildActor(await actorRepo.loadActorRows(managerUserId), null);
+    const branchOwner = { kind: "branch" as const, organizationId: orgId, branchId: branch!.id };
+
+    await payments.saveWithdrawalPin(managerActor, "258369", null, "req_pin");
+    await payments.savePayoutAccount(managerActor, branchOwner, { bankCode: "044", accountNumber: "1234567890" }, "req_bank");
+    await expect(payments.withdraw(owner, branchOwner, 100_000n, "258369", "req_owner_branch_withdraw")).rejects.toThrow();
+    expect(await payments.withdraw(managerActor, branchOwner, 300_000n, "258369", "req_branch_withdraw")).toBe("paid");
+
     const after = await payments.getBusinessEarnings(owner, orgId);
     expect(after.owed.amount_minor).toBe("200000");
-    expect(after.payouts[0]?.note).toBe("GTB transfer 28 Sept");
+    expect(after.payouts[0]?.amount.amount_minor).toBe("300000");
     const balances = await payments.listBusinessBalances(admin);
     expect(balances.find((b) => b.organizationId === orgId)?.owed.amount_minor).toBe("200000");
+    expect((await payments.listWithdrawals(managerActor, branchOwner))[0]?.amount.amount_minor).toBe("300000");
   });
 
   it("tells an open business page about new paid orders (count and newest), and not about older ones", async () => {
