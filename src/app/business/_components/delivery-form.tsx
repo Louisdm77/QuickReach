@@ -30,10 +30,15 @@ export function DeliveryRequestForm({ organizationId, slug, branches }: { organi
     const target = document.getElementById(targetId);
     if (!target) return;
     target.scrollIntoView({ behavior: "smooth", block: "center" });
-    const focusTarget = target.querySelector<HTMLElement>(
-      "input:not([type='hidden']), select, textarea, button, [tabindex]:not([tabindex='-1'])",
-    );
-    focusTarget?.focus({ preventScroll: true });
+
+    // Field renders the input with id="field-${firstField}"; its wrapper
+    // is not assigned an id. Focus that exact control rather than guessing
+    // the first focusable element inside an unrelated container.
+    const controlId = firstField === "latitude" || firstField === "longitude" || firstField === "accuracyM"
+      ? "location-map"
+      : `field-${firstField}`;
+    const control = document.getElementById(controlId);
+    control?.focus({ preventScroll: true });
   }, [latest.at, e]);
 
   const fieldLabels: Record<string, string> = {
