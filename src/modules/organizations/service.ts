@@ -275,7 +275,7 @@ export async function addBusinessStaff(
 ): Promise<void> {
   authorize(actor, "members.manage", { organizationId });
   const email = input.email.trim().toLowerCase();
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw ValidationError("member.email_invalid", "Enter a valid account email address.");
   }
   if (!["manager", "branch_manager", "staff"].includes(input.role)) {
