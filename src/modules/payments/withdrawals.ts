@@ -102,7 +102,7 @@ export async function bankList(): Promise<{ name: string; code: string }[]> {
 export type PayoutAccountView = { bankName: string; last4: string; accountName: string };
 
 export async function getPayoutAccount(actor: Actor, owner: PayoutOwner): Promise<PayoutAccountView | null> {
-  authorizeOwner(actor, owner);
+  authorizeOwner(actor, owner, "payments.view");
   const sql = db();
   const [row] = await sql<{ bank_name: string; last4: string; account_name: string }[]>`
     select bank_name, account_last4 as last4, account_name from finance.payout_accounts
@@ -115,7 +115,7 @@ export async function getPayoutAccount(actor: Actor, owner: PayoutOwner): Promis
  * gives us the name on it; only the last 4 digits are kept.
  */
 export async function savePayoutAccount(actor: Actor, owner: PayoutOwner, input: { bankCode: string; accountNumber: string }, requestId: string): Promise<PayoutAccountView> {
-  authorizeOwner(actor, owner);
+  authorizeOwner(actor, owner, "payout_accounts.manage");
   if (!paystackConfigured()) throw new AppError("conflict", "payout.not_enabled", "Bank payouts aren't switched on yet.");
   const accountNumber = input.accountNumber.replace(/\s+/g, "");
   if (!/^\d{10}$/.test(accountNumber)) throw ValidationError("payout.account_number", "Enter your 10-digit account number.", [{ field: "accountNumber", issue: "10 digits." }]);
@@ -157,7 +157,7 @@ export async function savePayoutAccount(actor: Actor, owner: PayoutOwner, input:
 export type WithdrawalView = { id: string; at: Date; amount: MoneyDto; status: "processing" | "paid" | "failed" | "reversed"; to: string | null; note: string | null };
 
 export async function listWithdrawals(actor: Actor, owner: PayoutOwner, limit = 20): Promise<WithdrawalView[]> {
-  authorizeOwner(actor, owner);
+  authorizeOwner(actor, owner, "payments.view");
   const sql = db();
   const rows = await sql<{ id: string; at: Date; amount: bigint; currency: string; status: string; bank: string | null; last4: string | null; note: string | null; provider: string }[]>`
     select p.id, coalesce(p.completed_at, p.created_at) as at, p.amount_minor as amount, p.currency, p.status, a.bank_name as bank, a.account_last4 as last4, p.note, p.provider
@@ -176,7 +176,7 @@ export async function listWithdrawals(actor: Actor, owner: PayoutOwner, limit = 
 
 /** Balance and what is on its way to the bank. */
 export async function payoutSummary(actor: Actor, owner: PayoutOwner): Promise<{ available: MoneyDto; pendingSettlement: MoneyDto; onTheWay: MoneyDto; minimum: MoneyDto }> {
-  authorizeOwner(actor, owner);
+  authorizeOwner(actor, owner, "payments.view");
   const sql = db();
   const info = await ownerInfo(sql, owner);
   const [available, [pending], pendingSettlement] = await Promise.all([
@@ -226,7 +226,7 @@ async function markPaid(tx: Tx, payoutId: string): Promise<void> {
  * ₦1,000; at most what is owed. Returns once Paystack has accepted it.
  */
 export async function withdraw(actor: Actor, owner: PayoutOwner, amountMinor: bigint, requestId: string): Promise<WithdrawalView["status"]> {
-  authorizeOwner(actor, owner);
+  authorizeOwner(actor, owner, "settlements.withdraw");
   if (!paystackConfigured()) throw new AppError("conflict", "payout.not_enabled", "Bank payouts aren't switched on yet.");
   const actorType = owner.kind === "driver" ? "driver" : "user";
   const prepared = await withTransaction({ actorId: actor.userId, actorType, requestId }, async (tx) => {
