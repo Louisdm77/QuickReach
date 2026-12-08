@@ -146,8 +146,12 @@ export async function listBusinessBalances(actor: Actor): Promise<BusinessBalanc
   const sql = db();
   const rows = await sql<{ id: string; name: string; phone: string | null; city: string; currency: string; owed: bigint; week: number; last_paid: Date | null; bank: string | null; withdrawing: bigint | null }[]>`
     select o.id, o.display_name as name, o.contact_phone_e164 as phone, c.name as city, co.currency_code as currency,
-           coalesce((select -b.balance_minor from finance.account_balances b join finance.ledger_accounts a on a.id = b.account_id
-                     where a.owner_type = 'organization' and a.owner_id = o.id and a.purpose = 'sales_payable' and a.currency = co.currency_code), 0)::bigint as owed,
+           coalesce((select -sum(bal.balance_minor) from finance.account_balances bal
+                     join finance.ledger_accounts a on a.id = bal.account_id
+                     left join org.vendor_branches vb on a.owner_type = 'branch' and a.owner_id = vb.id
+                     where a.purpose = 'sales_payable' and a.currency = co.currency_code
+                       and ((a.owner_type = 'organization' and a.owner_id = o.id)
+                         or (a.owner_type = 'branch' and vb.organization_id = o.id))), 0)::bigint,
            (select count(*)::int from commerce.orders x where x.organization_id = o.id and x.status = 'fulfilled'
               and x.status_changed_at >= date_trunc('week', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos') as week,
            (select max(p.completed_at) from finance.payouts p where p.organization_id = o.id and p.status = 'paid') as last_paid,
@@ -158,7 +162,7 @@ export async function listBusinessBalances(actor: Actor): Promise<BusinessBalanc
     join lateral (select b.city_id from org.vendor_branches b where b.organization_id = o.id order by b.created_at limit 1) b on true
     join geo.cities c on c.id = b.city_id
     where (${scope === "all"} or b.city_id = any(${sql.array(scope === "all" ? [] : scope)}::uuid[]))
-      and exists (select 1 from finance.ledger_accounts a where a.owner_type = 'organization' and a.owner_id = o.id and a.purpose = 'sales_payable')
+      and exists (select 1 from finance.ledger_accounts a left join org.vendor_branches vb on a.owner_type = 'branch' and a.owner_id = vb.id where a.purpose = 'sales_payable' and ((a.owner_type = 'organization' and a.owner_id = o.id) or (a.owner_type = 'branch' and vb.organization_id = o.id)))
     order by owed desc, o.display_name`;
   return rows.map((r) => ({
     organizationId: r.id,
