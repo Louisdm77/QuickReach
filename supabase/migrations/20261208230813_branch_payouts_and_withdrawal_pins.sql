@@ -74,8 +74,11 @@ begin
     from finance.payout_accounts
     where id = new.payout_account_id;
 
-  if not found
-    or recipient.owner_type <> new.recipient_type
+  if not found then
+    raise exception 'payout bank recipient does not exist'
+      using errcode = '23503';
+  end if;
+  if recipient.owner_type <> new.recipient_type
     or recipient.organization_id is distinct from new.organization_id
     or recipient.branch_id is distinct from new.branch_id
     or recipient.driver_id is distinct from new.driver_id then
