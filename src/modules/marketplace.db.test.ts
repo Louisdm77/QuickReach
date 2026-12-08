@@ -166,9 +166,9 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
   it("lets the owner assign and revoke branch staff accounts", async () => {
     const orgs = await import("@/modules/organizations/server");
     const staffUserId = await makeUser("teamstaff");
-    const [branch] = await sql<{ id: string }[]>\`select id from org.vendor_branches where organization_id = ${orgId} order by created_at limit 1\`;
+    const [branch] = await sql<{ id: string }[]>`select id from org.vendor_branches where organization_id = ${orgId} order by created_at limit 1`;
     const ownerWithRecentMfa: Actor = { ...owner, mfaVerifiedAt: new Date() };
-    const [staffEmail] = await sql<{ email: string }[]>\`select email::text as email from identity.users where id = ${staffUserId}\`;
+    const [staffEmail] = await sql<{ email: string }[]>`select email::text as email from identity.users where id = ${staffUserId}`;
     await orgs.addBusinessStaff(ownerWithRecentMfa, orgId, {
       email: staffEmail!.email,
       role: "branch_manager",
