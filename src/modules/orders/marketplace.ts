@@ -143,13 +143,13 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
     id: string;
     latitude: number;
     longitude: number;
-  }[]>\`
+  }[]>`
     select b.id, extensions.st_y(b.point) as latitude, extensions.st_x(b.point) as longitude
     from org.organizations o
     join org.vendors v on v.organization_id = o.id
     join org.vendor_branches b on b.organization_id = o.id
     where o.slug = ${input.shopSlug} and b.is_active
-    order by b.created_at\`;
+    order by b.created_at`;
   const routeBranch = routeBranches.length === 1
     ? routeBranches[0]
     : routeBranches.find((branch) => branch.id === (input.branchId ?? null));
