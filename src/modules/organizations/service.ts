@@ -299,7 +299,7 @@ export async function addBusinessStaff(
     }
     let memberId: string;
     if (existing) {
-      if (existing.role_code === "owner") throw ConflictError("member.owner_protected", "The business owner cannot be assigned as branch staff.");
+      if (existing.role_code === "owner" || existing.role_code === "manager") throw ConflictError("member.owner_protected", "A business owner or manager cannot be reassigned as branch staff.");
       const [updated] = await tx<{ id: string }[]>`
         update org.organization_members
         set role_code = ${input.role}, all_branches = false, status = 'active', invited_by = ${actor.userId}
