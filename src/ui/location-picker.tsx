@@ -154,7 +154,7 @@ export function LocationPicker({
   const searchId = `${fieldPrefix || "place"}-search`;
   const resultsId = `${fieldPrefix || "place"}-results`;
   return (
-    <fieldset className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-border p-4" aria-describedby={errorId}>
+    <fieldset id={fieldPrefix ? `field-${fieldPrefix}location` : "field-location"} className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-border p-4" aria-describedby={errorId}>
       <legend className="px-1 text-sm font-medium">{legend}</legend>
       <p className="text-sm text-fg-muted">
         {intro}
