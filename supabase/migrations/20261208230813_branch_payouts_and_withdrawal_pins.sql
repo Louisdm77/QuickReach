@@ -67,6 +67,8 @@ as $$
 declare
   recipient record;
 begin
+  if new.provider = 'manual' then return new; end if;
+
   select owner_type, organization_id, branch_id, driver_id
     into recipient
     from finance.payout_accounts
