@@ -176,7 +176,7 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     const unsettled = await payments.payoutSummary(rider, me());
     expect(unsettled.available.amount_minor).toBe("200000");
     expect(unsettled.pendingSettlement.amount_minor).toBe("100000");
-    await expect(payments.withdraw(rider, me(), 250_000n, "req")).rejects.toThrow(/withdrawable balance/);
+    await expect(payments.withdraw(rider, me(), 250_000n, "258369", "req")).rejects.toThrow(/withdrawable balance/);
     await expect(payments.recordManualRiderPayout(admin, rider.driverId!, 250_000n, "Manual payout fixture", "req")).rejects.toThrow(/withdrawable balance/);
 
   });
