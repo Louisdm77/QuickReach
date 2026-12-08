@@ -151,7 +151,7 @@ export async function listBusinessBalances(actor: Actor): Promise<BusinessBalanc
                      left join org.vendor_branches vb on a.owner_type = 'branch' and a.owner_id = vb.id
                      where a.purpose = 'sales_payable' and a.currency = co.currency_code
                        and ((a.owner_type = 'organization' and a.owner_id = o.id)
-                         or (a.owner_type = 'branch' and vb.organization_id = o.id))), 0)::bigint,
+                         or (a.owner_type = 'branch' and vb.organization_id = o.id))), 0)::bigint as owed,
            (select count(*)::int from commerce.orders x where x.organization_id = o.id and x.status = 'fulfilled'
               and x.status_changed_at >= date_trunc('week', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos') as week,
            (select max(p.completed_at) from finance.payouts p where p.organization_id = o.id and p.status = 'paid') as last_paid,
