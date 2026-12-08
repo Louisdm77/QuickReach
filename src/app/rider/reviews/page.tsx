@@ -25,11 +25,7 @@ export default async function RiderReviewsPage() {
 
   return (
     <>
-      <PageTitle back={{ href: "/account", label: "Account" }}>Your reviews</PageTitle>
-      <header className="flex flex-col gap-1">
-        <h1 className="font-display text-2xl font-extrabold">Your reviews</h1>
-        <p className="text-sm text-fg-muted">See the feedback customers have left about your deliveries.</p>
-      </header>
+      <PageTitle back={{ href: "/account", label: "Account" }} sub="See the feedback customers have left about your deliveries.">Your reviews</PageTitle>
 
       <Card className="flex flex-col gap-2">
         <p className="text-sm text-fg-muted">Your overall rating</p>
