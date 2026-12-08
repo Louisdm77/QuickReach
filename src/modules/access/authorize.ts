@@ -17,7 +17,7 @@ import {
 export type Actor = {
   userId: string;
   platformRoles: readonly { role: PlatformRole; cityIds: readonly string[] | null }[];
-  memberships: readonly { organizationId: string; role: OrganizationRole; branchIds: readonly string[] | null }[];
+  memberships: readonly { organizationId: string; role: OrganizationRole; branchIds: readonly string[] | null; grantedPermissions: readonly Permission[] }[];
   driverId: string | null;
   customerId: string | null;
   /** When the session last completed MFA, if ever. */
@@ -53,7 +53,7 @@ function viaOrganization(actor: Actor, permission: Permission, resource: Resourc
   if (!resource.organizationId) return false;
   const membership = actor.memberships.find((m) => m.organizationId === resource.organizationId);
   if (!membership) return false;
-  if (!ORGANIZATION_ROLE_PERMISSIONS[membership.role].includes(permission)) return false;
+  if (!ORGANIZATION_ROLE_PERMISSIONS[membership.role].includes(permission) && !membership.grantedPermissions.includes(permission)) return false;
   if (membership.branchIds === null) return true;
   // Branch-scoped members only touch resources that belong to one of their branches.
   return resource.branchId != null && membership.branchIds.includes(resource.branchId);
