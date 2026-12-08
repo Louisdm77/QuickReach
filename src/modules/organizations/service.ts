@@ -317,6 +317,7 @@ export async function addBusinessStaff(
         where id = ${existing.id} returning id`;
       memberId = updated!.id;
       await tx`delete from org.member_branch_scopes where member_id = ${memberId}`;
+      await tx`update org.member_permission_grants set revoked_at = now() where member_id = ${memberId} and revoked_at is null`;
     } else {
       const [created] = await tx<{ id: string }[]>`
         insert into org.organization_members (organization_id, user_id, role_code, all_branches, status, invited_by)
@@ -344,6 +345,7 @@ export async function removeBusinessStaff(actor: Actor, organizationId: string, 
       throw NotFoundError("business team member");
     }
     await tx`update org.organization_members set status = 'removed' where id = ${memberId}`;
+    await tx`update org.member_permission_grants set revoked_at = now() where member_id = ${memberId} and revoked_at is null`;
     await recordAudit(tx, {
       actorId: actor.userId, organizationId, action: "business.staff_removed",
       resourceType: "organization_member", resourceId: memberId,
