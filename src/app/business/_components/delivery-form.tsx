@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { SIZE_OPTIONS } from "@/modules/logistics";
 import { distanceKm } from "@/platform/maps";
 import { format, fromDto } from "@/platform/money";
@@ -21,9 +21,40 @@ export function DeliveryRequestForm({ organizationId, slug, branches }: { organi
   const e = latest.fieldErrors;
   const quote = quoted.quote;
 
+  useEffect(() => {
+    if (!e || Object.keys(e).length === 0) return;
+    const firstField = Object.keys(e)[0]!;
+    const targetId = firstField === "latitude" || firstField === "longitude" || firstField === "accuracyM"
+      ? "field-location"
+      : `field-${firstField}`;
+    const target = document.getElementById(targetId);
+    if (!target) return;
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    const focusTarget = target instanceof HTMLFieldSetElement
+      ? target.querySelector<HTMLElement>("button, input:not([type='hidden']), select")
+      : target;
+    focusTarget?.focus({ preventScroll: true });
+  }, [latest.at, e]);
+
+  const fieldLabels: Record<string, string> = {
+    branchId: "Pickup branch",
+    recipientName: "Customer name",
+    recipientPhone: "Customer phone",
+    line1: "Delivery address",
+    area: "Area",
+    landmark: "Landmark",
+    instructions: "Rider instructions",
+    latitude: "Exact map location",
+    longitude: "Exact map location",
+    accuracyM: "Exact map location",
+    sizeClass: "Package size",
+    priority: "Delivery speed",
+  };
+  const missingLabels = e ? [...new Set(Object.keys(e).map((key) => fieldLabels[key] ?? key))] : [];
+
   return (
     <form action={quoteAction} className="flex flex-col gap-5" noValidate>
-      {latest.error && <Alert tone="danger">{latest.error}</Alert>}
+      {latest.error && <Alert tone="danger">{latest.error}</Alert>}\n      {missingLabels.length > 0 && (\n        <Alert tone="danger" title="Please check the highlighted fields">\n          Complete or correct: {missingLabels.join(", ")}. We have moved you to the first field that needs attention.\n        </Alert>\n      )}
 
       <section className="flex flex-col gap-4">
         <h2 className="font-semibold">Pickup</h2>
