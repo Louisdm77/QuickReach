@@ -69,6 +69,7 @@ export function LocationPicker({
   });
   const [status, setStatus] = useState<string | null>(null);
   const [gpsConfirmed, setGpsConfirmed] = useState(false);
+  const [gpsLoading, setGpsLoading] = useState(false);
   const [pasted, setPasted] = useState("");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<PlaceResult[] | null>(null);
@@ -123,16 +124,22 @@ export function LocationPicker({
 
   function locateWithGps() {
     if (!("geolocation" in navigator)) {
+      setGpsLoading(false);
       setStatus("This device can't share its location. Move the map to the place instead.");
       return;
     }
-    setStatus("Finding your location...");
+    setGpsLoading(true);
+    setStatus("Getting your current location. Please allow the location request if your browser asks.");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         place({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracyM: Math.round(pos.coords.accuracy) }, true, true);
-        setStatus("Location confirmed. Your delivery pin is set to your current location.");
+        setGpsLoading(false);
+        setStatus("Location confirmed. Your delivery pin is set to your current location. If you move the pin, confirm again.");
       },
-      () => setStatus("We couldn't get your location. Allow location access, or move the map to the place instead."),
+      () => {
+        setGpsLoading(false);
+        setStatus("We couldn't get your location. Allow location access, or move the map to the place instead.");
+      },
       { enableHighAccuracy: true, timeout: 20_000, maximumAge: 0 },
     );
   }
@@ -165,14 +172,19 @@ export function LocationPicker({
         {area ? " The green circle is the area Deliverr delivers to." : ""}
       </p>
       {gpsFirst && (
-        <Button type="button" variant="accent" onClick={locateWithGps}>
+        <Button type="button" variant="accent" onClick={locateWithGps} disabled={gpsLoading}>
           <svg viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <circle cx="12" cy="12" r="3" />
             <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
             <circle cx="12" cy="12" r="8" />
           </svg>
-          {gpsActionLabel}
+          {gpsConfirmed ? "✓ Location confirmed" : gpsLoading ? "Getting your location..." : gpsActionLabel}
         </Button>
+      )}
+      {status && (
+        <p className="text-sm text-fg-muted" role="status">
+          {status}
+        </p>
       )}
       {search && (
         <div className="relative flex flex-col gap-1.5">
@@ -274,11 +286,6 @@ export function LocationPicker({
           </label>
         </div>
       </details>
-      {status && (
-        <p className="text-sm text-fg-muted" role="status">
-          {status}
-        </p>
-      )}
       {error && (
         <p id={errorId} className="text-sm text-danger">
           {error}
