@@ -47,6 +47,22 @@ async function owedToBusiness(sql: ReturnType<typeof db> | Tx, organizationId: s
   return rows.reduce((total, row) => total - row.balance, 0n);
 }
 
+async function owedToLegacyBusiness(sql: ReturnType<typeof db> | Tx, organizationId: string, currency: string, lock = false): Promise<bigint> {
+  const rows = lock
+    ? await sql<{ balance: bigint }[]>`
+        select b.balance_minor as balance from finance.account_balances b
+        join finance.ledger_accounts a on a.id = b.account_id
+        where a.owner_type = 'organization' and a.owner_id = ${organizationId}
+          and a.purpose = 'sales_payable' and a.currency = ${currency}
+        for update of b`
+    : await sql<{ balance: bigint }[]>`
+        select b.balance_minor as balance from finance.account_balances b
+        join finance.ledger_accounts a on a.id = b.account_id
+        where a.owner_type = 'organization' and a.owner_id = ${organizationId}
+          and a.purpose = 'sales_payable' and a.currency = ${currency}`;
+  return rows.reduce((total, row) => total - row.balance, 0n);
+}
+
 export type BusinessEarnings = {
   /** Deliverr's commission on new orders, as a percentage (0 when none). Amounts below are already after commission. */
   commissionPercent: number;
@@ -166,7 +182,7 @@ export async function recordManualBusinessPayout(actor: Actor, organizationId: s
   if (amountMinor <= 0n) throw ValidationError("payout.amount_invalid", "Enter an amount above zero.", [{ field: "amount", issue: "Too small." }]);
   await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const currency = await currencyOf(tx, organizationId);
-    const owed = await owedToBusiness(tx, organizationId, currency, true);
+    const owed = await owedToLegacyBusiness(tx, organizationId, currency, true);
     if (amountMinor > owed) throw ConflictError("payout.more_than_owed", "That is more than Deliverr owes this business. Refresh the page and check the amount.");
     const [payout] = await tx<{ id: string }[]>`
       insert into finance.payouts (recipient_type, organization_id, currency, amount_minor, provider, idempotency_key, status, completed_at, note, recorded_by)
