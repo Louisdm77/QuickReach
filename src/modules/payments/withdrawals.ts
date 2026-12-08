@@ -50,18 +50,24 @@ async function ownerInfo(sql: ReturnType<typeof db> | Tx, owner: PayoutOwner): P
 }
 
 /** Only the rider themselves, or the business's owner, can manage its payouts. */
-function authorizeOwner(actor: Actor, owner: PayoutOwner): void {
+function authorizeOwner(actor: Actor, owner: PayoutOwner, permission: "payments.view" | "payout_accounts.manage" | "settlements.withdraw" = "payments.view"): void {
   if (owner.kind === "driver") {
     authorize(actor, "driver.earnings.view");
     if (actor.driverId !== owner.driverId) throw ForbiddenError("payout.not_yours");
     return;
   }
-  authorize(actor, "org.update", { organizationId: owner.organizationId });
+  if (owner.kind === "organization") {
+    authorize(actor, "org.update", { organizationId: owner.organizationId });
+    return;
+  }
+  authorize(actor, permission, { organizationId: owner.organizationId, branchId: owner.branchId });
 }
 
-/** `driver_id = …` or `organization_id = …` for this owner. */
+/** Filter payout records by their exact owner. */
 const ownedBy = (sql: ReturnType<typeof db> | Tx, owner: PayoutOwner) =>
-  owner.kind === "driver" ? sql`driver_id = ${owner.driverId}` : sql`organization_id = ${owner.organizationId}`;
+  owner.kind === "driver" ? sql`driver_id = ${owner.driverId}`
+    : owner.kind === "organization" ? sql`organization_id = ${owner.organizationId} and branch_id is null`
+      : sql`branch_id = ${owner.branchId} and organization_id = ${owner.organizationId}`;
 
 /** Withdrawable earnings owed to this rider or business (optionally locking the balance). */
 async function balanceOf(sql: ReturnType<typeof db> | Tx, info: OwnerRow, lock: boolean): Promise<bigint> {
