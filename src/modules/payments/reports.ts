@@ -155,7 +155,7 @@ export async function getMoneyReport(actor: Actor, range: ReportRange = 31): Pro
     business_payouts as (
       select (coalesce(p.completed_at, p.created_at) at time zone 'Africa/Lagos')::date as day, sum(p.amount_minor)::bigint as total
       from finance.payouts p
-      where p.status = 'paid' and p.recipient_type = 'organization' and coalesce(p.completed_at, p.created_at) >= (select ts from since)
+      where p.status = 'paid' and p.recipient_type in ('organization', 'branch') and coalesce(p.completed_at, p.created_at) >= (select ts from since)
         and (${all} or exists (select 1 from org.vendor_branches vb where vb.organization_id = p.organization_id and vb.city_id = any(${sql.array(cities)}::uuid[])))
       group by 1
     )
@@ -202,10 +202,12 @@ export async function getMoneyReport(actor: Actor, range: ReportRange = 31): Pro
       where a.owner_type = 'driver' and a.purpose = 'earnings_payable' and a.currency = ${currency}
         and (${all} or dr.home_city_id = any(${sql.array(cities)}::uuid[]))`,
     sql<{ owed: bigint }[]>`
-      select coalesce(sum(-b.balance_minor), 0)::bigint as owed from finance.account_balances b
-      join finance.ledger_accounts a on a.id = b.account_id
-      where a.owner_type = 'organization' and a.purpose = 'sales_payable' and a.currency = ${currency}
-        and (${all} or exists (select 1 from org.vendor_branches vb where vb.organization_id = a.owner_id and vb.city_id = any(${sql.array(cities)}::uuid[])))`,
+      select coalesce(sum(-bal.balance_minor), 0)::bigint as owed from finance.account_balances bal
+      join finance.ledger_accounts a on a.id = bal.account_id
+      left join org.vendor_branches branch on a.owner_type = 'branch' and a.owner_id = branch.id
+      where a.owner_type in ('organization', 'branch') and a.purpose = 'sales_payable' and a.currency = ${currency}
+        and (${all} or (a.owner_type = 'organization' and exists (select 1 from org.vendor_branches vb where vb.organization_id = a.owner_id and vb.city_id = any(${sql.array(cities)}::uuid[])))
+          or (a.owner_type = 'branch' and branch.city_id = any(${sql.array(cities)}::uuid[])))`,
     sql<{ total: bigint }[]>`
       select coalesce(sum(o.subtotal_minor - o.discount_minor), 0)::bigint as total from commerce.orders o
       join org.vendor_branches b on b.id = o.branch_id
@@ -219,12 +221,13 @@ export async function getMoneyReport(actor: Actor, range: ReportRange = 31): Pro
       left join commerce.orders o on o.id = i.order_id left join org.vendor_branches b on b.id = o.branch_id
       where r.status in ('requested', 'processing', 'failed') and (${all} or coalesce(d.city_id, b.city_id) = any(${sql.array(cities)}::uuid[]))`,
     sql<{ at: Date; to: string; kind: "rider" | "business"; amount: bigint; currency: string; note: string | null; recorded_by: string | null }[]>`
-      select coalesce(p.completed_at, p.created_at) as at, coalesce(u.display_name, org.display_name, 'Unknown') as to,
+      select coalesce(p.completed_at, p.created_at) as at, coalesce(u.display_name, case when p.branch_id is not null then org.display_name || ' — ' || branch.name else org.display_name end, 'Unknown') as to,
              case when p.driver_id is not null then 'rider' else 'business' end as kind,
              p.amount_minor as amount, p.currency, p.note, rb.display_name as recorded_by
       from finance.payouts p
       left join fleet.drivers dr on dr.id = p.driver_id left join identity.users u on u.id = dr.user_id
       left join org.organizations org on org.id = p.organization_id and p.driver_id is null
+      left join org.vendor_branches branch on branch.id = p.branch_id
       left join identity.users rb on rb.id = p.recorded_by
       where p.status = 'paid'
         and (${all} or dr.home_city_id = any(${sql.array(cities)}::uuid[])
