@@ -44,7 +44,7 @@ export default async function BusinessLayout({ children, params }: LayoutProps<"
         { href: `${base}/money`, label: "Money", icon: "wallet" },
         { href: `${base}/branches`, label: "Branches", icon: "branches" },
         ...(actor.memberships.some((m) => m.organizationId === business.id && m.role === "owner")
-          ? [{ href: `${base}/team`, label: "Team", icon: "users" as const }]
+          ? [{ href: `${base}/team`, label: "Team", icon: "account" as const }]
           : []),
       ]}
     >
