@@ -23,27 +23,28 @@ export function BusinessTeam({
   return (
     <div className="flex flex-col gap-6">
       <section className="rounded-[var(--radius-lg)] border border-border bg-bg p-4">
-        <h2 className="text-lg font-semibold">Add branch staff</h2>
+        <h2 className="text-lg font-semibold">Add business team member</h2>
         <p className="mt-1 text-sm text-fg-muted">
-          Staff must first create a QuickReach account and verify their email. Add the same email they used to register.
+          Each person must first create a QuickReach account and verify their email. Add the same email they used to register. A business manager can access all branches; branch managers and staff are assigned to one branch.
         </p>
         <form action={addAction} className="mt-4 flex flex-col gap-3" key={addState.ok ? addState.message : "add"}>
           {addState.error && <Alert tone="danger">{addState.error}</Alert>}
           {addState.ok && addState.message && <Alert tone="success">{addState.message}</Alert>}
           <label className="flex flex-col gap-1 text-sm font-medium">
-            Staff account email
+            Team member account email
             <input name="email" type="email" required autoComplete="email" placeholder="staff@example.com" className="min-h-11 rounded-lg border border-border bg-bg px-3" />
           </label>
           <label className="flex flex-col gap-1 text-sm font-medium">
             Role
             <select name="role" defaultValue="staff" className="min-h-11 rounded-lg border border-border bg-bg px-3">
-              <option value="staff">Staff — view and update branch orders</option>
-              <option value="branch_manager">Branch manager — manage branch operations</option>
+              <option value="manager">Business manager — oversee all branches and daily operations</option>
+              <option value="branch_manager">Branch manager — manage one branch</option>
+              <option value="staff">Staff — perform assigned branch duties</option>
             </select>
           </label>
           <label className="flex flex-col gap-1 text-sm font-medium">
-            Assign branch
-            <select name="branchId" required defaultValue="" className="min-h-11 rounded-lg border border-border bg-bg px-3">
+            Assign branch (not needed for a business manager)
+            <select name="branchId" defaultValue="" className="min-h-11 rounded-lg border border-border bg-bg px-3">
               <option value="" disabled>Choose a branch</option>
               {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
             </select>
@@ -54,7 +55,7 @@ export function BusinessTeam({
 
       <section className="flex flex-col gap-3">
         <div>
-          <h2 className="text-lg font-semibold">Current branch staff</h2>
+          <h2 className="text-lg font-semibold">Current business team</h2>
           <p className="text-sm text-fg-muted">Each person uses their own QuickReach login. Revoking access does not delete their account.</p>
         </div>
         {removeState.error && <Alert tone="danger">{removeState.error}</Alert>}
@@ -68,7 +69,7 @@ export function BusinessTeam({
                 <div className="min-w-0">
                   <p className="font-semibold">{member.name}</p>
                   <p className="break-all text-sm text-fg-muted">{member.email ?? "No email on account"}</p>
-                  <p className="mt-1 text-sm">{member.role === "branch_manager" ? "Branch manager" : "Staff"} · {member.branchName}</p>
+                  <p className="mt-1 text-sm">{member.role === "manager" ? "Business manager" : member.role === "branch_manager" ? "Branch manager" : "Staff"} · {member.branchName}</p>
                 </div>
                 <form action={removeAction} className="shrink-0">
                   <input type="hidden" name="memberId" value={member.id} />

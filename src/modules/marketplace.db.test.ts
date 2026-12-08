@@ -181,6 +181,25 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect((await orgs.listBusinessStaff(owner, orgId)).some((m) => m.id === member.id)).toBe(false);
   });
 
+  it("assigns business managers access to all branches without a branch scope", async () => {
+    const orgs = await import("@/modules/organizations/server");
+    const managerUserId = await makeUser("teammanager");
+    const [managerEmail] = await sql<{ email: string }[]>`select email::text as email from identity.users where id = ${managerUserId}`;
+    const ownerWithRecentMfa: Actor = { ...owner, mfaVerifiedAt: new Date() };
+    await orgs.addBusinessStaff(ownerWithRecentMfa, orgId, {
+      email: managerEmail!.email,
+      role: "manager",
+    }, "req");
+    const members = await orgs.listBusinessStaff(owner, orgId);
+    const manager = members.find((m) => m.email === managerEmail!.email);
+    expect(manager).toMatchObject({ role: "manager", branchId: null, branchName: "All branches" });
+    const [membership] = await sql<{ role_code: string; all_branches: boolean }[]>`
+      select role_code, all_branches from org.organization_members
+      where organization_id = ${orgId} and user_id = ${managerUserId} and status = 'active'`;
+    expect(membership).toMatchObject({ role_code: "manager", all_branches: true });
+    await orgs.removeBusinessStaff(ownerWithRecentMfa, orgId, manager!.id, "req");
+  });
+
   it("keeps one role per account", async () => {
     await expect(orders.becomeCustomer(owner.userId, "req")).rejects.toThrow(/business account/);
     await expect(orders.quoteOrder(owner, checkout(), "req")).rejects.toThrow();
