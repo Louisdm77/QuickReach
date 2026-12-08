@@ -99,7 +99,7 @@ export async function getBusinessEarnings(actor: Actor, organizationId: string):
       from org.vendor_branches b
       left join finance.ledger_accounts a on a.owner_type = 'branch' and a.owner_id = b.id and a.purpose = 'sales_payable' and a.currency = ${currency}
       left join finance.account_balances bal on bal.account_id = a.id
-      where b.organization_id = ${organizationId} and b.is_active
+      where b.organization_id = ${organizationId}
         and (${branchIds === null} or b.id = any(${sql.array(branchIds ?? [])}::uuid[]))
       order by b.name`,
     sql<{ reference: string; at: Date; items: bigint; status: string }[]> `
