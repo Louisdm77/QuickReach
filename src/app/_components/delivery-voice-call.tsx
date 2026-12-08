@@ -49,8 +49,34 @@ export function DeliveryVoiceCallPanel({ reference, showIdle }: { reference: str
   const [error, setError] = useState<string | null>(null);
   const [audioNeedsTap, setAudioNeedsTap] = useState(false);
   const roomRef = useRef<LiveKitRoom | null>(null);
+  const ringAudioRef = useRef<AudioContext | null>(null);
   const audioHostRef = useRef<HTMLDivElement>(null);
   const pollingRef = useRef(false);
+
+  // Create/resume the ringtone audio context from a real user gesture. Browsers
+  // otherwise block audio started later by background call polling.
+  useEffect(() => {
+    const unlock = () => {
+      try {
+        ringAudioRef.current ??= new window.AudioContext();
+        if (ringAudioRef.current.state === "suspended") {
+          void ringAudioRef.current.resume().catch(() => undefined);
+        }
+      } catch {
+        // Visual incoming-call controls remain available if audio is unsupported.
+      }
+    };
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
+    window.addEventListener("touchstart", unlock);
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+      window.removeEventListener("touchstart", unlock);
+      void ringAudioRef.current?.close().catch(() => undefined);
+      ringAudioRef.current = null;
+    };
+  }, []);
 
   const disconnectRoom = useCallback(async () => {
     const room = roomRef.current;
@@ -234,13 +260,14 @@ export function DeliveryVoiceCallPanel({ reference, showIdle }: { reference: str
 
   useEffect(() => {
     if (!incoming && !outgoing) return;
-    let context: AudioContext | null = null;
+    let context = ringAudioRef.current;
     let ringTimer = 0;
     let vibrationTimer = 0;
     const ring = () => {
       try {
         context ??= new window.AudioContext();
-        if (context.state === "suspended") void context.resume();
+        ringAudioRef.current = context;
+        if (context.state === "suspended") void context.resume().catch(() => undefined);
         const now = context.currentTime;
         // A brighter, familiar two-tone phone ring with a stronger output level.
         const pattern = incoming
@@ -272,7 +299,6 @@ export function DeliveryVoiceCallPanel({ reference, showIdle }: { reference: str
       window.clearInterval(ringTimer);
       window.clearInterval(vibrationTimer);
       if ("vibrate" in navigator) navigator.vibrate(0);
-      void context?.close().catch(() => undefined);
     };
   }, [incoming, outgoing]);
 
