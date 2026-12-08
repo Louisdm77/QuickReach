@@ -4,7 +4,6 @@ import { getActor, requireSession } from "@/modules/identity/server";
 import { getRiderEarnings } from "@/modules/payments/server";
 import { format, fromDto } from "@/platform/money";
 import { loadPayoutPanel, PayoutPanel } from "../../_components/payout-panel";
-import { PageTitle } from "../../_components/app-shell";
 
 export const metadata: Metadata = { title: "Earnings" };
 
@@ -18,7 +17,6 @@ export default async function RiderEarningsPage() {
 
   return (
     <>
-      <PageTitle back={{ href: "/rider", label: "Jobs" }}>Earnings</PageTitle>
       <PayoutPanel data={panel} who={{ kind: "driver" }} />
 
       <div className="grid grid-cols-2 gap-3">
