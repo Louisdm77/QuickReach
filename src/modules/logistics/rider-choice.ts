@@ -115,8 +115,9 @@ export type RiderChoice = {
 /** The riders to choose from (only while the delivery is looking for a rider, and after the automatic search has had its minute), and the latest request. */
 export async function ridersToChoose(actor: Actor, reference: string, who: Who = {}): Promise<RiderChoice> {
   const sql = db();
-  const d = await loadBooking(sql, reference, scopeFor(actor, who));
-  if ("organizationId" in scopeFor(actor, who)) authorize(actor, "deliveries.create", { organizationId: d.organization_id, branchId: d.pickup_branch_id });
+  const scope = scopeFor(actor, who);
+  const d = await loadBooking(sql, reference, scope);
+  if ("organizationId" in scope) authorize(actor, "deliveries.create", { organizationId: d.organization_id, branchId: d.pickup_branch_id });
   if (d.status !== "searching_for_driver") return { riders: [], request: null, chooseAt: d.choose_at, canChoose: false };
   // Offers that ran out move on to the next riders when the sender's page refreshes.
   await advanceDispatch(null, d.city_id).catch(() => undefined);
