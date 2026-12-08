@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import { getActor, requireSession } from "@/modules/identity/server";
 import { getRiderHistory, type RiderHistoryItem } from "@/modules/logistics/server";
 import { format, fromDto } from "@/platform/money";
-import { PageTitle } from "../../_components/app-shell";
 
 export const metadata: Metadata = { title: "History" };
 
@@ -31,11 +30,10 @@ export default async function RiderHistoryPage() {
   }
 
   if (items.length === 0) {
-    return <><PageTitle back={{ href: "/rider", label: "Jobs" }}>History</PageTitle><p className="rounded-[var(--radius-lg)] border border-dashed border-border bg-bg p-6 text-center text-fg-muted">No jobs yet. Jobs you accept will show here.</p></>;
+    return <p className="rounded-[var(--radius-lg)] border border-dashed border-border bg-bg p-6 text-center text-fg-muted">No jobs yet. Jobs you accept will show here.</p>;
   }
   return (
     <>
-      <PageTitle back={{ href: "/rider", label: "Jobs" }}>History</PageTitle>
       {[...days.entries()].map(([day, list]) => {
         const earned = list.reduce((sum, i) => sum + (i.pay ? BigInt(i.pay.amount_minor) : 0n), 0n);
         const currency = list.find((i) => i.pay)?.pay?.currency;
