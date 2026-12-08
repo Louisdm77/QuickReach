@@ -360,15 +360,26 @@ export type DeliverySummary = {
   branchName: string | null;
 };
 
+function authorizeBusinessBranchScope(actor: Actor, permission: "deliveries.view" | "deliveries.create" | "deliveries.cancel", organizationId: string): string[] | null {
+  const membership = actor.memberships.find((m) => m.organizationId === organizationId);
+  if (membership && membership.branchIds !== null) {
+    authorize(actor, permission, { organizationId, branchId: membership.branchIds[0] ?? null });
+    return [...membership.branchIds];
+  }
+  authorize(actor, permission, { organizationId });
+  return null;
+}
 export async function listOrganizationDeliveries(actor: Actor, organizationId: string, limit = 50): Promise<DeliverySummary[]> {
-  authorize(actor, "deliveries.view", { organizationId });
-  const rows = await db()<{ reference: string; status: string; recipient: string; dropoff: string; currency: string; fee: bigint; created_at: Date; branch: string | null }[]>`
+  const branchIds = authorizeBusinessBranchScope(actor, "deliveries.view", organizationId);
+  const sql = db();
+  const rows = await sql<{ reference: string; status: string; recipient: string; dropoff: string; currency: string; fee: bigint; created_at: Date; branch: string | null }[]>`
     select d.reference, d.status, s.contact_name as recipient, concat_ws(', ', s.line1, s.area) as dropoff,
            d.currency, d.fee_minor as fee, d.created_at, b.name as branch
     from logistics.deliveries d
     join logistics.delivery_stops s on s.delivery_id = d.id and s.kind = 'dropoff'
     left join org.vendor_branches b on b.id = d.pickup_branch_id
     where d.organization_id = ${organizationId}
+      and (${branchIds === null} or d.pickup_branch_id = any(${sql.array(branchIds ?? [])}::uuid[]))
     order by d.created_at desc
     limit ${limit}`;
   return rows.map((r) => ({
@@ -406,9 +417,9 @@ export type DeliveryDetail = DeliverySummary & {
 };
 
 export async function getOrganizationDelivery(actor: Actor, organizationId: string, reference: string): Promise<DeliveryDetail> {
-  authorize(actor, "deliveries.view", { organizationId });
-  const [found] = await db()<{ id: string }[]>`select id from logistics.deliveries where organization_id = ${organizationId} and reference = ${reference}`;
+  const [found] = await db()<{ id: string; branch_id: string | null }[]>`select id, pickup_branch_id as branch_id from logistics.deliveries where organization_id = ${organizationId} and reference = ${reference}`;
   if (!found) throw NotFoundError("delivery");
+  authorize(actor, "deliveries.view", { organizationId, branchId: found.branch_id });
   // The delivery code belongs to the receiver (they see it on their tracking
   // link and in their text). The business that sent it never gets it.
   return { ...(await deliveryDetail(found.id)), dropoffCode: null };
@@ -515,9 +526,11 @@ export async function priceOrderDelivery(
 
 /** Deliveries the business booked but hasn't paid for yet (shown beside its Deliveries tab). */
 export async function countDeliveriesAwaitingPayment(actor: Actor, organizationId: string): Promise<number> {
-  authorize(actor, "deliveries.view", { organizationId });
-  const [row] = await db()<{ n: number }[]>`
+  const branchIds = authorizeBusinessBranchScope(actor, "deliveries.view", organizationId);
+  const sql = db();
+  const [row] = await sql<{ n: number }[]>`
     select count(*)::int as n from logistics.deliveries
-    where organization_id = ${organizationId} and status = 'pending' and created_at > now() - interval '3 days'`;
+    where organization_id = ${organizationId} and status = 'pending' and created_at > now() - interval '3 days'
+      and (${branchIds === null} or pickup_branch_id = any(${sql.array(branchIds ?? [])}::uuid[]))`;
   return row?.n ?? 0;
 }
