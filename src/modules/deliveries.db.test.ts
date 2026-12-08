@@ -138,6 +138,21 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await expect(logistics.createDeliveryRequest(owner, orgId, quoteId, request({ sizeClass: "large" }), "req")).rejects.toThrow(/changed after the price/);
   });
 
+  it("limits a branch manager to deliveries from their assigned branch", async () => {
+    await orgs.addBranch(owner, orgId, {
+      branchName: "Dugbe", cityId: ibadanId, line1: "4 Dugbe Road", area: "Dugbe", landmark: "Near the market",
+      phone: "+2348031230001", latitude: DUGBE.latitude, longitude: DUGBE.longitude, accuracyM: 20,
+    }, "req");
+    const [otherBranch] = await sql<{ id: string }[]>`select id from org.vendor_branches where organization_id = ${orgId} and name = 'Dugbe'`;
+    const otherInput = request({ branchId: otherBranch!.id });
+    const otherQuote = await logistics.quoteDelivery(owner, orgId, otherInput, "req");
+    const otherDelivery = await logistics.createDeliveryRequest(owner, orgId, otherQuote.quoteId, otherInput, "req");
+    const branchManager: Actor = { ...owner, memberships: [{ organizationId: orgId, role: "branch_manager", branchIds: [branchId] }] };
+    const visible = await logistics.listOrganizationDeliveries(branchManager, orgId);
+    expect(visible.some((d) => d.reference === otherDelivery.reference)).toBe(false);
+    await expect(logistics.getOrganizationDelivery(branchManager, orgId, otherDelivery.reference)).rejects.toThrow();
+    await expect(logistics.cancelDelivery(branchManager, orgId, otherDelivery.reference, "req")).rejects.toThrow();
+  });
   it("creates the delivery once, even if confirm is pressed twice", async () => {
     const a = await logistics.createDeliveryRequest(owner, orgId, quoteId, request(), "req");
     const b = await logistics.createDeliveryRequest(owner, orgId, quoteId, request(), "req");

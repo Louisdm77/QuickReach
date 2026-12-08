@@ -43,24 +43,24 @@ const CHECKOUT_MINUTES = 30;
 
 export const paymentsRequired = (): boolean => paystackConfigured();
 
-export type PendingDelivery = { id: string; organization_id: string; status: string; reference: string; currency: string; fee_minor: bigint; slug: string };
+export type PendingDelivery = { id: string; organization_id: string; pickup_branch_id: string | null; status: string; reference: string; currency: string; fee_minor: bigint; slug: string };
 
-async function loadForPayment(tx: Tx, organizationId: string, reference: string): Promise<PendingDelivery> {
+async function loadForPayment(tx: Tx, actor: Actor, organizationId: string, reference: string): Promise<PendingDelivery> {
   const [d] = await tx<PendingDelivery[]>`
-    select d.id, d.organization_id, d.status, d.reference, d.currency, d.fee_minor, o.slug::text as slug
+    select d.id, d.organization_id, d.pickup_branch_id, d.status, d.reference, d.currency, d.fee_minor, o.slug::text as slug
     from logistics.deliveries d join org.organizations o on o.id = d.organization_id
     where d.reference = ${reference} and d.organization_id = ${organizationId}
     for update of d`;
   if (!d) throw NotFoundError("delivery");
+  authorize(actor, "deliveries.create", { organizationId, branchId: d.pickup_branch_id });
   return d;
 }
 
 /** Returns the Paystack page to send the business to (reusing a still-valid one). */
 export async function startDeliveryCheckout(actor: Actor, organizationId: string, reference: string, requestId: string): Promise<{ checkoutUrl: string }> {
-  authorize(actor, "deliveries.create", { organizationId });
   return openDeliveryCheckout(
     actor.userId,
-    (tx) => loadForPayment(tx, organizationId, reference),
+    (tx) => loadForPayment(tx, actor, organizationId, reference),
     (d) => `/business/${d.slug}/deliveries/${d.reference}?payment=return`,
     requestId,
   );
@@ -168,9 +168,13 @@ async function sendRefund(refund: NonNullable<Awaited<ReturnType<typeof requestF
  * (never trust the browser) and apply the result. Safe to repeat.
  */
 export async function confirmDeliveryPayment(actor: Actor, organizationId: string, reference: string, requestId: string): Promise<"paid" | "pending" | "failed" | "none"> {
-  authorize(actor, "deliveries.view", { organizationId });
   if (!paymentsRequired()) return "none";
   const sql = db();
+  const [delivery] = await sql<{ branch_id: string | null }[]>`
+    select pickup_branch_id as branch_id from logistics.deliveries
+    where reference = ${reference} and organization_id = ${organizationId}`;
+  if (!delivery) throw NotFoundError("delivery");
+  authorize(actor, "deliveries.view", { organizationId, branchId: delivery.branch_id });
   const [row] = await sql<{ provider_reference: string; status: string }[]>`
     select i.provider_reference, i.status from finance.payment_intents i
     join logistics.deliveries d on d.id = i.delivery_id

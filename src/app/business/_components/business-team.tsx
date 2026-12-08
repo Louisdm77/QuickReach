@@ -1,0 +1,84 @@
+"use client";
+
+import { useActionState } from "react";
+import type { BusinessStaffMember } from "@/modules/organizations";
+import { Alert, SubmitButton } from "@/ui";
+import type { FormState } from "../../_lib/form-state";
+import { addBusinessStaffAction, removeBusinessStaffAction } from "../actions";
+
+export function BusinessTeam({
+  organizationId,
+  slug,
+  branches,
+  members,
+}: {
+  organizationId: string;
+  slug: string;
+  branches: { id: string; name: string }[];
+  members: BusinessStaffMember[];
+}) {
+  const [addState, addAction] = useActionState(addBusinessStaffAction.bind(null, organizationId, slug), {} as FormState);
+  const [removeState, removeAction] = useActionState(removeBusinessStaffAction.bind(null, organizationId, slug), {} as FormState);
+
+  return (
+    <div className="flex flex-col gap-6">
+      <section className="rounded-[var(--radius-lg)] border border-border bg-bg p-4">
+        <h2 className="text-lg font-semibold">Add branch staff</h2>
+        <p className="mt-1 text-sm text-fg-muted">
+          Staff must first create a QuickReach account and verify their email. Add the same email they used to register.
+        </p>
+        <form action={addAction} className="mt-4 flex flex-col gap-3" key={addState.ok ? addState.message : "add"}>
+          {addState.error && <Alert tone="danger">{addState.error}</Alert>}
+          {addState.ok && addState.message && <Alert tone="success">{addState.message}</Alert>}
+          <label className="flex flex-col gap-1 text-sm font-medium">
+            Staff account email
+            <input name="email" type="email" required autoComplete="email" placeholder="staff@example.com" className="min-h-11 rounded-lg border border-border bg-bg px-3" />
+          </label>
+          <label className="flex flex-col gap-1 text-sm font-medium">
+            Role
+            <select name="role" defaultValue="staff" className="min-h-11 rounded-lg border border-border bg-bg px-3">
+              <option value="staff">Staff — view and update branch orders</option>
+              <option value="branch_manager">Branch manager — manage branch operations</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm font-medium">
+            Assign branch
+            <select name="branchId" required defaultValue="" className="min-h-11 rounded-lg border border-border bg-bg px-3">
+              <option value="" disabled>Choose a branch</option>
+              {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+            </select>
+          </label>
+          <SubmitButton pendingLabel="Adding staff...">Add staff member</SubmitButton>
+        </form>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">Current branch staff</h2>
+          <p className="text-sm text-fg-muted">Each person uses their own QuickReach login. Revoking access does not delete their account.</p>
+        </div>
+        {removeState.error && <Alert tone="danger">{removeState.error}</Alert>}
+        {removeState.ok && removeState.message && <Alert tone="success">{removeState.message}</Alert>}
+        {members.length === 0 ? (
+          <p className="rounded-lg border border-border p-4 text-sm text-fg-muted">No branch staff have been added yet.</p>
+        ) : (
+          <ul className="flex flex-col gap-3">
+            {members.map((member) => (
+              <li key={member.id} className="flex flex-col gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="font-semibold">{member.name}</p>
+                  <p className="break-all text-sm text-fg-muted">{member.email ?? "No email on account"}</p>
+                  <p className="mt-1 text-sm">{member.role === "branch_manager" ? "Branch manager" : "Staff"} · {member.branchName}</p>
+                </div>
+                <form action={removeAction} className="shrink-0">
+                  <input type="hidden" name="memberId" value={member.id} />
+                  <SubmitButton pendingLabel="Removing..." variant="secondary">Remove access</SubmitButton>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}
