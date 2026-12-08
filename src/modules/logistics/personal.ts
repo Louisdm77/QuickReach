@@ -64,7 +64,7 @@ function fingerprint(customerId: string, input: SendPackageInput): string {
 type Priced = { quote: Quote; ruleSetId: string; riderShareBps: number; distanceM: number; cityId: string; serviceAreaId: string; estimatedDistance: boolean };
 
 /** Both pins must be inside one open city's delivery area. */
-async function pricePointToPoint(tx: Tx, input: SendPackageInput, useRoadRouting = true): Promise<Priced> {
+async function pricePointToPoint(tx: Tx, input: SendPackageInput, routedDistanceM: number | null = null): Promise<Priced> {
   const from = tx`extensions.st_setsrid(extensions.st_makepoint(${input.pickupLongitude}, ${input.pickupLatitude}), 4326)`;
   const to = tx`extensions.st_setsrid(extensions.st_makepoint(${input.longitude}, ${input.latitude}), 4326)`;
   const [pickupArea] = await tx<{ city_id: string; time_zone: string; city: string; status: string }[]>`
@@ -96,17 +96,6 @@ async function pricePointToPoint(tx: Tx, input: SendPackageInput, useRoadRouting
   }
   const ruleSet = await loadActiveRuleSet(tx, pickupArea.city_id);
   if (!ruleSet) throw new AppError("forbidden", "delivery.no_prices", "Delivery prices have not been set for this city yet.");
-  let routedDistanceM: number | null = null;
-  if (useRoadRouting) {
-    try {
-      routedDistanceM = await getTomTomRoadDistanceM(
-        { latitude: input.pickupLatitude, longitude: input.pickupLongitude },
-        { latitude: input.latitude, longitude: input.longitude },
-      );
-    } catch (error) {
-      logger.warn({ module: "pricing", operation: "personal_road_distance", err: error }, "TomTom Routing failed; using estimated road distance");
-    }
-  }
   const distanceM = routedDistanceM ?? estimatedRoadDistanceM(geo.distance_m);
   let quote: Quote;
   try {
@@ -131,8 +120,17 @@ export type PersonalQuote = { quoteId: string; total: MoneyDto; lines: { label: 
 export async function quotePersonalDelivery(actor: Actor, input: SendPackageInput, requestId: string): Promise<PersonalQuote> {
   authorize(actor, "customer.orders.create");
   const customerId = requireCustomer(actor);
+  let routedDistanceM: number | null = null;
+  try {
+    routedDistanceM = await getTomTomRoadDistanceM(
+      { latitude: input.pickupLatitude, longitude: input.pickupLongitude },
+      { latitude: input.latitude, longitude: input.longitude },
+    );
+  } catch (error) {
+    logger.warn({ module: "pricing", operation: "personal_road_distance", err: error }, "TomTom Routing failed; using estimated road distance");
+  }
   return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
-    const priced = await pricePointToPoint(tx, input);
+    const priced = await pricePointToPoint(tx, input, routedDistanceM);
     const orgId = await personalOrganization(tx, actor.userId, priced.cityId);
     const { quote } = priced;
     const breakdown: JSONValue = {
@@ -198,7 +196,7 @@ export async function createPersonalDelivery(actor: Actor, quoteId: string, inpu
     if (quote.fingerprint !== fingerprint(customerId, input)) {
       throw ConflictError("delivery.quote_mismatch", "The addresses changed after the price was given. Check the total and pay again.");
     }
-    const priced = await pricePointToPoint(tx, input, false); // re-checks both pins without another routing API call
+    const priced = await pricePointToPoint(tx, input); // re-checks both pins without another routing API call
     await tx`update pricing.price_quotes set consumed_at = now() where id = ${quoteId}`;
 
     const [request] = await tx<{ id: string }[]>`

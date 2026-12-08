@@ -10,6 +10,8 @@ import { queuePush } from "@/modules/notifications/server";
 import { cancelOpenIntents, createOrderIntent, latestOrderIntent, requestFullRefund, setCheckoutUrl, shopCommissionBps } from "@/modules/payments/server";
 import { coreEnv } from "@/platform/config/env";
 import { db, type Tx, withTransaction } from "@/platform/db";
+import { logger } from "@/platform/logging";
+import { getTomTomRoadDistanceM } from "@/platform/maps/tomtom-routing";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { AppError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 import { canonicalJson } from "@/platform/idempotency";
@@ -134,11 +136,33 @@ export type OrderQuote = {
 export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: string): Promise<OrderQuote> {
   authorize(actor, "customer.orders.create");
   const customerId = requireCustomer(actor);
+  const [branchPin] = await db()<{ id: string; lat: number; lng: number }[]>`
+    select b.id, extensions.st_y(b.point) as lat, extensions.st_x(b.point) as lng
+    from org.organizations o
+    join org.vendor_branches b on b.organization_id = o.id and b.is_active
+    where o.slug = ${input.shopSlug}
+      and ((${input.branchId ?? null}::uuid is not null and b.id = ${input.branchId ?? null}::uuid)
+        or (${input.branchId ?? null}::uuid is null and
+            (select count(*) from org.vendor_branches active where active.organization_id = o.id and active.is_active) = 1))
+    order by b.created_at
+    limit 1`;
+  let routed: { distanceM: number; latitude: number; longitude: number } | null = null;
+  if (branchPin) {
+    try {
+      const distanceM = await getTomTomRoadDistanceM(
+        { latitude: branchPin.lat, longitude: branchPin.lng },
+        { latitude: input.latitude, longitude: input.longitude },
+      );
+      if (distanceM !== null) routed = { distanceM, latitude: branchPin.lat, longitude: branchPin.lng };
+    } catch (error) {
+      logger.warn({ module: "pricing", operation: "marketplace_road_distance", err: error }, "TomTom Routing failed; using estimated road distance");
+    }
+  }
   return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const shop = await loadShop(tx, input.shopSlug);
     const { lines, subtotal, sizeClass } = await priceItems(tx, shop.id, input.items);
     const branch = await chosenBranch(tx, shop.id, input.branchId ?? null);
-    const delivery = await priceOrderDelivery(tx, { organizationId: shop.id, branchId: branch.id, latitude: input.latitude, longitude: input.longitude, sizeClass });
+    const delivery = await priceOrderDelivery(tx, { organizationId: shop.id, branchId: branch.id, latitude: input.latitude, longitude: input.longitude, sizeClass }, routed);
     const c = shop.currency as CurrencyCode;
     const deliveryTotal = delivery.quote.total.amountMinor; // delivery fee + service fee
     const total = subtotal + deliveryTotal;

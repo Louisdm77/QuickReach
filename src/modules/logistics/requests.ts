@@ -123,7 +123,12 @@ function fingerprint(organizationId: string, input: DeliveryRequestInput): strin
   return createHash("sha256").update(canonicalJson(facts)).digest("hex");
 }
 
-async function priceFor(tx: Tx, ctx: Context, input: Pick<DeliveryRequestInput, "latitude" | "longitude" | "sizeClass" | "priority">, useRoadRouting = true) {
+async function priceFor(
+  tx: Tx,
+  ctx: Context,
+  input: Pick<DeliveryRequestInput, "latitude" | "longitude" | "sizeClass" | "priority">,
+  routed: { distanceM: number; latitude: number; longitude: number } | null = null,
+) {
   const dropoff = tx`extensions.st_setsrid(extensions.st_makepoint(${input.longitude}, ${input.latitude}), 4326)`;
   const [geo] = await tx<{ area_id: string | null; pickup_inside: boolean; distance_m: number; local_time: string; city: string; dropoff_from_city_m: number; pickup_from_city_m: number }[]>`
     select
@@ -158,17 +163,7 @@ async function priceFor(tx: Tx, ctx: Context, input: Pick<DeliveryRequestInput, 
   const ruleSet = await loadActiveRuleSet(tx, ctx.branch.cityId);
   if (!ruleSet) throw new AppError("forbidden", "delivery.no_prices", "Delivery prices have not been set for this city yet.");
 
-  let routedDistanceM: number | null = null;
-  if (useRoadRouting) {
-    try {
-      routedDistanceM = await getTomTomRoadDistanceM(
-        { latitude: ctx.branch.lat, longitude: ctx.branch.lng },
-        { latitude: input.latitude, longitude: input.longitude },
-      );
-    } catch (error) {
-      logger.warn({ module: "pricing", operation: "road_distance", err: error }, "TomTom Routing failed; using estimated road distance");
-    }
-  }
+  const routedDistanceM = routed && routed.latitude === ctx.branch.lat && routed.longitude === ctx.branch.lng ? routed.distanceM : null;
   const distanceM = routedDistanceM ?? estimatedRoadDistanceM(geo.distance_m);
   let quote: Quote;
   try {
@@ -199,11 +194,27 @@ export type QuoteView = {
 
 export async function quoteDelivery(actor: Actor, organizationId: string, input: DeliveryRequestInput, requestId: string): Promise<QuoteView> {
   authorize(actor, "deliveries.create", { organizationId, branchId: input.branchId });
+  const [branch] = await db()<{ lat: number; lng: number }[]>`
+    select extensions.st_y(point) as lat, extensions.st_x(point) as lng
+    from org.vendor_branches
+    where organization_id = ${organizationId} and id = ${input.branchId} and is_active`;
+  let routed: { distanceM: number; latitude: number; longitude: number } | null = null;
+  if (branch) {
+    try {
+      const distanceM = await getTomTomRoadDistanceM(
+        { latitude: branch.lat, longitude: branch.lng },
+        { latitude: input.latitude, longitude: input.longitude },
+      );
+      if (distanceM !== null) routed = { distanceM, latitude: branch.lat, longitude: branch.lng };
+    } catch (error) {
+      logger.warn({ module: "pricing", operation: "road_distance", err: error }, "TomTom Routing failed; using estimated road distance");
+    }
+  }
   return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const ctx = await loadContext(tx, organizationId, input.branchId);
     assertCanRequest(ctx);
     await assertUnderDailyLimit(tx, ctx);
-    const { quote, ruleSetId, distanceM, estimatedDistance } = await priceFor(tx, ctx, input);
+    const { quote, ruleSetId, distanceM, estimatedDistance } = await priceFor(tx, ctx, input, routed);
 
     const breakdown: JSONValue = {
       estimatedDistance,
@@ -266,7 +277,7 @@ export async function createDeliveryRequest(
     // Lock the business so two quick confirms can't both slip under the daily limit.
     await tx`select 1 from org.organizations where id = ${organizationId} for update`;
     await assertUnderDailyLimit(tx, ctx);
-    const { serviceAreaId } = await priceFor(tx, ctx, input, false); // re-checks the area without making another routing API call
+    const { serviceAreaId } = await priceFor(tx, ctx, input); // re-checks the area without another routing API call
 
     let externalRefId: string | null = null;
     if (input.externalReference) {
@@ -495,13 +506,14 @@ export type OrderDeliveryPrice = { quote: Quote; ruleSetId: string; riderShareBp
 export async function priceOrderDelivery(
   tx: Tx,
   input: { organizationId: string; branchId: string; latitude: number; longitude: number; sizeClass: DeliveryRequestInput["sizeClass"] },
+  routed: { distanceM: number; latitude: number; longitude: number } | null = null,
 ): Promise<OrderDeliveryPrice> {
   const ctx = await loadContext(tx, input.organizationId, input.branchId);
   if (ctx.orgStatus !== "active") throw new AppError("forbidden", "order.shop_unavailable", "This shop isn't taking orders right now.");
   if (ctx.branch.cityStatus !== "pilot" && ctx.branch.cityStatus !== "live") {
     throw new AppError("forbidden", "delivery.city_not_open", "Deliverr deliveries have not opened in this city yet.");
   }
-  const priced = await priceFor(tx, ctx, { latitude: input.latitude, longitude: input.longitude, sizeClass: input.sizeClass, priority: "standard" });
+  const priced = await priceFor(tx, ctx, { latitude: input.latitude, longitude: input.longitude, sizeClass: input.sizeClass, priority: "standard" }, routed);
   const [rs] = await tx<{ bps: number }[]>`select rider_share_bps as bps from pricing.rule_sets where id = ${priced.ruleSetId}`;
   return { quote: priced.quote, ruleSetId: priced.ruleSetId, riderShareBps: rs?.bps ?? 8000, distanceM: priced.distanceM, cityId: ctx.branch.cityId };
 }
