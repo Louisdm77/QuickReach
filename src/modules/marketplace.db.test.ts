@@ -28,6 +28,12 @@ const fakeFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit
     if (answer) return json(answer);
     return new Response(JSON.stringify({ status: false, message: "Transaction reference not found" }), { status: 404 });
   }
+  if (u.endsWith("/bank?country=nigeria&currency=NGN&perPage=200")) {
+    return json([{ name: "Access Bank", code: "044", active: true }]);
+  }
+  if (u.includes("/bank/resolve?")) return json({ account_name: "Branch Payee" });
+  if (u.endsWith("/transferrecipient")) return json({ recipient_code: `RCP_${crypto.randomUUID()}`, details: { bank_name: "Access Bank" } });
+  if (u.endsWith("/transfer")) return json({ transfer_code: `TRF_${crypto.randomUUID()}`, status: "success" });
   if (u.endsWith("/refund")) {
     paystack.refunds++;
     return json({ id: txId(), status: "pending" });
