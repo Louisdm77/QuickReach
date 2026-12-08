@@ -60,7 +60,7 @@ export async function verifyWithdrawalPinForAction(actor: Actor, pin: string, re
   const result = await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, (tx) => checkPin(tx, actor.userId, pin));
   if (!result.ok) {
     if (result.reason === "not_set") throw ConflictError("payout.pin_not_set", "Set your personal withdrawal PIN before withdrawing.");
-    if (result.reason === "locked") throw ForbiddenError("payout.pin_locked", "Too many incorrect PIN attempts. Try again in 15 minutes.");
+    if (result.reason === "locked") throw ValidationError("payout.pin_locked", "Too many incorrect PIN attempts. Try again in 15 minutes.");
     throw ValidationError("payout.pin_incorrect", "The withdrawal PIN is incorrect.");
   }
   return result.updatedAt;
