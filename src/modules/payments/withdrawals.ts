@@ -32,7 +32,15 @@ type OwnerRow = { account: AccountKey; currency: CurrencyCode; label: string };
 
 async function ownerInfo(sql: ReturnType<typeof db> | Tx, owner: PayoutOwner): Promise<OwnerRow> {
   if (owner.kind === "driver") {
-    if (owner.kind === "branch") {
+    const [row] = await sql<{ currency: string; name: string }[]> `
+      select co.currency_code as currency, u.display_name as name from fleet.drivers d
+      join identity.users u on u.id = d.user_id
+      join geo.cities c on c.id = d.home_city_id join geo.regions r on r.id = c.region_id join geo.countries co on co.code = r.country_code
+      where d.id = ${owner.driverId}`;
+    if (!row) throw NotFoundError("rider");
+    return { account: riderEarningsAccount(owner.driverId), currency: row.currency as CurrencyCode, label: row.name };
+  }
+  if (owner.kind === "branch") {
     const [row] = await sql<{ currency: string; name: string }[]> `
       select co.currency_code as currency, b.name as name
       from org.vendor_branches b
@@ -48,7 +56,6 @@ async function ownerInfo(sql: ReturnType<typeof db> | Tx, owner: PayoutOwner): P
   if (!row) throw NotFoundError("organization");
   return { account: businessSalesAccount(owner.organizationId), currency: row.currency as CurrencyCode, label: row.name };
 }
-
 /** Only the rider themselves, or the business's owner, can manage its payouts. */
 function authorizeOwner(actor: Actor, owner: PayoutOwner, permission: "payments.view" | "payout_accounts.manage" | "settlements.withdraw" = "payments.view"): void {
   if (owner.kind === "driver") {
