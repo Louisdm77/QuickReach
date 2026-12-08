@@ -1,11 +1,11 @@
 import type { Actor, OrganizationRole, PlatformRole } from "@/modules/access";
-import { ORGANIZATION_ROLES, PLATFORM_ROLES } from "@/modules/access";
+import { ORGANIZATION_ROLES, PERMISSIONS, PLATFORM_ROLES, type Permission } from "@/modules/access";
 
 /** Rows as read from the database for one signed-in user. */
 export type ActorRows = {
   userId: string;
   platformGrants: { role_code: string; city_id: string | null }[];
-  memberships: { organization_id: string; role_code: string; all_branches: boolean; branch_ids: string[] | null }[];
+  memberships: { organization_id: string; role_code: string; all_branches: boolean; branch_ids: string[] | null; granted_permissions: string[] | null }[];
   driverId: string | null;
   customerId: string | null;
 };
@@ -38,6 +38,7 @@ export function buildActor(rows: ActorRows, mfaVerifiedAt: Date | null): Actor {
         organizationId: m.organization_id,
         role: m.role_code as OrganizationRole,
         branchIds: m.all_branches ? null : (m.branch_ids ?? []),
+        grantedPermissions: (m.granted_permissions ?? []).filter((p): p is Permission => (PERMISSIONS as readonly string[]).includes(p)),
       })),
     driverId: rows.driverId,
     customerId: rows.customerId,
