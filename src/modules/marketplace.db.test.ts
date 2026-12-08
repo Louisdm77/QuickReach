@@ -193,9 +193,10 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     const members = await orgs.listBusinessStaff(owner, orgId);
     const manager = members.find((m) => m.email === managerEmail!.email);
     expect(manager).toMatchObject({ role: "manager", branchId: null, branchName: "All branches" });
-    const actor = await import("@/modules/identity/actor-repository");
-    const rows = await actor.loadActorRows(managerUserId);
-    expect(rows.memberships.some((m) => m.organizationId === orgId && m.role === "manager" && m.allBranches)).toBe(true);
+    const [membership] = await sql<{ role_code: string; all_branches: boolean }[]>\`
+      select role_code, all_branches from org.organization_members
+      where organization_id = ${orgId} and user_id = ${managerUserId} and status = 'active'\`;
+    expect(membership).toMatchObject({ role_code: "manager", all_branches: true });
     await orgs.removeBusinessStaff(ownerWithRecentMfa, orgId, manager!.id, "req");
   });
 
