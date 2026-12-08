@@ -421,7 +421,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
       expect(await render(ShopOrders({ params: Promise.resolve({ slug }) } as never))).toContain("Ready for pickup");
       const { default: BusinessMoney } = await import("./business/[slug]/money/page");
       const money = await render(BusinessMoney({ params: Promise.resolve({ slug }) } as never));
-      expect(money).toContain("Your balance");
+      expect(money).toContain("Legacy business balance");
       expect(money).toContain("Add your bank account"); // Paystack keys are set here
       expect(money).toContain(orderRef);
 
