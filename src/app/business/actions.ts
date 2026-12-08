@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { branchSchema, locationSchema, registerBusinessSchema } from "@/modules/organizations";
 import { getActor, getSession } from "@/modules/identity/server";
-import { addBranch, addBusinessStaff, registerBusiness, removeBusinessStaff, updateBranchLocation } from "@/modules/organizations/server";
+import { addBranch, addBusinessStaff, registerBusiness, removeBusinessStaff, setBusinessStaffWithdrawalPermission, updateBranchLocation } from "@/modules/organizations/server";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formChecked, formText, formValues, zodFieldErrors } from "../_lib/form-state";
 
@@ -83,6 +83,21 @@ export async function addBusinessStaffAction(organizationId: string, slug: strin
   revalidatePath(`/business/${slug}/team`);
   revalidatePath(`/business/${slug}`, "layout");
   return { ok: true, message: values.role === "manager" ? "Business manager added with access to all branches." : "Team member added to the selected branch." };
+}
+
+export async function setStaffWithdrawalPermissionAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await getActor();
+  if (!actor) return { error: "Please sign in again." };
+  const memberId = formText(form, "memberId");
+  const allowed = formText(form, "allowed") === "true";
+  if (!memberId) return { error: "Select a staff member." };
+  try {
+    await setBusinessStaffWithdrawalPermission(actor, organizationId, memberId, allowed, await currentRequestId());
+  } catch (error) {
+    return errorToFormState(error, { operation: "set_staff_withdrawal_permission" });
+  }
+  revalidatePath(`/business/${slug}/team`);
+  return { ok: true, message: allowed ? "Withdrawal access granted." : "Withdrawal access revoked." };
 }
 
 export async function removeBusinessStaffAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {

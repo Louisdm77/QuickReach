@@ -4,7 +4,7 @@ import { useActionState } from "react";
 import type { BusinessStaffMember } from "@/modules/organizations";
 import { Alert, SubmitButton } from "@/ui";
 import type { FormState } from "../../_lib/form-state";
-import { addBusinessStaffAction, removeBusinessStaffAction } from "../actions";
+import { addBusinessStaffAction, removeBusinessStaffAction, setStaffWithdrawalPermissionAction } from "../actions";
 
 export function BusinessTeam({
   organizationId,
@@ -19,6 +19,7 @@ export function BusinessTeam({
 }) {
   const [addState, addAction] = useActionState(addBusinessStaffAction.bind(null, organizationId, slug), {} as FormState);
   const [removeState, removeAction] = useActionState(removeBusinessStaffAction.bind(null, organizationId, slug), {} as FormState);
+  const [permissionState, permissionAction] = useActionState(setStaffWithdrawalPermissionAction.bind(null, organizationId, slug), {} as FormState);
 
   return (
     <div className="flex flex-col gap-6">
@@ -60,6 +61,8 @@ export function BusinessTeam({
         </div>
         {removeState.error && <Alert tone="danger">{removeState.error}</Alert>}
         {removeState.ok && removeState.message && <Alert tone="success">{removeState.message}</Alert>}
+        {permissionState.error && <Alert tone="danger">{permissionState.error}</Alert>}
+        {permissionState.ok && permissionState.message && <Alert tone="success">{permissionState.message}</Alert>}
         {members.length === 0 ? (
           <p className="rounded-lg border border-border p-4 text-sm text-fg-muted">No branch staff have been added yet.</p>
         ) : (
@@ -70,11 +73,21 @@ export function BusinessTeam({
                   <p className="font-semibold">{member.name}</p>
                   <p className="break-all text-sm text-fg-muted">{member.email ?? "No email on account"}</p>
                   <p className="mt-1 text-sm">{member.role === "manager" ? "Business manager" : member.role === "branch_manager" ? "Branch manager" : "Staff"} · {member.branchName}</p>
+                  {member.role !== "manager" && <p className="mt-1 text-xs text-fg-muted">{member.canWithdraw ? "Can withdraw branch funds" : "Cannot withdraw branch funds"}</p>}
                 </div>
-                <form action={removeAction} className="shrink-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  {member.role === "staff" && (
+                    <form action={permissionAction}>
+                      <input type="hidden" name="memberId" value={member.id} />
+                      <input type="hidden" name="allowed" value={String(!member.canWithdraw)} />
+                      <SubmitButton pendingLabel="Saving..." variant="secondary">{member.canWithdraw ? "Revoke withdrawal access" : "Grant withdrawal access"}</SubmitButton>
+                    </form>
+                  )}
+                  <form action={removeAction} className="shrink-0">
                   <input type="hidden" name="memberId" value={member.id} />
-                  <SubmitButton pendingLabel="Removing..." variant="secondary">Remove access</SubmitButton>
-                </form>
+                    <SubmitButton pendingLabel="Removing..." variant="secondary">Remove access</SubmitButton>
+                  </form>
+                </div>
               </li>
             ))}
           </ul>

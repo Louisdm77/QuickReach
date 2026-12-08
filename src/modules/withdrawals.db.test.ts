@@ -73,6 +73,7 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     await sql`update fleet.drivers set profile_photo_path = ${driver!.id + "/profile-fixture.jpg"} where id = ${driver!.id}`;
     await fleet.reviewRider(admin, driver!.id, { decision: "approve", note: null, checkedInPerson: true }, "req");
     rider = { userId, platformRoles: [], memberships: [], driverId: driver!.id, customerId: null, mfaVerifiedAt: null };
+    await payments.saveWithdrawalPin(rider, "258369", null, "req_rider_pin");
     // ₦5,000 earned on two jobs that have already completed settlement.
     const settledDeliveryIds = [crypto.randomUUID(), crypto.randomUUID()];
     const { withTransaction } = await import("@/platform/db");
@@ -89,7 +90,7 @@ describe.skipIf(!url)("withdrawals (database)", () => {
   });
 
   it("checks the account name with the bank and keeps only the last 4 digits", async () => {
-    await expect(payments.withdraw(rider, me(), 150_000n, "req")).rejects.toThrow(/bank account first/);
+    await expect(payments.withdraw(rider, me(), 150_000n, "258369", "req")).rejects.toThrow(/bank account first/);
     await expect(payments.savePayoutAccount(rider, me(), { bankCode: "999", accountNumber: "0123456789" }, "req")).rejects.toThrow(/Choose your bank/);
     await expect(payments.savePayoutAccount(rider, me(), { bankCode: "058", accountNumber: "12345" }, "req")).rejects.toThrow(/10-digit/);
     await expect(payments.savePayoutAccount(rider, me(), { bankCode: "058", accountNumber: "0000000000" }, "req")).rejects.toThrow(/couldn't find that account/);
@@ -103,12 +104,12 @@ describe.skipIf(!url)("withdrawals (database)", () => {
 
   it("withdraws once at a time, within the balance, and marks it sent when Paystack confirms", async () => {
     expect(await balance()).toBe(500_000n);
-    await expect(payments.withdraw(rider, me(), 50_000n, "req")).rejects.toThrow(/smallest withdrawal/);
-    await expect(payments.withdraw(rider, me(), 600_000n, "req")).rejects.toThrow(/withdrawable balance/);
-    expect(await payments.withdraw(rider, me(), 300_000n, "req")).toBe("processing");
+    await expect(payments.withdraw(rider, me(), 50_000n, "258369", "req")).rejects.toThrow(/smallest withdrawal/);
+    await expect(payments.withdraw(rider, me(), 600_000n, "258369", "req")).rejects.toThrow(/withdrawable balance/);
+    expect(await payments.withdraw(rider, me(), 300_000n, "258369", "req")).toBe("processing");
     expect(await balance()).toBe(200_000n);
     expect(paystack.transfers.at(-1)?.amount).toBe("300000");
-    await expect(payments.withdraw(rider, me(), 150_000n, "req")).rejects.toThrow(/still on its way/);
+    await expect(payments.withdraw(rider, me(), 150_000n, "258369", "req")).rejects.toThrow(/still on its way/);
 
     const reference = paystack.transfers.at(-1)!.reference;
     await transferEvent("transfer.success", reference);
@@ -128,7 +129,7 @@ describe.skipIf(!url)("withdrawals (database)", () => {
   });
 
   it("puts the money back when the transfer fails or Paystack refuses it", async () => {
-    await payments.withdraw(rider, me(), 150_000n, "req");
+    await payments.withdraw(rider, me(), 150_000n, "258369", "req");
     expect(await balance()).toBe(50_000n);
     await transferEvent("transfer.failed", paystack.transfers.at(-1)!.reference);
     expect(await balance()).toBe(200_000n);
@@ -145,7 +146,7 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     expect((await payments.listRecentWithdrawals(admin)).some((w) => w.id === failed?.id)).toBe(true);
 
     paystack.transferFails = true;
-    await expect(payments.withdraw(rider, me(), 200_000n, "req")).rejects.toThrow(/balance is unchanged/);
+    await expect(payments.withdraw(rider, me(), 200_000n, "258369", "req")).rejects.toThrow(/balance is unchanged/);
     const [refused] = await payments.listRecentWithdrawals(admin);
     expect(refused?.failure).toContain("Your balance is not enough");
     paystack.transferFails = false;
@@ -153,7 +154,7 @@ describe.skipIf(!url)("withdrawals (database)", () => {
 
     // No answer from Paystack: it may have gone through, so it stays "on its way" until their webhook says.
     paystack.transferHangs = true;
-    expect(await payments.withdraw(rider, me(), 100_000n, "req")).toBe("processing");
+    expect(await payments.withdraw(rider, me(), 100_000n, "258369", "req")).toBe("processing");
     paystack.transferHangs = false;
     expect(await balance()).toBe(100_000n);
     await transferEvent("transfer.reversed", paystack.transfers.at(-1)!.reference);
@@ -175,7 +176,7 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     const unsettled = await payments.payoutSummary(rider, me());
     expect(unsettled.available.amount_minor).toBe("200000");
     expect(unsettled.pendingSettlement.amount_minor).toBe("100000");
-    await expect(payments.withdraw(rider, me(), 250_000n, "req")).rejects.toThrow(/withdrawable balance/);
+    await expect(payments.withdraw(rider, me(), 250_000n, "258369", "req")).rejects.toThrow(/withdrawable balance/);
     await expect(payments.recordManualRiderPayout(admin, rider.driverId!, 250_000n, "Manual payout fixture", "req")).rejects.toThrow(/withdrawable balance/);
 
   });
@@ -190,6 +191,6 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     expect((await payments.payoutSummary(owner, biz)).minimum.amount_minor).toBe("100000");
     await expect(payments.payoutSummary(staff, biz)).rejects.toThrow();
     await expect(payments.savePayoutAccount(staff, biz, { bankCode: "058", accountNumber: "0123456780" }, "req")).rejects.toThrow();
-    await expect(payments.withdraw(rider, biz, 100_000n, "req")).rejects.toThrow();
+    await expect(payments.withdraw(rider, biz, 100_000n, "258369", "req")).rejects.toThrow();
   });
 });

@@ -56,8 +56,30 @@ export function WithdrawForm({ action, available }: { action: Action; available:
       {state.ok && state.message && <Alert tone="success">{state.message}</Alert>}
       {state.error && <Alert tone="danger">{state.error}</Alert>}
       <Field label="Amount (₦)" name="amount" inputMode="decimal" required defaultValue={state.values?.amount ?? available} error={state.fieldErrors?.amount} />
+      <Field label="Your six-digit withdrawal PIN" name="pin" inputMode="numeric" autoComplete="off" maxLength={6} required />
       <Button type="submit" disabled={pending}>
         {pending ? "Sending..." : "Withdraw to my bank"}
+      </Button>
+    </form>
+  );
+}
+
+/** A private PIN belongs to the person, not to the branch. */
+export function WithdrawalPinForm({ action, hasPin }: { action: Action; hasPin: boolean }) {
+  const [state, formAction, pending] = useActionState(action, {} as FormState);
+  return (
+    <form action={formAction} className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-border p-3">
+      <div>
+        <h3 className="font-semibold">{hasPin ? "Change withdrawal PIN" : "Set your withdrawal PIN"}</h3>
+        <p className="mt-1 text-xs text-fg-muted">This PIN is personal to your Deliverr login. Never share it with other branch users.</p>
+      </div>
+      {state.ok && state.message && <Alert tone="success">{state.message}</Alert>}
+      {state.error && <Alert tone="danger">{state.error}</Alert>}
+      {hasPin && <Field label="Current PIN" name="currentPin" inputMode="numeric" autoComplete="off" maxLength={6} required />}
+      <Field label="New six-digit PIN" name="pin" inputMode="numeric" autoComplete="new-password" maxLength={6} required />
+      <Field label="Confirm new PIN" name="confirmPin" inputMode="numeric" autoComplete="new-password" maxLength={6} required />
+      <Button type="submit" disabled={pending}>
+        {pending ? "Saving..." : hasPin ? "Change PIN" : "Set PIN"}
       </Button>
     </form>
   );

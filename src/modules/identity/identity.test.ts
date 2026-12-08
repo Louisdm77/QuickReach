@@ -69,8 +69,8 @@ describe("building the actor from database rows", () => {
       { role: "finance_admin", cityIds: null },
     ]);
     expect(actor.memberships).toEqual([
-      { organizationId: "o1", role: "owner", branchIds: null },
-      { organizationId: "o2", role: "staff", branchIds: ["b1"] },
+      { organizationId: "o1", role: "owner", branchIds: null, grantedPermissions: [] },
+      { organizationId: "o2", role: "staff", branchIds: ["b1"], grantedPermissions: [] },
     ]);
     expect(actor.customerId).toBe("c1");
   });

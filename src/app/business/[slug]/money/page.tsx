@@ -31,9 +31,21 @@ export default async function BusinessMoneyPage({ params }: PageProps<"/business
     throw error;
   });
   let money;
-  let panel;
+  let panel: Awaited<ReturnType<typeof loadPayoutPanel>> | null = null;
+  let panelWho: { kind: "organization"; organizationId: string; slug: string } | { kind: "branch"; organizationId: string; branchId: string; slug: string } | null = null;
+  let canManageBranchBank = false;
+  const membership = actor.memberships.find((m) => m.organizationId === business.id);
   try {
-    [money, panel] = await Promise.all([getBusinessEarnings(actor, business.id), loadPayoutPanel(actor, { kind: "organization", organizationId: business.id })]);
+    money = await getBusinessEarnings(actor, business.id);
+    if (membership?.branchIds?.length === 1) {
+      const branchId = membership.branchIds[0]!;
+      panel = await loadPayoutPanel(actor, { kind: "branch", organizationId: business.id, branchId });
+      panelWho = { kind: "branch", organizationId: business.id, branchId, slug: business.slug };
+      canManageBranchBank = membership.role === "branch_manager";
+    } else if (membership?.role === "owner") {
+      panel = await loadPayoutPanel(actor, { kind: "organization", organizationId: business.id });
+      panelWho = { kind: "organization", organizationId: business.id, slug: business.slug };
+    }
   } catch {
     return <Alert tone="info">Your role in this business doesn&apos;t include money.</Alert>;
   }
@@ -46,11 +58,25 @@ export default async function BusinessMoneyPage({ params }: PageProps<"/business
           {money.commissionPercent > 0
             ? `When customers order from your shop, you get the price of your items less Deliverr's ${money.commissionPercent}% commission. The amounts below are what you receive.`
             : "When customers order from your shop, you get the full price of your items. Deliverr keeps only the delivery fee."}{" "}
-          Once an order is delivered, the money is in your balance and you can withdraw it to your bank.
+          Once an order is delivered, its earnings are assigned to the branch that fulfilled it. Authorized branch users can withdraw to that branch&apos;s bank account.
         </p>
       </div>
 
-      <PayoutPanel data={panel} who={{ kind: "organization", organizationId: business.id, slug: business.slug }} />
+      {panel && panelWho && <PayoutPanel data={panel} who={panelWho} canManageBank={canManageBranchBank || panelWho.kind === "organization"} />}
+
+      <section className="flex flex-col gap-2" aria-labelledby="outlet-balances-h">
+        <h2 id="outlet-balances-h" className="font-semibold">Outlet balances</h2>
+        <p className="text-sm text-fg-muted">{membership?.branchIds ? "Your assigned outlet" : "Balances across the business. Branch withdrawals are handled by each branch manager."}</p>
+        <ul className="flex flex-col divide-y divide-border rounded-[var(--radius-lg)] border border-border bg-bg text-sm">
+          {money.branchBalances.map((branch) => (
+            <li key={branch.branchId} className="flex items-center justify-between gap-3 p-3">
+              <span className="font-medium">{branch.branchName}</span>
+              <span className="font-bold tabular-nums">{format(fromDto(branch.owed))}</span>
+            </li>
+          ))}
+        </ul>
+        {membership?.branchIds === null && <p className="text-xs text-fg-muted">Total owed across outlets and any pre-branch legacy balance: {format(fromDto(money.owed))}</p>}
+      </section>
 
       <dl className="grid grid-cols-2 gap-3">
         <div className="flex flex-col gap-1 rounded-[var(--radius-md)] border border-border bg-bg p-4">

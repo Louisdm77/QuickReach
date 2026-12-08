@@ -7,7 +7,8 @@ import { AppError, ConflictError, ForbiddenError, NotFoundError, ValidationError
 import { logger } from "@/platform/logging";
 import { type CurrencyCode, format, money, type MoneyDto, toDto } from "@/platform/money";
 import { createTransferRecipient, initiateTransfer, listBanks, PaystackError, paystackConfigured, resolveAccount } from "@/platform/paystack";
-import { businessSalesAccount } from "./intents";
+import { branchSalesAccount, businessSalesAccount } from "./intents";
+import { assertWithdrawalPinUnchanged, verifyWithdrawalPinForAction } from "./withdrawal-pin";
 import { pendingRiderEarnings } from "./rider-pay";
 import { PAYSTACK_CLEARING, type AccountKey, postJournal, riderEarningsAccount } from "./ledger";
 
@@ -25,13 +26,13 @@ const log = logger.child({ module: "payments" });
 /** Smallest withdrawal, in kobo (₦1,000). */
 export const MIN_WITHDRAWAL_MINOR = 100_000n;
 
-export type PayoutOwner = { kind: "driver"; driverId: string } | { kind: "organization"; organizationId: string };
+export type PayoutOwner = { kind: "driver"; driverId: string } | { kind: "organization"; organizationId: string } | { kind: "branch"; organizationId: string; branchId: string };
 
 type OwnerRow = { account: AccountKey; currency: CurrencyCode; label: string };
 
 async function ownerInfo(sql: ReturnType<typeof db> | Tx, owner: PayoutOwner): Promise<OwnerRow> {
   if (owner.kind === "driver") {
-    const [row] = await sql<{ currency: string; name: string }[]>`
+    const [row] = await sql<{ currency: string; name: string }[]> `
       select co.currency_code as currency, u.display_name as name from fleet.drivers d
       join identity.users u on u.id = d.user_id
       join geo.cities c on c.id = d.home_city_id join geo.regions r on r.id = c.region_id join geo.countries co on co.code = r.country_code
@@ -39,26 +40,41 @@ async function ownerInfo(sql: ReturnType<typeof db> | Tx, owner: PayoutOwner): P
     if (!row) throw NotFoundError("rider");
     return { account: riderEarningsAccount(owner.driverId), currency: row.currency as CurrencyCode, label: row.name };
   }
-  const [row] = await sql<{ currency: string; name: string }[]>`
+  if (owner.kind === "branch") {
+    const [row] = await sql<{ currency: string; name: string }[]> `
+      select co.currency_code as currency, b.name as name
+      from org.vendor_branches b
+      join org.organizations o on o.id = b.organization_id
+      join geo.countries co on co.code = o.country_code
+      where b.id = ${owner.branchId} and b.organization_id = ${owner.organizationId}`;
+    if (!row) throw NotFoundError("branch");
+    return { account: branchSalesAccount(owner.branchId), currency: row.currency as CurrencyCode, label: row.name };
+  }
+  const [row] = await sql<{ currency: string; name: string }[]> `
     select co.currency_code as currency, o.display_name as name from org.organizations o join geo.countries co on co.code = o.country_code
     where o.id = ${owner.organizationId}`;
   if (!row) throw NotFoundError("organization");
   return { account: businessSalesAccount(owner.organizationId), currency: row.currency as CurrencyCode, label: row.name };
 }
-
 /** Only the rider themselves, or the business's owner, can manage its payouts. */
-function authorizeOwner(actor: Actor, owner: PayoutOwner): void {
+function authorizeOwner(actor: Actor, owner: PayoutOwner, permission: "payments.view" | "payout_accounts.manage" | "settlements.withdraw" = "payments.view"): void {
   if (owner.kind === "driver") {
     authorize(actor, "driver.earnings.view");
     if (actor.driverId !== owner.driverId) throw ForbiddenError("payout.not_yours");
     return;
   }
-  authorize(actor, "org.update", { organizationId: owner.organizationId });
+  if (owner.kind === "organization") {
+    authorize(actor, "org.update", { organizationId: owner.organizationId });
+    return;
+  }
+  authorize(actor, permission, { organizationId: owner.organizationId, branchId: owner.branchId });
 }
 
-/** `driver_id = …` or `organization_id = …` for this owner. */
+/** Filter payout records by their exact owner. */
 const ownedBy = (sql: ReturnType<typeof db> | Tx, owner: PayoutOwner) =>
-  owner.kind === "driver" ? sql`driver_id = ${owner.driverId}` : sql`organization_id = ${owner.organizationId}`;
+  owner.kind === "driver" ? sql`driver_id = ${owner.driverId}`
+    : owner.kind === "organization" ? sql`organization_id = ${owner.organizationId} and branch_id is null`
+      : sql`branch_id = ${owner.branchId} and organization_id = ${owner.organizationId}`;
 
 /** Withdrawable earnings owed to this rider or business (optionally locking the balance). */
 async function balanceOf(sql: ReturnType<typeof db> | Tx, info: OwnerRow, lock: boolean): Promise<bigint> {
@@ -93,7 +109,7 @@ export async function bankList(): Promise<{ name: string; code: string }[]> {
 export type PayoutAccountView = { bankName: string; last4: string; accountName: string };
 
 export async function getPayoutAccount(actor: Actor, owner: PayoutOwner): Promise<PayoutAccountView | null> {
-  authorizeOwner(actor, owner);
+  authorizeOwner(actor, owner, "payments.view");
   const sql = db();
   const [row] = await sql<{ bank_name: string; last4: string; account_name: string }[]>`
     select bank_name, account_last4 as last4, account_name from finance.payout_accounts
@@ -106,7 +122,7 @@ export async function getPayoutAccount(actor: Actor, owner: PayoutOwner): Promis
  * gives us the name on it; only the last 4 digits are kept.
  */
 export async function savePayoutAccount(actor: Actor, owner: PayoutOwner, input: { bankCode: string; accountNumber: string }, requestId: string): Promise<PayoutAccountView> {
-  authorizeOwner(actor, owner);
+  authorizeOwner(actor, owner, "payout_accounts.manage");
   if (!paystackConfigured()) throw new AppError("conflict", "payout.not_enabled", "Bank payouts aren't switched on yet.");
   const accountNumber = input.accountNumber.replace(/\s+/g, "");
   if (!/^\d{10}$/.test(accountNumber)) throw ValidationError("payout.account_number", "Enter your 10-digit account number.", [{ field: "accountNumber", issue: "10 digits." }]);
@@ -126,14 +142,14 @@ export async function savePayoutAccount(actor: Actor, owner: PayoutOwner, input:
   await withTransaction({ actorId: actor.userId, actorType: owner.kind === "driver" ? "driver" : "user", requestId }, async (tx) => {
     await tx`update finance.payout_accounts set is_default = false where ${ownedBy(tx, owner)} and is_default`;
     const [saved] = await tx<{ id: string }[]>`
-      insert into finance.payout_accounts (owner_type, organization_id, driver_id, provider, provider_recipient_code, bank_name, bank_code, account_last4, account_name, verified_at, is_default)
-      values (${owner.kind}, ${owner.kind === "organization" ? owner.organizationId : null}, ${owner.kind === "driver" ? owner.driverId : null}, 'paystack',
+      insert into finance.payout_accounts (owner_type, organization_id, driver_id, branch_id, provider, provider_recipient_code, bank_name, bank_code, account_last4, account_name, verified_at, is_default)
+      values (${owner.kind}, ${owner.kind === "organization" || owner.kind === "branch" ? owner.organizationId : null}, ${owner.kind === "driver" ? owner.driverId : null}, ${owner.kind === "branch" ? owner.branchId : null}, 'paystack',
               ${recipient.recipientCode}, ${recipient.bankName || bank.name}, ${bank.code}, ${accountNumber.slice(-4)}, ${accountName}, now(), true)
       on conflict (provider, provider_recipient_code) do update set is_default = true, verified_at = now()
       returning id`;
     await recordAudit(tx, {
       actorId: actor.userId,
-      organizationId: owner.kind === "organization" ? owner.organizationId : null,
+      organizationId: owner.kind === "organization" || owner.kind === "branch" ? owner.organizationId : null,
       action: "payout_account.saved",
       resourceType: "payout_account",
       resourceId: saved!.id,
@@ -148,7 +164,7 @@ export async function savePayoutAccount(actor: Actor, owner: PayoutOwner, input:
 export type WithdrawalView = { id: string; at: Date; amount: MoneyDto; status: "processing" | "paid" | "failed" | "reversed"; to: string | null; note: string | null };
 
 export async function listWithdrawals(actor: Actor, owner: PayoutOwner, limit = 20): Promise<WithdrawalView[]> {
-  authorizeOwner(actor, owner);
+  authorizeOwner(actor, owner, "payments.view");
   const sql = db();
   const rows = await sql<{ id: string; at: Date; amount: bigint; currency: string; status: string; bank: string | null; last4: string | null; note: string | null; provider: string }[]>`
     select p.id, coalesce(p.completed_at, p.created_at) as at, p.amount_minor as amount, p.currency, p.status, a.bank_name as bank, a.account_last4 as last4, p.note, p.provider
@@ -167,7 +183,7 @@ export async function listWithdrawals(actor: Actor, owner: PayoutOwner, limit = 
 
 /** Balance and what is on its way to the bank. */
 export async function payoutSummary(actor: Actor, owner: PayoutOwner): Promise<{ available: MoneyDto; pendingSettlement: MoneyDto; onTheWay: MoneyDto; minimum: MoneyDto }> {
-  authorizeOwner(actor, owner);
+  authorizeOwner(actor, owner, "payments.view");
   const sql = db();
   const info = await ownerInfo(sql, owner);
   const [available, [pending], pendingSettlement] = await Promise.all([
@@ -184,11 +200,11 @@ export async function payoutSummary(actor: Actor, owner: PayoutOwner): Promise<{
 }
 
 async function reverse(tx: Tx, payoutId: string, status: "failed" | "reversed", reason: string): Promise<void> {
-  const [p] = await tx<{ status: string; amount: bigint; currency: string; driver_id: string | null; organization_id: string | null }[]>`
-    select status, amount_minor as amount, currency, driver_id, organization_id from finance.payouts where id = ${payoutId} for update`;
+  const [p] = await tx<{ status: string; amount: bigint; currency: string; recipient_type: string; driver_id: string | null; organization_id: string | null; branch_id: string | null }[]>`
+    select status, amount_minor as amount, currency, recipient_type, driver_id, organization_id, branch_id from finance.payouts where id = ${payoutId} for update`;
   if (!p || p.status === "failed" || p.status === "reversed") return;
   await tx`update finance.payouts set status = ${status}, failure_reason = ${reason.slice(0, 300)} where id = ${payoutId}`;
-  const account = p.driver_id ? riderEarningsAccount(p.driver_id) : businessSalesAccount(p.organization_id!);
+  const account = p.recipient_type === "driver" ? riderEarningsAccount(p.driver_id!) : p.recipient_type === "branch" ? branchSalesAccount(p.branch_id!) : businessSalesAccount(p.organization_id!);
   const c = p.currency as CurrencyCode;
   // The money goes back to their balance.
   await postJournal(tx, {
@@ -216,11 +232,13 @@ async function markPaid(tx: Tx, payoutId: string): Promise<void> {
  * Sends money to the saved bank account. One withdrawal at a time; at least
  * ₦1,000; at most what is owed. Returns once Paystack has accepted it.
  */
-export async function withdraw(actor: Actor, owner: PayoutOwner, amountMinor: bigint, requestId: string): Promise<WithdrawalView["status"]> {
-  authorizeOwner(actor, owner);
+export async function withdraw(actor: Actor, owner: PayoutOwner, amountMinor: bigint, pin: string, requestId: string): Promise<WithdrawalView["status"]> {
+  authorizeOwner(actor, owner, "settlements.withdraw");
   if (!paystackConfigured()) throw new AppError("conflict", "payout.not_enabled", "Bank payouts aren't switched on yet.");
+  const verifiedPinAt = await verifyWithdrawalPinForAction(actor, pin, requestId);
   const actorType = owner.kind === "driver" ? "driver" : "user";
   const prepared = await withTransaction({ actorId: actor.userId, actorType, requestId }, async (tx) => {
+    await assertWithdrawalPinUnchanged(tx, actor.userId, verifiedPinAt);
     const info = await ownerInfo(tx, owner);
     // Lock the balance first: two taps can't withdraw the same money twice.
     const available = await balanceOf(tx, info, true);
@@ -235,12 +253,12 @@ export async function withdraw(actor: Actor, owner: PayoutOwner, amountMinor: bi
 
     const reference = `qr-wd-${randomUUID().replaceAll("-", "")}`;
     const [payout] = await tx<{ id: string }[]>`
-      insert into finance.payouts (recipient_type, organization_id, driver_id, payout_account_id, currency, amount_minor, provider, provider_transfer_reference, idempotency_key, status, recorded_by)
-      values (${owner.kind}, ${owner.kind === "organization" ? owner.organizationId : null}, ${owner.kind === "driver" ? owner.driverId : null}, ${account.id},
+      insert into finance.payouts (recipient_type, organization_id, driver_id, branch_id, payout_account_id, currency, amount_minor, provider, provider_transfer_reference, idempotency_key, status, recorded_by)
+      values (${owner.kind}, ${owner.kind === "organization" || owner.kind === "branch" ? owner.organizationId : null}, ${owner.kind === "driver" ? owner.driverId : null}, ${owner.kind === "branch" ? owner.branchId : null}, ${account.id},
               ${info.currency}, ${amountMinor}, 'paystack', ${reference}, ${reference}, 'processing', ${actor.userId})
       returning id`;
     await postJournal(tx, {
-      kind: owner.kind === "driver" ? "rider_payout" : "business_payout",
+      kind: owner.kind === "driver" ? "rider_payout" : owner.kind === "branch" ? "branch_payout" : "business_payout",
       referenceType: "payout",
       referenceId: payout!.id,
       idempotencyKey: `withdrawal:${payout!.id}`,
@@ -253,7 +271,7 @@ export async function withdraw(actor: Actor, owner: PayoutOwner, amountMinor: bi
     });
     await recordAudit(tx, {
       actorId: actor.userId,
-      organizationId: owner.kind === "organization" ? owner.organizationId : null,
+      organizationId: owner.kind === "organization" || owner.kind === "branch" ? owner.organizationId : null,
       action: "payout.withdrawal_started",
       resourceType: "payout",
       resourceId: payout!.id,
@@ -306,11 +324,12 @@ export type OpenWithdrawal = { id: string; at: Date; who: string; kind: "rider" 
 export async function listRecentWithdrawals(actor: Actor): Promise<OpenWithdrawal[]> {
   authorize(actor, "settlements.view");
   const rows = await db()<{ id: string; at: Date; who: string; kind: "rider" | "business"; amount: bigint; currency: string; status: string; failure: string | null }[]>`
-    select p.id, p.created_at as at, coalesce(u.display_name, o.display_name, 'Unknown') as who,
+    select p.id, p.created_at as at, coalesce(u.display_name, case when p.branch_id is not null then o.display_name || ' — ' || b.name else o.display_name end, 'Unknown') as who,
            case when p.driver_id is not null then 'rider' else 'business' end as kind, p.amount_minor as amount, p.currency, p.status, p.failure_reason as failure
     from finance.payouts p
     left join fleet.drivers d on d.id = p.driver_id left join identity.users u on u.id = d.user_id
     left join org.organizations o on o.id = p.organization_id and p.driver_id is null
+    left join org.vendor_branches b on b.id = p.branch_id
     where p.provider = 'paystack' and (p.status in ('pending', 'processing') or (p.status in ('failed', 'reversed') and p.created_at > now() - interval '14 days'))
     order by p.created_at desc limit 50`;
   return rows.map((r) => ({ id: r.id, at: r.at, who: r.who, kind: r.kind, amount: toDto(money(r.amount, r.currency as CurrencyCode)), status: r.status, failure: r.failure }));
