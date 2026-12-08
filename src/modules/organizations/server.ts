@@ -4,6 +4,7 @@ export {
   addBusinessStaff,
   getBusinessOverview,
   listBusinessApplications,
+  listBusinessStaff,
   listMyBusinesses,
   listVendorTypes,
   registerBusiness,
