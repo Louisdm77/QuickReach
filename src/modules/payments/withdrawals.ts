@@ -225,11 +225,13 @@ async function markPaid(tx: Tx, payoutId: string): Promise<void> {
  * Sends money to the saved bank account. One withdrawal at a time; at least
  * ₦1,000; at most what is owed. Returns once Paystack has accepted it.
  */
-export async function withdraw(actor: Actor, owner: PayoutOwner, amountMinor: bigint, requestId: string): Promise<WithdrawalView["status"]> {
+export async function withdraw(actor: Actor, owner: PayoutOwner, amountMinor: bigint, pin: string, requestId: string): Promise<WithdrawalView["status"]> {
   authorizeOwner(actor, owner, "settlements.withdraw");
   if (!paystackConfigured()) throw new AppError("conflict", "payout.not_enabled", "Bank payouts aren't switched on yet.");
+  const verifiedPinAt = await verifyWithdrawalPinForAction(actor, pin, requestId);
   const actorType = owner.kind === "driver" ? "driver" : "user";
   const prepared = await withTransaction({ actorId: actor.userId, actorType, requestId }, async (tx) => {
+    await assertWithdrawalPinUnchanged(tx, actor.userId, verifiedPinAt);
     const info = await ownerInfo(tx, owner);
     // Lock the balance first: two taps can't withdraw the same money twice.
     const available = await balanceOf(tx, info, true);
@@ -244,12 +246,12 @@ export async function withdraw(actor: Actor, owner: PayoutOwner, amountMinor: bi
 
     const reference = `qr-wd-${randomUUID().replaceAll("-", "")}`;
     const [payout] = await tx<{ id: string }[]>`
-      insert into finance.payouts (recipient_type, organization_id, driver_id, payout_account_id, currency, amount_minor, provider, provider_transfer_reference, idempotency_key, status, recorded_by)
-      values (${owner.kind}, ${owner.kind === "organization" ? owner.organizationId : null}, ${owner.kind === "driver" ? owner.driverId : null}, ${account.id},
+      insert into finance.payouts (recipient_type, organization_id, driver_id, branch_id, payout_account_id, currency, amount_minor, provider, provider_transfer_reference, idempotency_key, status, recorded_by)
+      values (${owner.kind}, ${owner.kind === "organization" || owner.kind === "branch" ? owner.organizationId : null}, ${owner.kind === "driver" ? owner.driverId : null}, ${owner.kind === "branch" ? owner.branchId : null}, ${account.id},
               ${info.currency}, ${amountMinor}, 'paystack', ${reference}, ${reference}, 'processing', ${actor.userId})
       returning id`;
     await postJournal(tx, {
-      kind: owner.kind === "driver" ? "rider_payout" : "business_payout",
+      kind: owner.kind === "driver" ? "rider_payout" : owner.kind === "branch" ? "branch_payout" : "business_payout",
       referenceType: "payout",
       referenceId: payout!.id,
       idempotencyKey: `withdrawal:${payout!.id}`,
@@ -262,7 +264,7 @@ export async function withdraw(actor: Actor, owner: PayoutOwner, amountMinor: bi
     });
     await recordAudit(tx, {
       actorId: actor.userId,
-      organizationId: owner.kind === "organization" ? owner.organizationId : null,
+      organizationId: owner.kind === "organization" || owner.kind === "branch" ? owner.organizationId : null,
       action: "payout.withdrawal_started",
       resourceType: "payout",
       resourceId: payout!.id,
