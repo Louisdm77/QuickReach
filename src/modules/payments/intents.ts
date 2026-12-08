@@ -17,6 +17,7 @@ const ORDERS_HELD: AccountKey = { ownerType: "platform", ownerId: null, purpose:
 /** Deliverr's commission on shop sales, earned when the order is delivered. */
 const COMMISSION_REVENUE: AccountKey = { ownerType: "platform", ownerId: null, purpose: "shop_commission", kind: "revenue" };
 export const businessSalesAccount = (organizationId: string): AccountKey => ({ ownerType: "organization", ownerId: organizationId, purpose: "sales_payable", kind: "liability" });
+export const branchSalesAccount = (branchId: string): AccountKey => ({ ownerType: "branch", ownerId: branchId, purpose: "sales_payable", kind: "liability" });
 
 export type IntentRow = {
   id: string;
@@ -95,6 +96,9 @@ export async function orderCommission(tx: Tx, orderId: string): Promise<{ items:
  */
 export async function recordOrderFulfilled(tx: Tx, input: { orderId: string; organizationId: string; currency: string }): Promise<void> {
   const { items, commission } = await orderCommission(tx, input.orderId);
+  const [order] = await tx<{ branch_id: string }[]>`
+    select branch_id from commerce.orders where id = ${input.orderId} and organization_id = ${input.organizationId}`;
+  if (!order) throw NotFoundError("order");
   const c = input.currency as CurrencyCode;
   await postJournal(tx, {
     kind: "order_fulfilled",
@@ -103,7 +107,7 @@ export async function recordOrderFulfilled(tx: Tx, input: { orderId: string; org
     idempotencyKey: `order_fulfilled:${input.orderId}`,
     entries: [
       { account: ORDERS_HELD, amount: money(items, c) },
-      { account: businessSalesAccount(input.organizationId), amount: money(-(items - commission), c) },
+      { account: branchSalesAccount(order.branch_id), amount: money(-(items - commission), c) },
       { account: COMMISSION_REVENUE, amount: money(-commission, c) },
     ],
   });
