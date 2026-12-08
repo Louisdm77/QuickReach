@@ -31,7 +31,7 @@ export default async function BusinessMoneyPage({ params }: PageProps<"/business
     throw error;
   });
   let money;
-  let panel = null;
+  let panel: Awaited<ReturnType<typeof loadPayoutPanel>> | null = null;
   let panelWho: { kind: "organization"; organizationId: string; slug: string } | { kind: "branch"; organizationId: string; branchId: string; slug: string } | null = null;
   let canManageBranchBank = false;
   const membership = actor.memberships.find((m) => m.organizationId === business.id);
