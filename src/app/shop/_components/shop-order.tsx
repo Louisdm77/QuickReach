@@ -185,12 +185,12 @@ export function ShopOrder({
               error={e?.recipientName}
             />
             <Field
-              label="Their phone number"
+              label="Recipient’s phone number"
               name="recipientPhone"
               type="tel"
               required
               autoComplete="tel"
-              hint="The rider calls this number on arrival."
+              hint="Enter the phone number of the person receiving the order. The rider will call this number on arrival."
               defaultValue={v?.recipientPhone ?? defaultPhone}
               error={e?.recipientPhone}
             />
@@ -227,9 +227,11 @@ export function ShopOrder({
               error={e?.latitude ?? e?.longitude}
               area={area}
               pickup={pickup}
+              gpsFirst
+              gpsActionLabel="Confirm my location"
               defaultValue={home ? { latitude: home.latitude, longitude: home.longitude, accuracyM: home.accuracyM } : null}
-              intro="Search your address or a landmark near you, then check the pin is on the right place."
-              gpsHint="Use this if you are at the delivery address now."
+              intro="Your saved home address is preselected when available. Confirm your current location or search for a different delivery address, then check the pin is on the right place."
+              gpsHint="Only confirm this if you are at the recipient’s delivery address now."
             />
             <Field
               label={`Note for ${shopName} (optional)`}
