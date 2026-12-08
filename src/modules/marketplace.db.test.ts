@@ -181,6 +181,24 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect((await orgs.listBusinessStaff(owner, orgId)).some((m) => m.id === member.id)).toBe(false);
   });
 
+  it("assigns business managers access to all branches without a branch scope", async () => {
+    const orgs = await import("@/modules/organizations/server");
+    const managerUserId = await makeUser("teammanager");
+    const [managerEmail] = await sql<{ email: string }[]>\`select email::text as email from identity.users where id = ${managerUserId}\`;
+    const ownerWithRecentMfa: Actor = { ...owner, mfaVerifiedAt: new Date() };
+    await orgs.addBusinessStaff(ownerWithRecentMfa, orgId, {
+      email: managerEmail!.email,
+      role: "manager",
+    }, "req");
+    const members = await orgs.listBusinessStaff(owner, orgId);
+    const manager = members.find((m) => m.email === managerEmail!.email);
+    expect(manager).toMatchObject({ role: "manager", branchId: null, branchName: "All branches" });
+    const actor = await import("@/modules/identity/actor-repository");
+    const rows = await actor.loadActorRows(managerUserId);
+    expect(rows.memberships.some((m) => m.organizationId === orgId && m.role === "manager" && m.allBranches)).toBe(true);
+    await orgs.removeBusinessStaff(ownerWithRecentMfa, orgId, manager!.id, "req");
+  });
+
   it("keeps one role per account", async () => {
     await expect(orders.becomeCustomer(owner.userId, "req")).rejects.toThrow(/business account/);
     await expect(orders.quoteOrder(owner, checkout(), "req")).rejects.toThrow();
