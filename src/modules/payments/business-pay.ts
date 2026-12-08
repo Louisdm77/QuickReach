@@ -77,7 +77,7 @@ export type BusinessEarnings = {
 export async function getBusinessEarnings(actor: Actor, organizationId: string): Promise<BusinessEarnings> {
   const membership = actor.memberships.find((m) => m.organizationId === organizationId);
   const branchIds = membership?.branchIds ?? null;
-  authorize(actor, "payments.view", { organizationId, branchId: branchIds?.length === 1 ? branchIds[0] : null });
+  authorize(actor, "payments.view", { organizationId, branchId: branchIds ? branchIds[0] ?? null : null });
   const sql = db();
   const currency = await currencyOf(sql, organizationId);
   const [owed, commissionBps, pending, week, branchBalances, sales, payouts] = await Promise.all([
