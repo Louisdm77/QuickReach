@@ -20,7 +20,7 @@ import { edges, type MachineDef } from "@/platform/state-machine";
  * exactly the same rules. `npm run db:generate-reference` writes it to the
  * migration; a unit test fails if the committed migration is out of date.
  */
-export const REFERENCE_MIGRATION_FILE = "supabase/migrations/20261204000100_account_suspension_permission.sql";
+export const REFERENCE_MIGRATION_FILE = "supabase/migrations/20261204064615_account_suspension_permission.sql";
 
 const q = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
