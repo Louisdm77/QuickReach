@@ -248,13 +248,18 @@ export type BusinessStaffMember = {
   branchId: string | null;
   branchName: string;
   createdAt: Date;
+  canWithdraw: boolean;
 };
 
 export async function listBusinessStaff(actor: Actor, organizationId: string): Promise<BusinessStaffMember[]> {
   authorize(actor, "members.view", { organizationId });
   const rows = await db()<BusinessStaffMember[]>`
     select m.id, u.display_name as name, u.email::text as email, m.role_code as role,
-           s.branch_id as "branchId", coalesce(b.name, 'All branches') as "branchName", m.created_at as "createdAt"
+           s.branch_id as "branchId", coalesce(b.name, 'All branches') as "branchName", m.created_at as "createdAt",
+           (m.role_code = 'branch_manager' or exists (
+             select 1 from org.member_permission_grants g
+             where g.member_id = m.id and g.permission_code = 'settlements.withdraw' and g.revoked_at is null
+           )) as "canWithdraw"
     from org.organization_members m
     join identity.users u on u.id = m.user_id
     left join org.member_branch_scopes s on s.member_id = m.id
@@ -343,6 +348,47 @@ export async function removeBusinessStaff(actor: Actor, organizationId: string, 
       actorId: actor.userId, organizationId, action: "business.staff_removed",
       resourceType: "organization_member", resourceId: memberId,
       after: { userId: member.user_id, role: member.role_code },
+    });
+  });
+}
+
+/** Owner-controlled withdrawal access for ordinary branch staff. */
+export async function setBusinessStaffWithdrawalPermission(
+  actor: Actor,
+  organizationId: string,
+  memberId: string,
+  allowed: boolean,
+  requestId: string,
+): Promise<void> {
+  authorize(actor, "members.manage", { organizationId });
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const [member] = await tx<{ role_code: string; user_id: string }[]>`
+      select role_code, user_id from org.organization_members
+      where id = ${memberId} and organization_id = ${organizationId} and status = 'active' for update`;
+    if (!member || member.role_code !== "staff") {
+      throw NotFoundError("branch staff member");
+    }
+    if (allowed) {
+      await tx`
+        insert into org.member_permission_grants (member_id, permission_code, granted_by)
+        values
+          (${memberId}, 'payments.view', ${actor.userId}),
+          (${memberId}, 'settlements.withdraw', ${actor.userId})
+        on conflict (member_id, permission_code)
+        do update set granted_by = excluded.granted_by, revoked_at = null`;
+    } else {
+      await tx`
+        update org.member_permission_grants
+        set revoked_at = now()
+        where member_id = ${memberId}
+          and permission_code in ('payments.view', 'settlements.withdraw')
+          and revoked_at is null`;
+    }
+    await recordAudit(tx, {
+      actorId: actor.userId, organizationId,
+      action: "business.staff_withdrawal_permission_updated",
+      resourceType: "organization_member", resourceId: memberId,
+      after: { userId: member.user_id, canWithdraw: allowed },
     });
   });
 }
