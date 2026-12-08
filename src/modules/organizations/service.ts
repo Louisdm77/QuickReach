@@ -332,7 +332,7 @@ export async function removeBusinessStaff(actor: Actor, organizationId: string, 
     if (!member || !["branch_manager", "staff"].includes(member.role_code)) {
       throw NotFoundError("branch staff member");
     }
-    await tx\`update org.organization_members set status = 'revoked' where id = ${memberId}`;
+    await tx\`update org.organization_members set status = 'removed' where id = ${memberId}`;
     await recordAudit(tx, {
       actorId: actor.userId, organizationId, action: "business.staff_removed",
       resourceType: "organization_member", resourceId: memberId,
