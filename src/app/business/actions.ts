@@ -69,20 +69,20 @@ export async function addBusinessStaffAction(organizationId: string, slug: strin
   const actor = await getActor();
   if (!actor) return { error: "Please sign in again." };
   const values = { email: formText(form, "email"), role: formText(form, "role"), branchId: formText(form, "branchId") };
-  if (!["branch_manager", "staff"].includes(values.role)) return { error: "Choose a valid staff role.", values };
-  if (!values.branchId) return { error: "Choose a branch.", values };
+  if (!["manager", "branch_manager", "staff"].includes(values.role)) return { error: "Choose a valid team role.", values };
+  if (values.role !== "manager" && !values.branchId) return { error: "Choose a branch for this team member.", values };
   try {
     await addBusinessStaff(actor, organizationId, {
       email: values.email,
-      role: values.role as "branch_manager" | "staff",
-      branchId: values.branchId,
+      role: values.role as "manager" | "branch_manager" | "staff",
+      branchId: values.branchId || undefined,
     }, await currentRequestId());
   } catch (error) {
     return errorToFormState(error, { operation: "add_business_staff", values });
   }
   revalidatePath(`/business/${slug}/team`);
   revalidatePath(`/business/${slug}`, "layout");
-  return { ok: true, message: "Staff member added to the selected branch." };
+  return { ok: true, message: values.role === "manager" ? "Business manager added with access to all branches." : "Team member added to the selected branch." };
 }
 
 export async function removeBusinessStaffAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
