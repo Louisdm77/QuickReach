@@ -157,15 +157,19 @@ export async function listBusinessBalances(actor: Actor): Promise<BusinessBalanc
                      join finance.ledger_accounts a on a.id = bal.account_id
                      join org.vendor_branches vb on vb.id = a.owner_id
                      where a.owner_type = 'branch' and vb.organization_id = o.id
-                       and a.purpose = 'sales_payable' and a.currency = co.currency_code), 0)::bigint as branch_owed,
-           (select count(*)::int from commerce.orders x where x.organization_id = o.id and x.status = 'fulfilled'
-              and x.status_changed_at >= date_trunc('week', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos') as week,
-           (select max(p.completed_at) from finance.payouts p where p.organization_id = o.id and p.status = 'paid') as last_paid,
+                       and a.purpose = 'sales_payable' and a.currency = co.currency_code
+                       and (${scope === "all"} or vb.city_id = any(${sql.array(scope === "all" ? [] : scope)}::uuid[]))), 0)::bigint as branch_owed,
+           (select count(*)::int from commerce.orders x join org.vendor_branches xb on xb.id = x.branch_id where x.organization_id = o.id and x.status = 'fulfilled'
+              and x.status_changed_at >= date_trunc('week', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos'
+              and (${scope === "all"} or xb.city_id = any(${sql.array(scope === "all" ? [] : scope)}::uuid[]))) as week,
+           (select max(p.completed_at) from finance.payouts p where p.organization_id = o.id and p.status = 'paid'
+              and (${scope === "all"} or p.branch_id is null or exists (select 1 from org.vendor_branches pb where pb.id = p.branch_id and pb.city_id = any(${sql.array(scope === "all" ? [] : scope)}::uuid[])))) as last_paid,
            (select a.bank_name || ' ••••' || a.account_last4 from finance.payout_accounts a where a.organization_id = o.id and a.owner_type = 'organization' and a.is_default) as bank,
            (select sum(p.amount_minor)::bigint from finance.payouts p where p.organization_id = o.id and p.status in ('pending', 'processing')) as withdrawing
     from org.organizations o
     join geo.countries co on co.code = o.country_code
-    join lateral (select b.city_id from org.vendor_branches b where b.organization_id = o.id order by b.created_at limit 1) b on true
+    join lateral (select b.city_id from org.vendor_branches b where b.organization_id = o.id
+      and (${scope === "all"} or b.city_id = any(${sql.array(scope === "all" ? [] : scope)}::uuid[])) order by b.created_at limit 1) b on true
     join geo.cities c on c.id = b.city_id
     where (${scope === "all"} or b.city_id = any(${sql.array(scope === "all" ? [] : scope)}::uuid[]))
       and exists (select 1 from finance.ledger_accounts a left join org.vendor_branches vb on a.owner_type = 'branch' and a.owner_id = vb.id where a.purpose = 'sales_payable' and ((a.owner_type = 'organization' and a.owner_id = o.id) or (a.owner_type = 'branch' and vb.organization_id = o.id)))
