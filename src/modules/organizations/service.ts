@@ -244,95 +244,101 @@ export type BusinessStaffMember = {
   id: string;
   name: string;
   email: string | null;
-  role: "branch_manager" | "staff";
-  branchId: string;
+  role: "manager" | "branch_manager" | "staff";
+  branchId: string | null;
   branchName: string;
   createdAt: Date;
 };
 
 export async function listBusinessStaff(actor: Actor, organizationId: string): Promise<BusinessStaffMember[]> {
   authorize(actor, "members.view", { organizationId });
-  const rows = await db()<BusinessStaffMember[]>`
+  const rows = await db()<BusinessStaffMember[]>\`
     select m.id, u.display_name as name, u.email::text as email, m.role_code as role,
-           s.branch_id as "branchId", b.name as "branchName", m.created_at as "createdAt"
+           s.branch_id as "branchId", coalesce(b.name, 'All branches') as "branchName", m.created_at as "createdAt"
     from org.organization_members m
     join identity.users u on u.id = m.user_id
-    join org.member_branch_scopes s on s.member_id = m.id
-    join org.vendor_branches b on b.id = s.branch_id
+    left join org.member_branch_scopes s on s.member_id = m.id
+    left join org.vendor_branches b on b.id = s.branch_id
     where m.organization_id = ${organizationId} and m.status = 'active'
-      and m.role_code in ('branch_manager', 'staff') and not m.all_branches
-    order by b.name, u.display_name`;
+      and (m.role_code = 'manager' and m.all_branches
+        or m.role_code in ('branch_manager', 'staff') and not m.all_branches)
+    order by case when m.role_code = 'manager' then 0 else 1 end, b.name, u.display_name\`;
   return [...rows];
 }
 
-/** Add an existing, email-verified QuickReach account to exactly one branch. */
+/** Add an existing verified account as an all-branch business manager or to one branch. */
 export async function addBusinessStaff(
   actor: Actor,
   organizationId: string,
-  input: { email: string; role: "branch_manager" | "staff"; branchId: string },
+  input: { email: string; role: "manager" | "branch_manager" | "staff"; branchId?: string },
   requestId: string,
 ): Promise<void> {
   authorize(actor, "members.manage", { organizationId });
   const email = input.email.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
     throw ValidationError("member.email_invalid", "Enter a valid account email address.");
   }
-  if (!["branch_manager", "staff"].includes(input.role)) {
-    throw ValidationError("member.role_invalid", "Choose a branch manager or staff role.");
+  if (!["manager", "branch_manager", "staff"].includes(input.role)) {
+    throw ValidationError("member.role_invalid", "Choose a business manager, branch manager or staff role.");
   }
   await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
-    const [branch] = await tx<{ id: string }[]>`
-      select id from org.vendor_branches
-      where id = ${input.branchId} and organization_id = ${organizationId} and is_active for update`;
-    if (!branch) throw ValidationError("member.branch_invalid", "Choose an active branch belonging to this business.");
-    const [user] = await tx<{ id: string; status: string; email_verified_at: Date | null }[]>`
+    let branch: { id: string } | undefined;
+    if (input.role !== "manager") {
+      if (!input.branchId) throw ValidationError("member.branch_required", "Choose a branch for this person.");
+      const [found] = await tx<{ id: string }[]>\`
+        select id from org.vendor_branches
+        where id = ${input.branchId} and organization_id = ${organizationId} and is_active for update\`;
+      if (!found) throw ValidationError("member.branch_invalid", "Choose an active branch belonging to this business.");
+      branch = found;
+    }
+    const [user] = await tx<{ id: string; status: string; email_verified_at: Date | null }[]>\`
       select id, status, email_verified_at from identity.users
-      where lower(email::text) = ${email} for share`;
+      where lower(email::text) = ${email} for share\`;
     if (!user || user.status !== "active" || !user.email_verified_at) {
       throw ValidationError("member.account_not_ready", "That email must belong to an active, email-verified QuickReach account. Ask the person to create and verify their account first.");
     }
-    const [existing] = await tx<{ id: string; role_code: string; status: string }[]>`
+    const [existing] = await tx<{ id: string; role_code: string; status: string }[]>\`
       select id, role_code, status from org.organization_members
-      where organization_id = ${organizationId} and user_id = ${user.id} for update`;
+      where organization_id = ${organizationId} and user_id = ${user.id} for update\`;
     if (existing?.status === "active") {
       throw ConflictError("member.already_added", "This person already has an active role in this business.");
     }
     let memberId: string;
     if (existing) {
-      if (existing.role_code === "owner" || existing.role_code === "manager") throw ConflictError("member.owner_protected", "A business owner or manager cannot be reassigned as branch staff.");
-      const [updated] = await tx<{ id: string }[]>`
+      if (existing.role_code === "owner") throw ConflictError("member.owner_protected", "A business owner cannot be reassigned as staff.");
+      const [updated] = await tx<{ id: string }[]>\`
         update org.organization_members
-        set role_code = ${input.role}, all_branches = false, status = 'active', invited_by = ${actor.userId}
-        where id = ${existing.id} returning id`;
+        set role_code = ${input.role}, all_branches = ${input.role === "manager"}, status = 'active', invited_by = ${actor.userId}
+        where id = ${existing.id} returning id\`;
       memberId = updated!.id;
-      await tx`delete from org.member_branch_scopes where member_id = ${memberId}`;
+      await tx\`delete from org.member_branch_scopes where member_id = ${memberId}\`;
     } else {
-      const [created] = await tx<{ id: string }[]>`
+      const [created] = await tx<{ id: string }[]>\`
         insert into org.organization_members (organization_id, user_id, role_code, all_branches, status, invited_by)
-        values (${organizationId}, ${user.id}, ${input.role}, false, 'active', ${actor.userId})
-        returning id`;
+        values (${organizationId}, ${user.id}, ${input.role}, ${input.role === "manager"}, 'active', ${actor.userId})
+        returning id\`;
       memberId = created!.id;
     }
-    await tx`insert into org.member_branch_scopes (member_id, branch_id) values (${memberId}, ${branch.id})`;
+    if (branch) await tx\`insert into org.member_branch_scopes (member_id, branch_id) values (${memberId}, ${branch.id})\`;
     await recordAudit(tx, {
       actorId: actor.userId, organizationId, action: "business.staff_added",
       resourceType: "organization_member", resourceId: memberId,
-      after: { email, role: input.role, branchId: branch.id },
+      after: { email, role: input.role, branchId: branch?.id ?? null },
     });
   });
 }
 
-/** Revoke only a branch staff/manager membership; owner and business manager accounts are protected. */
+/** Revoke a business manager, branch manager or staff membership without deleting their personal account. */
 export async function removeBusinessStaff(actor: Actor, organizationId: string, memberId: string, requestId: string): Promise<void> {
   authorize(actor, "members.manage", { organizationId });
   await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
-    const [member] = await tx<{ role_code: string; user_id: string }[]>`
+    const [member] = await tx<{ role_code: string; user_id: string }[]>\`
       select role_code, user_id from org.organization_members
-      where id = ${memberId} and organization_id = ${organizationId} and status = 'active' for update`;
-    if (!member || !["branch_manager", "staff"].includes(member.role_code)) {
-      throw NotFoundError("branch staff member");
+      where id = ${memberId} and organization_id = ${organizationId} and status = 'active' for update\`;
+    if (!member || !["manager", "branch_manager", "staff"].includes(member.role_code)) {
+      throw NotFoundError("business team member");
     }
-    await tx`update org.organization_members set status = 'removed' where id = ${memberId}`;
+    await tx\`update org.organization_members set status = 'removed' where id = ${memberId}\`;
     await recordAudit(tx, {
       actorId: actor.userId, organizationId, action: "business.staff_removed",
       resourceType: "organization_member", resourceId: memberId,
