@@ -8,4 +8,4 @@ export {
   reviewDecisionSchema,
   slugify,
 } from "./validation";
-export type { BusinessApplication, BusinessOverview, MyBusiness, VendorTypeOption } from "./service";
+export type { BusinessApplication, BusinessOverview, BusinessStaffMember, MyBusiness, VendorTypeOption } from "./service";
