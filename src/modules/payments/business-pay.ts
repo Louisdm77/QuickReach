@@ -155,7 +155,7 @@ export async function listBusinessBalances(actor: Actor): Promise<BusinessBalanc
            (select count(*)::int from commerce.orders x where x.organization_id = o.id and x.status = 'fulfilled'
               and x.status_changed_at >= date_trunc('week', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos') as week,
            (select max(p.completed_at) from finance.payouts p where p.organization_id = o.id and p.status = 'paid') as last_paid,
-           (select a.bank_name || ' ••••' || a.account_last4 from finance.payout_accounts a where a.organization_id = o.id and a.is_default) as bank,
+           (select a.bank_name || ' ••••' || a.account_last4 from finance.payout_accounts a where a.organization_id = o.id and a.owner_type = 'organization' and a.is_default) as bank,
            (select sum(p.amount_minor)::bigint from finance.payouts p where p.organization_id = o.id and p.status in ('pending', 'processing')) as withdrawing
     from org.organizations o
     join geo.countries co on co.code = o.country_code
