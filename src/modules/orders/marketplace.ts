@@ -639,7 +639,7 @@ export async function rejectOrder(actor: Actor, organizationId: string, referenc
   const why = reason.trim();
   if (why.length < 3 || why.length > 300) throw ValidationError("order.reason_required", "Tell the customer why (for example: out of stock).", [{ field: "reason", issue: "Required." }]);
   const refund = await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
-    const o = await lockShopOrder(tx, organizationId, reference);
+    const o = await lockShopOrder(tx, actor, "orders.cancel", organizationId, reference);
     if (o.status === "cancelled") return null;
     if (!["pending", "confirmed", "preparing"].includes(o.status)) {
       throw ConflictError("order.cannot_reject", "A rider is already on this order. Call Deliverr if something is wrong.");
@@ -662,7 +662,7 @@ export async function rejectOrder(actor: Actor, organizationId: string, referenc
 /** The order is packed: send a rider. */
 export async function markOrderReady(actor: Actor, organizationId: string, reference: string, requestId: string): Promise<{ deliveryReference: string }> {
   return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
-    const o = await lockShopOrder(tx, organizationId, reference);
+    const o = await lockShopOrder(tx, actor, "orders.update_status", organizationId, reference);
     if (o.status !== "confirmed" && o.status !== "preparing" && o.status !== "ready") throw ConflictError("order.cannot_ready", "Accept the order first.");
     const [f] = await tx<{ id: string; status: string }[]>`select id, status from commerce.fulfillments where order_id = ${o.id} and status <> 'cancelled' order by created_at desc limit 1 for update`;
     if (!f) throw ConflictError("order.cannot_ready", "Accept the order first.");
