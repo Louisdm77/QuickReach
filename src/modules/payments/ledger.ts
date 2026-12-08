@@ -10,7 +10,7 @@ import type { Money } from "@/platform/money";
  *   liability / revenue accounts grow with credits (their balances are negative).
  */
 export type AccountKey = {
-  ownerType: "platform" | "organization" | "driver" | "provider" | "customer";
+  ownerType: "platform" | "organization" | "branch" | "driver" | "provider" | "customer";
   ownerId: string | null;
   purpose: string;
   kind: "asset" | "liability" | "revenue" | "expense";
