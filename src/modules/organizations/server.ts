@@ -1,6 +1,7 @@
 // Server-only entry point: business registration, member views, staff review.
 export {
   addBranch,
+  addBusinessStaff,
   getBusinessOverview,
   listBusinessApplications,
   listMyBusinesses,
