@@ -91,7 +91,7 @@ describe.skipIf(!url)("actor loading (database)", () => {
     const { buildActor } = await import("@/modules/identity");
     const staff = buildActor(await loadActorRows("00000000-0000-4000-8000-0000000000a2"), null);
     expect(staff.memberships).toEqual([
-      { organizationId: "00000000-0000-4000-8000-000000000a00", role: "staff", branchIds: ["00000000-0000-4000-8000-000000000ab1"] },
+      { organizationId: "00000000-0000-4000-8000-000000000a00", role: "staff", branchIds: ["00000000-0000-4000-8000-000000000ab1"], grantedPermissions: [] },
     ]);
     const owner = buildActor(await loadActorRows("00000000-0000-4000-8000-0000000000a1"), null);
     expect(owner.memberships[0]?.branchIds).toBeNull();
