@@ -193,11 +193,11 @@ export async function payoutSummary(actor: Actor, owner: PayoutOwner): Promise<{
 }
 
 async function reverse(tx: Tx, payoutId: string, status: "failed" | "reversed", reason: string): Promise<void> {
-  const [p] = await tx<{ status: string; amount: bigint; currency: string; driver_id: string | null; organization_id: string | null }[]>`
-    select status, amount_minor as amount, currency, driver_id, organization_id from finance.payouts where id = ${payoutId} for update`;
+  const [p] = await tx<{ status: string; amount: bigint; currency: string; recipient_type: string; driver_id: string | null; organization_id: string | null; branch_id: string | null }[]>`
+    select status, amount_minor as amount, currency, recipient_type, driver_id, organization_id, branch_id from finance.payouts where id = ${payoutId} for update`;
   if (!p || p.status === "failed" || p.status === "reversed") return;
   await tx`update finance.payouts set status = ${status}, failure_reason = ${reason.slice(0, 300)} where id = ${payoutId}`;
-  const account = p.driver_id ? riderEarningsAccount(p.driver_id) : businessSalesAccount(p.organization_id!);
+  const account = p.recipient_type === "driver" ? riderEarningsAccount(p.driver_id!) : p.recipient_type === "branch" ? branchSalesAccount(p.branch_id!) : businessSalesAccount(p.organization_id!);
   const c = p.currency as CurrencyCode;
   // The money goes back to their balance.
   await postJournal(tx, {
