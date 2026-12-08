@@ -511,29 +511,40 @@ export async function getMyOrder(actor: Actor, reference: string): Promise<Order
   return toView(r, items.get(r.id) ?? []);
 }
 
+function authorizeShopOrderAccess(actor: Actor, permission: "orders.view" | "orders.update_status" | "orders.cancel", organizationId: string): string[] | null {
+  const membership = actor.memberships.find((m) => m.organizationId === organizationId);
+  if (membership && membership.branchIds !== null) {
+    authorize(actor, permission, { organizationId, branchId: membership.branchIds[0] ?? null });
+    return [...membership.branchIds];
+  }
+  authorize(actor, permission, { organizationId });
+  return null;
+}
+
 /** The business's orders (paid ones, and ones already in progress or done). */
 export async function listShopOrders(actor: Actor, organizationId: string): Promise<OrderView[]> {
-  authorize(actor, "orders.view", { organizationId });
+  const branchIds = authorizeShopOrderAccess(actor, "orders.view", organizationId);
   const sql = db();
   const rows = await sql<OrderRow[]>`
     ${ORDER_SELECT(sql)}
     where o.organization_id = ${organizationId} and o.channel = 'marketplace'
+      and (${branchIds === null} or o.branch_id = any(${sql.array(branchIds ?? [])}::uuid[]))
       and (o.status <> 'pending' or pi.status = 'successful')
       and (o.status in ('pending', 'confirmed', 'preparing', 'ready') or o.placed_at > now() - interval '14 days')
     order by o.placed_at desc limit 100`;
-  // Load all order items in one query; the delivery code is the customer's alone.
   const items = await loadOrderItems(sql, rows.map((r) => r.id));
   return rows.map((r) => ({ ...toView(r, items.get(r.id) ?? []), deliveryCode: null }));
 }
 
 // ---------------------------------------------------------- the business
 
-async function lockShopOrder(tx: Tx, organizationId: string, reference: string) {
+async function lockShopOrder(tx: Tx, actor: Actor, permission: "orders.update_status" | "orders.cancel", organizationId: string, reference: string) {
   const [o] = await tx<{ id: string; status: string; branch_id: string; paid: boolean }[]>`
     select o.id, o.status, o.branch_id,
            exists (select 1 from finance.payment_intents i where i.order_id = o.id and i.status = 'successful') as paid
     from commerce.orders o where o.reference = ${reference} and o.organization_id = ${organizationId} for update`;
   if (!o) throw NotFoundError("order");
+  authorize(actor, permission, { organizationId, branchId: o.branch_id });
   return o;
 }
 
@@ -550,10 +561,9 @@ async function moveFulfillment(tx: Tx, orderId: string, event: string, status: s
 }
 
 export async function acceptOrder(actor: Actor, organizationId: string, reference: string, prepMinutes: number, requestId: string): Promise<void> {
-  authorize(actor, "orders.update_status", { organizationId });
   if (!Number.isInteger(prepMinutes) || prepMinutes < 0 || prepMinutes > 240) throw ValidationError("order.prep_invalid", "Choose how long it will take.");
   await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
-    const o = await lockShopOrder(tx, organizationId, reference);
+    const o = await lockShopOrder(tx, actor, "orders.update_status", organizationId, reference);
     if (o.status === "confirmed" || o.status === "preparing") return;
     if (o.status !== "pending" || !o.paid) throw ConflictError("order.cannot_accept", "This order can't be accepted.");
     await moveOrder(tx, o.id, "confirm", "confirmed");
@@ -626,11 +636,10 @@ export async function expireUnpaidOrders(requestId: string, limit = 20, budgetMs
 
 /** The business can't do the order: cancel it and refund the customer in full. */
 export async function rejectOrder(actor: Actor, organizationId: string, reference: string, reason: string, requestId: string): Promise<void> {
-  authorize(actor, "orders.cancel", { organizationId });
   const why = reason.trim();
   if (why.length < 3 || why.length > 300) throw ValidationError("order.reason_required", "Tell the customer why (for example: out of stock).", [{ field: "reason", issue: "Required." }]);
   const refund = await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
-    const o = await lockShopOrder(tx, organizationId, reference);
+    const o = await lockShopOrder(tx, actor, "orders.cancel", organizationId, reference);
     if (o.status === "cancelled") return null;
     if (!["pending", "confirmed", "preparing"].includes(o.status)) {
       throw ConflictError("order.cannot_reject", "A rider is already on this order. Call Deliverr if something is wrong.");
@@ -652,9 +661,8 @@ export async function rejectOrder(actor: Actor, organizationId: string, referenc
 
 /** The order is packed: send a rider. */
 export async function markOrderReady(actor: Actor, organizationId: string, reference: string, requestId: string): Promise<{ deliveryReference: string }> {
-  authorize(actor, "orders.update_status", { organizationId });
   return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
-    const o = await lockShopOrder(tx, organizationId, reference);
+    const o = await lockShopOrder(tx, actor, "orders.update_status", organizationId, reference);
     if (o.status !== "confirmed" && o.status !== "preparing" && o.status !== "ready") throw ConflictError("order.cannot_ready", "Accept the order first.");
     const [f] = await tx<{ id: string; status: string }[]>`select id, status from commerce.fulfillments where order_id = ${o.id} and status <> 'cancelled' order by created_at desc limit 1 for update`;
     if (!f) throw ConflictError("order.cannot_ready", "Accept the order first.");
@@ -697,10 +705,12 @@ export async function markOrderReady(actor: Actor, organizationId: string, refer
 
 /** Paid orders the business hasn't accepted yet (shown beside its Orders tab). */
 export async function countNewShopOrders(actor: Actor, organizationId: string): Promise<number> {
-  authorize(actor, "orders.view", { organizationId });
-  const [row] = await db()<{ n: number }[]>`
+  const branchIds = authorizeShopOrderAccess(actor, "orders.view", organizationId);
+  const sql = db();
+  const [row] = await sql<{ n: number }[]>`
     select count(*)::int as n from commerce.orders o
     where o.organization_id = ${organizationId} and o.channel = 'marketplace' and o.status = 'pending'
+      and (${branchIds === null} or o.branch_id = any(${sql.array(branchIds ?? [])}::uuid[]))
       and exists (select 1 from finance.payment_intents i where i.order_id = o.id and i.status = 'successful')`;
   return row?.n ?? 0;
 }
@@ -711,11 +721,13 @@ export async function countNewShopOrders(actor: Actor, organizationId: string): 
  * every few seconds, to update "Orders (n)" and pop up an alert.
  */
 export async function newShopOrders(actor: Actor, organizationId: string): Promise<{ count: number; newest: string | null; newestAt: string | null }> {
-  authorize(actor, "orders.view", { organizationId });
-  const [row] = await db()<{ n: number; newest: string | null; newest_at: Date | null }[]>`
+  const branchIds = authorizeShopOrderAccess(actor, "orders.view", organizationId);
+  const sql = db();
+  const [row] = await sql<{ n: number; newest: string | null; newest_at: Date | null }[]>`
     select count(*)::int as n, (array_agg(o.reference order by o.placed_at desc))[1] as newest, max(o.placed_at) as newest_at
     from commerce.orders o
     where o.organization_id = ${organizationId} and o.channel = 'marketplace' and o.status = 'pending'
+      and (${branchIds === null} or o.branch_id = any(${sql.array(branchIds ?? [])}::uuid[]))
       and exists (select 1 from finance.payment_intents i where i.order_id = o.id and i.status = 'successful')`;
   return { count: row?.n ?? 0, newest: row?.newest ?? null, newestAt: row?.newest_at ? new Date(row.newest_at).toISOString() : null };
 }

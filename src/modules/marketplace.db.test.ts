@@ -425,6 +425,26 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     const { reference } = await orders.placeOrder(customer, quote.quoteId, input, "req");
     await pay(reference);
     expect((await orders.listShopOrders(owner, orgId)).find((o) => o.reference === reference)?.branchName).toBe("Dugbe");
+
+    // A branch manager signs in with their own account and sees/acts only on assigned branch orders.
+    const staffUserId = await makeUser("branchstaff");
+    const [membership] = await sql<{ id: string }[]>`
+      insert into org.organization_members (organization_id, user_id, role_code, all_branches, status)
+      values (${orgId}, ${staffUserId}, 'branch_manager', false, 'active') returning id`;
+    await sql`insert into org.member_branch_scopes (member_id, branch_id) values (${membership!.id}, ${dugbe})`;
+    const branchStaff: Actor = { userId: staffUserId, platformRoles: [], memberships: [{ organizationId: orgId, role: "branch_manager", branchIds: [dugbe] }], driverId: null, customerId: null, mfaVerifiedAt: null };
+    const otherInput = checkout(1, { branchId: bodija });
+    const otherQuote = await orders.quoteOrder(customer, otherInput, "req");
+    const { reference: otherReference } = await orders.placeOrder(customer, otherQuote.quoteId, otherInput, "req");
+    await pay(otherReference);
+    const staffOrders = await orders.listShopOrders(branchStaff, orgId);
+    expect(staffOrders.map((o) => o.reference)).toContain(reference);
+    expect(staffOrders.map((o) => o.reference)).not.toContain(otherReference);
+    expect(await orders.countNewShopOrders(branchStaff, orgId)).toBe(1);
+    expect((await orders.newShopOrders(branchStaff, orgId)).count).toBe(1);
+    await expect(orders.acceptOrder(branchStaff, orgId, otherReference, 10, "req")).rejects.toThrow();
+    await orders.acceptOrder(branchStaff, orgId, reference, 10, "req");
+
     await orders.acceptOrder(owner, orgId, reference, 10, "req");
     const { deliveryReference } = await orders.markOrderReady(owner, orgId, reference, "req");
     const delivery = await logistics.getOrganizationDelivery(owner, orgId, deliveryReference);
