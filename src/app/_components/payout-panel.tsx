@@ -1,10 +1,10 @@
 import type { Actor } from "@/modules/access";
-import { bankList, getPayoutAccount, listWithdrawals, type PayoutOwner, payoutSummary } from "@/modules/payments/server";
+import { bankList, getPayoutAccount, hasWithdrawalPin, listWithdrawals, type PayoutOwner, payoutSummary } from "@/modules/payments/server";
 import { format, fromDto, toMajorString } from "@/platform/money";
 import { paystackConfigured } from "@/platform/paystack";
 import { Card } from "@/ui";
-import { saveBankAccountAction, withdrawAction } from "../_lib/withdraw-actions";
-import { BankAccountForm, WithdrawForm } from "./payout-forms";
+import { saveBankAccountAction, saveWithdrawalPinAction, withdrawAction } from "../_lib/withdraw-actions";
+import { BankAccountForm, WithdrawalPinForm, WithdrawForm } from "./payout-forms";
 
 const day = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" });
 const STATUS: Record<string, [string, string]> = {
@@ -20,33 +20,36 @@ const STATUS: Record<string, [string, string]> = {
  */
 export async function loadPayoutPanel(actor: Actor, owner: PayoutOwner) {
   const enabled = paystackConfigured();
-  const [summary, account, history, banks] = await Promise.all([
+  const [summary, account, history, banks, hasPin] = await Promise.all([
     payoutSummary(actor, owner),
     getPayoutAccount(actor, owner),
     listWithdrawals(actor, owner),
     enabled ? bankList() : Promise.resolve([]),
+    hasWithdrawalPin(actor),
   ]);
-  return { summary, account, history, banks, enabled };
+  return { summary, account, history, banks, enabled, hasPin };
 }
 
 export function PayoutPanel({
-  data: { summary, account, history, banks, enabled },
+  data: { summary, account, history, banks, enabled, hasPin },
   who,
+  canManageBank = who.kind !== "branch",
 }: {
   data: Awaited<ReturnType<typeof loadPayoutPanel>>;
-  who: { kind: "driver" } | { kind: "organization"; organizationId: string; slug: string };
+  who: { kind: "driver" } | { kind: "organization"; organizationId: string; slug: string } | { kind: "branch"; organizationId: string; branchId: string; slug: string };
+  canManageBank?: boolean;
 }) {
   const available = fromDto(summary.available);
   const pendingSettlement = fromDto(summary.pendingSettlement);
   const minimum = fromDto(summary.minimum);
-  const canWithdraw = enabled && account && available.amountMinor >= minimum.amountMinor && fromDto(summary.onTheWay).amountMinor === 0n;
+  const canWithdraw = enabled && hasPin && account && available.amountMinor >= minimum.amountMinor && fromDto(summary.onTheWay).amountMinor === 0n;
 
   return (
     <section className="flex flex-col gap-3" aria-labelledby="balance-h">
       <Card className="flex flex-col gap-4 border-2 border-primary">
         <div>
           <h2 id="balance-h" className="text-sm text-fg-muted">
-            {who.kind === "driver" ? "Withdrawable balance" : "Your balance"}
+            {who.kind === "driver" ? "Withdrawable balance" : who.kind === "branch" ? "Branch balance" : "Legacy business balance"}
           </h2>
           <p className="text-3xl font-extrabold tabular-nums">{format(available)}</p>
           {who.kind === "driver" && pendingSettlement.amountMinor > 0n && (
@@ -72,15 +75,17 @@ export function PayoutPanel({
             ) : (
               <p className="text-sm font-medium">Add your bank account to withdraw your money.</p>
             )}
-            {banks.length > 0 ? (
+            {canManageBank && (banks.length > 0 ? (
               <BankAccountForm action={saveBankAccountAction.bind(null, who)} banks={banks} hasAccount={Boolean(account)} />
             ) : (
               <p className="text-sm text-danger">We couldn&apos;t load the list of banks. Please refresh the page.</p>
-            )}
+            ))}
+            {!canManageBank && !account && <p className="text-sm text-fg-muted">Ask your branch manager to add the branch bank account.</p>}
+            <WithdrawalPinForm action={saveWithdrawalPinAction.bind(null, who)} hasPin={hasPin} />
             {canWithdraw ? (
               <WithdrawForm action={withdrawAction.bind(null, who, available.currency)} available={toMajorString(available).replace(/\.00$/, "")} />
             ) : (
-              account &&
+              hasPin && account &&
               fromDto(summary.onTheWay).amountMinor === 0n && (
                 <p className="text-sm text-fg-muted">You can withdraw once your withdrawable balance is at least {format(minimum, "en-NG", { hideZeroMinor: true })}.</p>
               )
