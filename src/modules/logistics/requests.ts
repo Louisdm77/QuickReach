@@ -501,13 +501,14 @@ export type OrderDeliveryPrice = { quote: Quote; ruleSetId: string; riderShareBp
 export async function priceOrderDelivery(
   tx: Tx,
   input: { organizationId: string; branchId: string; latitude: number; longitude: number; sizeClass: DeliveryRequestInput["sizeClass"] },
+  routedDistanceM: number | null,
 ): Promise<OrderDeliveryPrice> {
   const ctx = await loadContext(tx, input.organizationId, input.branchId);
   if (ctx.orgStatus !== "active") throw new AppError("forbidden", "order.shop_unavailable", "This shop isn't taking orders right now.");
   if (ctx.branch.cityStatus !== "pilot" && ctx.branch.cityStatus !== "live") {
     throw new AppError("forbidden", "delivery.city_not_open", "Deliverr deliveries have not opened in this city yet.");
   }
-  const priced = await priceFor(tx, ctx, { latitude: input.latitude, longitude: input.longitude, sizeClass: input.sizeClass, priority: "standard" }, null);
+  const priced = await priceFor(tx, ctx, { latitude: input.latitude, longitude: input.longitude, sizeClass: input.sizeClass, priority: "standard" }, routedDistanceM);
   const [rs] = await tx<{ bps: number }[]>`select rider_share_bps as bps from pricing.rule_sets where id = ${priced.ruleSetId}`;
   return { quote: priced.quote, ruleSetId: priced.ruleSetId, riderShareBps: rs?.bps ?? 8000, distanceM: priced.distanceM, cityId: ctx.branch.cityId };
 }
