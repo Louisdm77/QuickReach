@@ -7,7 +7,8 @@ import { AppError, ConflictError, ForbiddenError, NotFoundError, ValidationError
 import { logger } from "@/platform/logging";
 import { type CurrencyCode, format, money, type MoneyDto, toDto } from "@/platform/money";
 import { createTransferRecipient, initiateTransfer, listBanks, PaystackError, paystackConfigured, resolveAccount } from "@/platform/paystack";
-import { businessSalesAccount } from "./intents";
+import { branchSalesAccount, businessSalesAccount } from "./intents";
+import { assertWithdrawalPinUnchanged, verifyWithdrawalPinForAction } from "./withdrawal-pin";
 import { pendingRiderEarnings } from "./rider-pay";
 import { PAYSTACK_CLEARING, type AccountKey, postJournal, riderEarningsAccount } from "./ledger";
 
@@ -25,21 +26,23 @@ const log = logger.child({ module: "payments" });
 /** Smallest withdrawal, in kobo (₦1,000). */
 export const MIN_WITHDRAWAL_MINOR = 100_000n;
 
-export type PayoutOwner = { kind: "driver"; driverId: string } | { kind: "organization"; organizationId: string };
+export type PayoutOwner = { kind: "driver"; driverId: string } | { kind: "organization"; organizationId: string } | { kind: "branch"; organizationId: string; branchId: string };
 
 type OwnerRow = { account: AccountKey; currency: CurrencyCode; label: string };
 
 async function ownerInfo(sql: ReturnType<typeof db> | Tx, owner: PayoutOwner): Promise<OwnerRow> {
   if (owner.kind === "driver") {
-    const [row] = await sql<{ currency: string; name: string }[]>`
-      select co.currency_code as currency, u.display_name as name from fleet.drivers d
-      join identity.users u on u.id = d.user_id
-      join geo.cities c on c.id = d.home_city_id join geo.regions r on r.id = c.region_id join geo.countries co on co.code = r.country_code
-      where d.id = ${owner.driverId}`;
-    if (!row) throw NotFoundError("rider");
-    return { account: riderEarningsAccount(owner.driverId), currency: row.currency as CurrencyCode, label: row.name };
+    if (owner.kind === "branch") {
+    const [row] = await sql<{ currency: string; name: string }[]> `
+      select co.currency_code as currency, b.name as name
+      from org.vendor_branches b
+      join org.organizations o on o.id = b.organization_id
+      join geo.countries co on co.code = o.country_code
+      where b.id = ${owner.branchId} and b.organization_id = ${owner.organizationId}`;
+    if (!row) throw NotFoundError("branch");
+    return { account: branchSalesAccount(owner.branchId), currency: row.currency as CurrencyCode, label: row.name };
   }
-  const [row] = await sql<{ currency: string; name: string }[]>`
+  const [row] = await sql<{ currency: string; name: string }[]> `
     select co.currency_code as currency, o.display_name as name from org.organizations o join geo.countries co on co.code = o.country_code
     where o.id = ${owner.organizationId}`;
   if (!row) throw NotFoundError("organization");
