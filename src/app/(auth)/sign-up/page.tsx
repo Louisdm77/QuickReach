@@ -29,7 +29,7 @@ export default async function SignUpPage({ searchParams }: PageProps<"/sign-up">
           <AuthShell title="Continue to Deliverr">
             <SocialButtons next="/home" dividerLabel="or choose your account type" />
           </AuthShell>
-          <RoleCards hrefFor={(role) => `/sign-up?as=${role}`} />
+          <RoleCards hrefFor={(role) => `/sign-up?as=${role}`} customerHref="/sign-up?as=customer" />
           <p className="text-sm text-fg-muted">
             Already have an account?{" "}
             <Link href="/sign-in" className="font-semibold text-primary">
