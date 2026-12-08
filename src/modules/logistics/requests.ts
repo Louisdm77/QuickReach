@@ -272,7 +272,7 @@ export async function createDeliveryRequest(
     // Lock the business so two quick confirms can't both slip under the daily limit.
     await tx`select 1 from org.organizations where id = ${organizationId} for update`;
     await assertUnderDailyLimit(tx, ctx);
-    const { serviceAreaId } = await priceFor(tx, ctx, input, false); // re-checks the area without making another routing API call
+    const { serviceAreaId } = await priceFor(tx, ctx, input, null); // re-checks the area without making another routing API call
 
     let externalRefId: string | null = null;
     if (input.externalReference) {
@@ -507,7 +507,7 @@ export async function priceOrderDelivery(
   if (ctx.branch.cityStatus !== "pilot" && ctx.branch.cityStatus !== "live") {
     throw new AppError("forbidden", "delivery.city_not_open", "Deliverr deliveries have not opened in this city yet.");
   }
-  const priced = await priceFor(tx, ctx, { latitude: input.latitude, longitude: input.longitude, sizeClass: input.sizeClass, priority: "standard" });
+  const priced = await priceFor(tx, ctx, { latitude: input.latitude, longitude: input.longitude, sizeClass: input.sizeClass, priority: "standard" }, null);
   const [rs] = await tx<{ bps: number }[]>`select rider_share_bps as bps from pricing.rule_sets where id = ${priced.ruleSetId}`;
   return { quote: priced.quote, ruleSetId: priced.ruleSetId, riderShareBps: rs?.bps ?? 8000, distanceM: priced.distanceM, cityId: ctx.branch.cityId };
 }
