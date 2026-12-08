@@ -1,5 +1,5 @@
 import "server-only";
-import { queuePush } from "@/modules/notifications/server";
+import { queuePush, queueSms } from "@/modules/notifications/server";
 import { db, type Tx, withTransaction } from "@/platform/db";
 import { emitEvent } from "@/platform/events";
 import { alertFreeRiders } from "./notify";
@@ -32,6 +32,8 @@ export type DispatchStep = "offered" | "waiting" | "open" | "not_searching";
 type Candidate = {
   id: string;
   user_id: string;
+  phone: string | null;
+  has_push: boolean;
   metres: number;
   free_since: Date;
   dispatch_score: number;
@@ -77,7 +79,9 @@ export async function offerToNearest(tx: Tx, deliveryId: string): Promise<Dispat
   if (open) return "open";
 
   const candidates = await tx<Candidate[]>`
-    select dr.id, dr.user_id, distance.metres,
+    select dr.id, dr.user_id, dr.contact_phone_e164 as phone,
+           exists (select 1 from engagement.push_subscriptions ps where ps.user_id = dr.user_id) as has_push,
+           distance.metres,
            greatest(a.changed_at, coalesce((select max(j.delivered_at) from logistics.deliveries j where j.assigned_driver_id = dr.id), a.changed_at)) as free_since,
            coalesce(ratings.average, 4.2)::float8 as rating_average,
            coalesce(ratings.count, 0)::int as rating_count,
@@ -178,6 +182,18 @@ export async function offerToNearest(tx: Tx, deliveryId: string): Promise<Dispat
     sourceEventId: eventId,
     message: { title: "New delivery near you", body: `Pickup near ${d.area ?? d.line1}. Open Deliverr and accept within ${OFFER_SECONDS} seconds.`, url: "/rider" },
   });
+  // Riders without a registered push device still need to hear about the short offer window.
+  for (const candidate of candidates) {
+    if (!candidate.has_push && candidate.phone) {
+      await queueSms(tx, {
+        template: "rider.new_job",
+        phone: candidate.phone,
+        userId: candidate.user_id,
+        sourceEventId: eventId,
+        variables: { area: d.area ?? d.line1 },
+      });
+    }
+  }
   return "offered";
 }
 
