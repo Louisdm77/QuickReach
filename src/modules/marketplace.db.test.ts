@@ -400,6 +400,10 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     staffActor = actorBuilder.buildActor(await actorRepo.loadActorRows(staffUserId), null);
     await payments.saveWithdrawalPin(staffActor, "482951", null, "req_staff_pin");
     expect(await payments.withdraw(staffActor, branchOwner, 100_000n, "482951", "req_staff_withdraw")).toBe("paid");
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await expect(payments.withdraw(staffActor, branchOwner, 100_000n, "000000", `req_staff_bad_pin_${attempt}`)).rejects.toThrow(/incorrect/);
+    }
+    await expect(payments.withdraw(staffActor, branchOwner, 100_000n, "482951", "req_staff_locked")).rejects.toThrow(/15 minutes/);
 
     expect(await payments.withdraw(managerActor, branchOwner, 300_000n, "258369", "req_branch_withdraw")).toBe("paid");
     const after = await payments.getBusinessEarnings(owner, orgId);
