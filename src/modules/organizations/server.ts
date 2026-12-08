@@ -8,6 +8,7 @@ export {
   listMyBusinesses,
   listVendorTypes,
   registerBusiness,
+  removeBusinessStaff,
   reviewBusiness,
   updateBranchLocation,
   updateBusinessDetails,
