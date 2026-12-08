@@ -39,9 +39,11 @@ export function LocationPicker({
   fieldPrefix = "",
   legend = "Exact location",
   gpsFirst = false,
+  gpsActionLabel = "Use my current location",
 }: {
   /** Show "Use my current location" as a big button above the map (for someone setting where they are now). */
   gpsFirst?: boolean;
+  gpsActionLabel?: string;
   legend?: string;
   /** Names the hidden fields `${prefix}Latitude` etc., so one form can hold two pickers. */
   fieldPrefix?: string;
@@ -167,7 +169,7 @@ export function LocationPicker({
             <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
             <circle cx="12" cy="12" r="8" />
           </svg>
-          Use my current location
+          {gpsActionLabel}
         </Button>
       )}
       {search && (
