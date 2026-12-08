@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { advanceDispatch, expireLateRiderArrivals } from "@/modules/logistics/server";
+import { sendQueuedPush, sendQueuedSms } from "@/modules/notifications/server";
 import { requestId } from "@/platform/ids";
 import { logger } from "@/platform/logging";
 
@@ -27,6 +28,10 @@ export async function POST(request: NextRequest) {
   try {
     await expireLateRiderArrivals(id, 25);
     await advanceDispatch(id, undefined, 25);
+    // A small catch-up batch keeps this 30-second cron invocation bounded.
+    // The notification senders claim rows with SKIP LOCKED, so concurrent
+    // invocations and the existing immediate-send paths cannot double-send.
+    await Promise.all([sendQueuedPush(1), sendQueuedSms(1)]);
     return NextResponse.json({ ok: true, requestId: id }, { headers: { "x-request-id": id } });
   } catch (error) {
     logger.error({ err: error, module: "logistics", requestId: id }, "scheduled dispatch advancement failed");
