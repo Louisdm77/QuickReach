@@ -25,14 +25,11 @@ export type AvailableRider = { driverId: string; firstName: string; deliveries: 
 /** The latest request: still waiting, or it ran out, or the rider said no. */
 export type RiderRequest = { firstName: string; until: Date; state: "waiting" | "ran_out" | "declined" } | null;
 
-type Booking = { id: string; organization_id: string; city_id: string; required_vehicle_type: string | null; status: string; choose_at: Date; can_choose: boolean; dispatch_open: boolean };
+type Booking = { id: string; organization_id: string; pickup_branch_id: string | null; city_id: string; required_vehicle_type: string | null; status: string; choose_at: Date; can_choose: boolean; dispatch_open: boolean };
 type Who = { organizationId?: string };
 
 function scopeFor(actor: Actor, who: Who): { organizationId: string } | { senderCustomerId: string } {
-  if (who.organizationId) {
-    authorize(actor, "deliveries.create", { organizationId: who.organizationId });
-    return { organizationId: who.organizationId };
-  }
+  if (who.organizationId) return { organizationId: who.organizationId };
   authorize(actor, "customer.deliveries.track");
   if (!actor.customerId) throw ForbiddenError("delivery.not_customer");
   return { senderCustomerId: actor.customerId };
@@ -41,7 +38,7 @@ function scopeFor(actor: Actor, who: Who): { organizationId: string } | { sender
 /** The delivery, only if it belongs to whoever is asking. */
 async function loadBooking(sql: Sql | Tx, reference: string, scope: ReturnType<typeof scopeFor>): Promise<Booking> {
   const [d] = await sql<Booking[]>`
-    select d.id, d.organization_id, d.city_id, d.required_vehicle_type, d.status,
+    select d.id, d.organization_id, d.pickup_branch_id, d.city_id, d.required_vehicle_type, d.status,
            d.status_changed_at + make_interval(secs => ${CHOOSE_AFTER_SECONDS}) as choose_at,
            now() >= d.status_changed_at + make_interval(secs => ${CHOOSE_AFTER_SECONDS}) as can_choose,
            exists (
@@ -119,6 +116,7 @@ export type RiderChoice = {
 export async function ridersToChoose(actor: Actor, reference: string, who: Who = {}): Promise<RiderChoice> {
   const sql = db();
   const d = await loadBooking(sql, reference, scopeFor(actor, who));
+  if ("organizationId" in scopeFor(actor, who)) authorize(actor, "deliveries.create", { organizationId: d.organization_id, branchId: d.pickup_branch_id });
   if (d.status !== "searching_for_driver") return { riders: [], request: null, chooseAt: d.choose_at, canChoose: false };
   // Offers that ran out move on to the next riders when the sender's page refreshes.
   await advanceDispatch(null, d.city_id).catch(() => undefined);
@@ -134,6 +132,7 @@ export async function requestRider(actor: Actor, reference: string, driverId: st
   await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const locked = await lockDelivery(tx, reference);
     const d = await loadBooking(tx, reference, scope);
+    if ("organizationId" in scope) authorize(actor, "deliveries.create", { organizationId: d.organization_id, branchId: d.pickup_branch_id });
     if (locked.status !== "searching_for_driver") throw ConflictError("delivery.not_searching", "A rider has already taken this job.");
     if (!d.can_choose || !d.dispatch_open) {
       throw ConflictError("delivery.choose_later", "Deliverr is still matching this delivery automatically. You can choose a rider only after the automatic search has exhausted nearby riders.");
