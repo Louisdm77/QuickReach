@@ -410,7 +410,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect(after.owed.amount_minor).toBe("100000");
     expect(after.payouts[0]?.amount.amount_minor).toBe("300000");
     const balances = await payments.listBusinessBalances(admin);
-    expect(balances.find((b) => b.organizationId === orgId)?.owed.amount_minor).toBe("100000");
+    expect(balances.find((b) => b.organizationId === orgId)?.branchOwed.amount_minor).toBe("100000");
     expect((await payments.listWithdrawals(managerActor, branchOwner))[0]?.amount.amount_minor).toBe("300000");
   });
 
