@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import type { Product } from "@/modules/catalog";
 import type { HomeAddress } from "@/modules/orders";
 import type { Circle } from "@/platform/maps";
@@ -59,6 +59,43 @@ export function ShopOrder({
   const latest = (placed.at ?? 0) > (quoted.at ?? 0) ? placed : quoted;
   const v = latest.values;
   const e = latest.fieldErrors;
+  const checkout = useRef<HTMLFormElement>(null);
+
+  // Server-side validation errors must return the customer to the actual
+  // invalid control, including the map's hidden coordinate fields.
+  useEffect(() => {
+    if (!e || Object.keys(e).length === 0) return;
+    const firstField = Object.keys(e)[0]!;
+    const targetId =
+      firstField === "latitude" || firstField === "longitude" || firstField === "accuracyM"
+        ? "field-location"
+        : `field-${firstField}`;
+    const target =
+      firstField === "branchId"
+        ? checkout.current?.querySelector<HTMLInputElement>('input[name="branchId"]')
+        : document.getElementById(targetId);
+    target?.scrollIntoView({ behavior: "smooth", block: "center" });
+    const control =
+      firstField === "latitude" || firstField === "longitude" || firstField === "accuracyM"
+        ? document.getElementById("location-map")
+        : target;
+    if (control instanceof HTMLElement) {
+      window.setTimeout(() => control.focus({ preventScroll: true }), 350);
+    }
+  }, [latest.at, e]);
+
+  const errorLabels: Record<string, string> = {
+    recipientName: "Recipient name",
+    recipientPhone: "Recipient phone number",
+    line1: "Delivery address",
+    landmark: "Landmark",
+    latitude: "Delivery map location",
+    longitude: "Delivery map location",
+    accuracyM: "Delivery map location",
+    branchId: "Pickup branch",
+    items: "Your cart",
+  };
+  const missingLabels = e ? [...new Set(Object.keys(e).map((key) => errorLabels[key] ?? key))] : [];
 
   // Every choice that can go in the cart: each product's main price, and its options.
   const choices = products.flatMap((p) => [
@@ -164,6 +201,7 @@ export function ShopOrder({
 
       {count > 0 && !closed && (
         <form
+          ref={checkout}
           id="checkout"
           action={quoteAction}
           className="flex scroll-mt-4 flex-col gap-5 rounded-[var(--radius-lg)] border border-border bg-bg p-4"
@@ -171,6 +209,11 @@ export function ShopOrder({
         >
           <h2 className="text-xl font-bold">Checkout</h2>
           {latest.error && <Alert tone="danger">{latest.error}</Alert>}
+          {missingLabels.length > 0 && (
+            <Alert tone="danger" title="Please complete the missing information">
+              We need: {missingLabels.join(", ")}. We&apos;ve taken you back to the first field that needs attention.
+            </Alert>
+          )}
           {e?.items && <Alert tone="danger">{e.items}</Alert>}
           <input type="hidden" name="items" value={items} />
 
