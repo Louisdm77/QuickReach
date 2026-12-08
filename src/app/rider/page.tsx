@@ -10,6 +10,7 @@ import { getRiderEarnings } from "@/modules/payments/server";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, buttonClasses, Card } from "@/ui";
+import { AutoRefresh } from "../_components/action-button";
 import { DocumentUpload } from "./_components/document-upload";
 import { RiderWork } from "./_components/rider-work";
 import { PushToggle } from "../_components/push-toggle";
@@ -41,7 +42,9 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
     <>
       {!profile.photoUrl && <Alert tone="warning" title="Selfie required">Take your rider selfie in <Link href="/account" className="font-semibold underline">Account</Link> before going online or receiving new delivery offers.</Alert>}
       {pushKey && <PushToggle publicKey={pushKey} variant="banner" reason="Hear about new jobs near you straight away, even when Deliverr is closed." />}
-      {query.applied && <Alert tone="success" title="Application sent">Next, upload your documents below.</Alert>}
+      {query.applied && profile.status === "pending_verification" && <Alert tone="success" title="Application sent">Next, upload your documents below.</Alert>}
+      {profile.status === "active" && <Alert tone="success" title="You are approved">Your rider account is active. You can now go online and accept delivery jobs.</Alert>}
+      {profile.status === "pending_verification" && <AutoRefresh seconds={30} />}
       {query.returned && (
         <Alert tone="success" title="Package returned">
           Thanks for bringing it back. You&apos;re paid for this job as usual.
