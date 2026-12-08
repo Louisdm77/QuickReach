@@ -19,7 +19,7 @@ export default async function RiderApplyPage() {
   const [cities, vehicleTypes] = await Promise.all([listCities(), enabledVehicleTypes()]);
   return (
     <>
-      <PageTitle sub="Apply here. We'll call you to check your ID and motorcycle papers, then you can start taking jobs.">Ride with Deliverr</PageTitle>
+      <PageTitle back={{ href: "/start", label: "Back" }} sub="Apply here. We'll call you to check your ID and motorcycle papers, then you can start taking jobs.">Ride with Deliverr</PageTitle>
       <RiderApplyForm cities={cities} vehicleTypes={vehicleTypes} />
     </>
   );
