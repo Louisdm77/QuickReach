@@ -213,6 +213,8 @@ export function MapView({
       ref={box}
       role="region"
       aria-label={label}
+      tabIndex={centerPin ? 0 : undefined}
+      id={centerPin ? "location-map" : undefined}
       className={`relative z-0 w-full overflow-hidden bg-surface ${bare ? "" : "rounded-[var(--radius-md)] border border-border"} ${className}`}
     />
   );
