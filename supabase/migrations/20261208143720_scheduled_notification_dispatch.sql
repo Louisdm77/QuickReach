@@ -19,7 +19,7 @@ begin
         url := 'https://quickreach-three.vercel.app/api/internal/dispatch',
         headers := jsonb_build_object(
           'Content-Type', 'application/json',
-          'Authorization' := 'Bearer ' || (
+          'Authorization', 'Bearer ' || (
             select decrypted_secret
             from vault.decrypted_secrets
             where name = 'quickreach_dispatch_cron_secret'
