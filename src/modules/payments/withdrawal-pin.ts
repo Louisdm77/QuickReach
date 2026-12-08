@@ -12,7 +12,7 @@ const LOCK_MINUTES = 15;
 type PinCheck = { ok: true; updatedAt: Date } | { ok: false; reason: "not_set" | "locked" | "incorrect" };
 
 function validatePin(pin: string): void {
-  if (!/^\\d{6}$/.test(pin) || /^([0-9])\\1{5}$/.test(pin) || "0123456789".includes(pin) || "9876543210".includes(pin)) {
+  if (!/^\d{6}$/.test(pin) || /^([0-9])\1{5}$/.test(pin) || "0123456789".includes(pin) || "9876543210".includes(pin)) {
     throw ValidationError("payout.pin_format", "Choose a six-digit PIN that is not a simple sequence or repeated digit.");
   }
 }
@@ -28,7 +28,7 @@ export async function hasWithdrawalPin(actor: Actor): Promise<boolean> {
 }
 
 async function checkPin(tx: Tx, userId: string, pin: string): Promise<PinCheck> {
-  if (!/^\\d{6}$/.test(pin)) return { ok: false, reason: "incorrect" };
+  if (!/^\d{6}$/.test(pin)) return { ok: false, reason: "incorrect" };
   const [row] = await tx<{ pin_hash: Buffer; pin_salt: Buffer; failed_attempts: number; locked_until: Date | null }[]>`
     select pin_hash, pin_salt, failed_attempts, locked_until
     from finance.withdrawal_pins where user_id = ${userId} for update`;
