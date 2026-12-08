@@ -173,7 +173,7 @@ export async function listBusinessBalances(actor: Actor): Promise<BusinessBalanc
     join geo.cities c on c.id = b.city_id
     where (${scope === "all"} or b.city_id = any(${sql.array(scope === "all" ? [] : scope)}::uuid[]))
       and exists (select 1 from finance.ledger_accounts a left join org.vendor_branches vb on a.owner_type = 'branch' and a.owner_id = vb.id where a.purpose = 'sales_payable' and ((a.owner_type = 'organization' and a.owner_id = o.id) or (a.owner_type = 'branch' and vb.organization_id = o.id)))
-    order by (owed + branch_owed) desc, o.display_name`;
+    order by branch_owed desc, owed desc, o.display_name`;
   return rows.map((r) => ({
     organizationId: r.id,
     name: r.name,
