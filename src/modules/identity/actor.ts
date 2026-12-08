@@ -5,7 +5,7 @@ import { ORGANIZATION_ROLES, PERMISSIONS, PLATFORM_ROLES, type Permission } from
 export type ActorRows = {
   userId: string;
   platformGrants: { role_code: string; city_id: string | null }[];
-  memberships: { organization_id: string; role_code: string; all_branches: boolean; branch_ids: string[] | null; granted_permissions: string[] | null }[];
+  memberships: { organization_id: string; role_code: string; all_branches: boolean; branch_ids: string[] | null; granted_permissions?: string[] | null }[];
   driverId: string | null;
   customerId: string | null;
 };
