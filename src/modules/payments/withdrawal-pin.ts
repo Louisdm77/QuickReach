@@ -1,5 +1,5 @@
 import "server-only";
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import type { Actor } from "@/modules/access";
 import { db, type Tx, withTransaction } from "@/platform/db";
 import { ConflictError, ForbiddenError, ValidationError } from "@/platform/errors";
@@ -18,7 +18,10 @@ function validatePin(pin: string): void {
 }
 
 function hashPin(pin: string, salt: Buffer): Buffer {
-  return scryptSync(pin, salt, PIN_BYTES);
+  const pepper = process.env.DATABASE_URL;
+  if (!pepper) throw new Error("DATABASE_URL is required to verify withdrawal PINs.");
+  const keyedSalt = createHmac("sha256", pepper).update(salt).digest();
+  return scryptSync(pin, keyedSalt, PIN_BYTES);
 }
 
 export async function hasWithdrawalPin(actor: Actor): Promise<boolean> {
