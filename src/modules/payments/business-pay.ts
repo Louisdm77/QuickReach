@@ -25,16 +25,26 @@ async function currencyOf(sql: ReturnType<typeof db> | Tx, organizationId: strin
   return row.currency as CurrencyCode;
 }
 
-async function owedToBusiness(sql: ReturnType<typeof db> | Tx, organizationId: string, currency: string, lock = false): Promise<bigint> {
+async function owedToBusiness(sql: ReturnType<typeof db> | Tx, organizationId: string, currency: string, branchIds: string[] | null, lock = false): Promise<bigint> {
   const rows = lock
-    ? await sql<{ balance: bigint }[]>`
-        select b.balance_minor as balance from finance.account_balances b join finance.ledger_accounts a on a.id = b.account_id
-        where a.owner_type = 'organization' and a.owner_id = ${organizationId} and a.purpose = 'sales_payable' and a.currency = ${currency}
+    ? await sql<{ balance: bigint }[]> `
+        select b.balance_minor as balance
+        from finance.account_balances b
+        join finance.ledger_accounts a on a.id = b.account_id
+        left join org.vendor_branches vb on a.owner_type = 'branch' and a.owner_id = vb.id
+        where a.purpose = 'sales_payable' and a.currency = ${currency}
+          and ((a.owner_type = 'organization' and a.owner_id = ${organizationId} and ${branchIds === null})
+            or (a.owner_type = 'branch' and vb.organization_id = ${organizationId} and (${branchIds === null} or a.owner_id = any(${sql.array(branchIds ?? [])}::uuid[]))))
         for update of b`
-    : await sql<{ balance: bigint }[]>`
-        select b.balance_minor as balance from finance.account_balances b join finance.ledger_accounts a on a.id = b.account_id
-        where a.owner_type = 'organization' and a.owner_id = ${organizationId} and a.purpose = 'sales_payable' and a.currency = ${currency}`;
-  return -(rows[0]?.balance ?? 0n);
+    : await sql<{ balance: bigint }[]> `
+        select b.balance_minor as balance
+        from finance.account_balances b
+        join finance.ledger_accounts a on a.id = b.account_id
+        left join org.vendor_branches vb on a.owner_type = 'branch' and a.owner_id = vb.id
+        where a.purpose = 'sales_payable' and a.currency = ${currency}
+          and ((a.owner_type = 'organization' and a.owner_id = ${organizationId} and ${branchIds === null})
+            or (a.owner_type = 'branch' and vb.organization_id = ${organizationId} and (${branchIds === null} or a.owner_id = any(${sql.array(branchIds ?? [])}::uuid[]))))`;
+  return rows.reduce((total, row) => total - row.balance, 0n);
 }
 
 export type BusinessEarnings = {
@@ -43,35 +53,51 @@ export type BusinessEarnings = {
   owed: MoneyDto;
   onTheWay: MoneyDto;
   salesThisWeek: MoneyDto;
+  branchBalances: { branchId: string; branchName: string; owed: MoneyDto }[];
   sales: { reference: string; at: Date; items: MoneyDto; status: string }[];
   payouts: { at: Date; amount: MoneyDto; note: string | null }[];
 };
 
 export async function getBusinessEarnings(actor: Actor, organizationId: string): Promise<BusinessEarnings> {
   authorize(actor, "payments.view", { organizationId });
+  const membership = actor.memberships.find((m) => m.organizationId === organizationId);
+  const branchIds = membership?.branchIds ?? null;
   const sql = db();
   const currency = await currencyOf(sql, organizationId);
-  const [owed, commissionBps, pending, week, sales, payouts] = await Promise.all([
-    owedToBusiness(sql, organizationId, currency),
+  const [owed, commissionBps, pending, week, branchBalances, sales, payouts] = await Promise.all([
+    owedToBusiness(sql, organizationId, currency, branchIds),
     shopCommissionBps(sql),
-    sql<{ total: bigint }[]>`
+    sql<{ total: bigint }[]> `
       select coalesce(sum(${SHOP_RECEIVES(sql)}), 0)::bigint as total from commerce.orders o
       left join pricing.price_quotes q on q.id = o.price_quote_id
-      where o.organization_id = ${organizationId} and o.status in ('confirmed', 'preparing', 'ready')`,
-    sql<{ total: bigint }[]>`
+      where o.organization_id = ${organizationId} and o.status in ('confirmed', 'preparing', 'ready')
+        and (${branchIds === null} or o.branch_id = any(${sql.array(branchIds ?? [])}::uuid[]))`,
+    sql<{ total: bigint }[]> `
       select coalesce(sum(${SHOP_RECEIVES(sql)}), 0)::bigint as total from commerce.orders o
       left join pricing.price_quotes q on q.id = o.price_quote_id
       where o.organization_id = ${organizationId} and o.status = 'fulfilled'
-        and o.status_changed_at >= date_trunc('week', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos'`,
-    sql<{ reference: string; at: Date; items: bigint; status: string }[]>`
+        and o.status_changed_at >= date_trunc('week', now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos'
+        and (${branchIds === null} or o.branch_id = any(${sql.array(branchIds ?? [])}::uuid[]))`,
+    sql<{ branchId: string; branchName: string; owed: bigint }[]> `
+      select b.id as "branchId", b.name as "branchName", coalesce(-bal.balance_minor, 0)::bigint as owed
+      from org.vendor_branches b
+      left join finance.ledger_accounts a on a.owner_type = 'branch' and a.owner_id = b.id and a.purpose = 'sales_payable' and a.currency = ${currency}
+      left join finance.account_balances bal on bal.account_id = a.id
+      where b.organization_id = ${organizationId} and b.is_active
+        and (${branchIds === null} or b.id = any(${sql.array(branchIds ?? [])}::uuid[]))
+      order by b.name`,
+    sql<{ reference: string; at: Date; items: bigint; status: string }[]> `
       select o.reference, o.placed_at as at, (${SHOP_RECEIVES(sql)})::bigint as items, o.status from commerce.orders o
       left join pricing.price_quotes q on q.id = o.price_quote_id
       where o.organization_id = ${organizationId} and o.channel = 'marketplace'
+        and (${branchIds === null} or o.branch_id = any(${sql.array(branchIds ?? [])}::uuid[]))
         and exists (select 1 from finance.payment_intents i where i.order_id = o.id and i.status in ('successful', 'refunded', 'partially_refunded'))
       order by o.placed_at desc limit 50`,
-    sql<{ at: Date; amount: bigint; note: string | null }[]>`
+    sql<{ at: Date; amount: bigint; note: string | null }[]> `
       select coalesce(completed_at, created_at) as at, amount_minor as amount, note from finance.payouts
-      where organization_id = ${organizationId} and status = 'paid' order by created_at desc limit 20`,
+      where organization_id = ${organizationId} and status = 'paid'
+        and (${branchIds === null} or branch_id = any(${sql.array(branchIds ?? [])}::uuid[]))
+      order by created_at desc limit 20`
   ]);
   const m = (v: bigint) => toDto(money(v, currency));
   return {
@@ -79,11 +105,11 @@ export async function getBusinessEarnings(actor: Actor, organizationId: string):
     owed: m(owed),
     onTheWay: m(pending[0]?.total ?? 0n),
     salesThisWeek: m(week[0]?.total ?? 0n),
+    branchBalances: branchBalances.map((b) => ({ branchId: b.branchId, branchName: b.branchName, owed: m(b.owed) })),
     sales: sales.map((s) => ({ reference: s.reference, at: s.at, items: m(s.items), status: s.status })),
     payouts: payouts.map((p) => ({ at: p.at, amount: m(p.amount), note: p.note })),
   };
 }
-
 export type BusinessBalance = {
   organizationId: string;
   name: string;
