@@ -10,6 +10,8 @@ import { queuePush } from "@/modules/notifications/server";
 import { cancelOpenIntents, createOrderIntent, latestOrderIntent, requestFullRefund, setCheckoutUrl, shopCommissionBps } from "@/modules/payments/server";
 import { coreEnv } from "@/platform/config/env";
 import { db, type Tx, withTransaction } from "@/platform/db";
+import { logger } from "@/platform/logging";
+import { getTomTomRoadDistanceM } from "@/platform/maps/tomtom-routing";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { AppError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 import { canonicalJson } from "@/platform/idempotency";
@@ -134,11 +136,43 @@ export type OrderQuote = {
 export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: string): Promise<OrderQuote> {
   authorize(actor, "customer.orders.create");
   const customerId = requireCustomer(actor);
+
+  // Resolve the same active branch selection before opening the checkout transaction.
+  // This lets TomTom run without holding a database transaction open.
+  const routeBranches = await db()<{
+    id: string;
+    latitude: number;
+    longitude: number;
+  }[]>\`
+    select b.id, extensions.st_y(b.point) as latitude, extensions.st_x(b.point) as longitude
+    from org.organizations o
+    join org.vendors v on v.organization_id = o.id
+    join org.vendor_branches b on b.organization_id = o.id
+    where o.slug = ${input.shopSlug} and b.is_active
+    order by b.created_at\`;
+  const routeBranch = routeBranches.length === 1
+    ? routeBranches[0]
+    : routeBranches.find((branch) => branch.id === (input.branchId ?? null));
+  let routedDistanceM: number | null = null;
+  if (routeBranch) {
+    try {
+      routedDistanceM = await getTomTomRoadDistanceM(
+        { latitude: routeBranch.latitude, longitude: routeBranch.longitude },
+        { latitude: input.latitude, longitude: input.longitude },
+      );
+    } catch (error) {
+      logger.warn({ module: "pricing", operation: "order_road_distance", err: error }, "TomTom Routing failed; using estimated road distance");
+    }
+  }
+
   return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const shop = await loadShop(tx, input.shopSlug);
     const { lines, subtotal, sizeClass } = await priceItems(tx, shop.id, input.items);
     const branch = await chosenBranch(tx, shop.id, input.branchId ?? null);
-    const delivery = await priceOrderDelivery(tx, { organizationId: shop.id, branchId: branch.id, latitude: input.latitude, longitude: input.longitude, sizeClass });
+    if (routeBranch && branch.id !== routeBranch.id) {
+      throw ConflictError("order.branch_changed", "The selected branch changed. Please refresh checkout and try again.");
+    }
+    const delivery = await priceOrderDelivery(tx, { organizationId: shop.id, branchId: branch.id, latitude: input.latitude, longitude: input.longitude, sizeClass }, routedDistanceM);
     const c = shop.currency as CurrencyCode;
     const deliveryTotal = delivery.quote.total.amountMinor; // delivery fee + service fee
     const total = subtotal + deliveryTotal;
