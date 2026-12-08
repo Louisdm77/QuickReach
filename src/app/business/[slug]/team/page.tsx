@@ -17,7 +17,7 @@ export default async function BusinessTeamPage({ params }: PageProps<"/business/
     <div className="flex flex-col gap-5">
       <div>
         <h1 className="text-xl font-bold">Team</h1>
-        <p className="mt-1 text-sm text-fg-muted">Give staff access to one branch without sharing the business owner's login.</p>
+        <p className="mt-1 text-sm text-fg-muted">Give staff access to one branch without sharing the business owner&apos;s login.</p>
       </div>
       <BusinessTeam
         organizationId={business.id}
