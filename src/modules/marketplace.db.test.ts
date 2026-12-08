@@ -385,13 +385,28 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     await payments.saveWithdrawalPin(managerActor, "258369", null, "req_pin");
     await payments.savePayoutAccount(managerActor, branchOwner, { bankCode: "044", accountNumber: "1234567890" }, "req_bank");
     await expect(payments.withdraw(owner, branchOwner, 100_000n, "258369", "req_owner_branch_withdraw")).rejects.toThrow();
-    expect(await payments.withdraw(managerActor, branchOwner, 300_000n, "258369", "req_branch_withdraw")).toBe("paid");
 
+    // Staff cannot withdraw until the owner explicitly grants that permission.
+    const staffUserId = await makeUser("branchstaff");
+    const [staffUser] = await sql<{ email: string }[]>`select email::text as email from identity.users where id = ${staffUserId}`;
+    await orgs.addBusinessStaff({ ...owner, mfaVerifiedAt: new Date() }, orgId, {
+      email: staffUser!.email, role: "staff", branchId: branch!.id,
+    }, "req_branch_staff");
+    const [staffMember] = await sql<{ id: string }[]>`
+      select id from org.organization_members where organization_id = ${orgId} and user_id = ${staffUserId}`;
+    let staffActor = actorBuilder.buildActor(await actorRepo.loadActorRows(staffUserId), null);
+    await expect(payments.withdraw(staffActor, branchOwner, 100_000n, "482951", "req_staff_denied")).rejects.toThrow();
+    await orgs.setBusinessStaffWithdrawalPermission({ ...owner, mfaVerifiedAt: new Date() }, orgId, staffMember!.id, true, "req_staff_permission");
+    staffActor = actorBuilder.buildActor(await actorRepo.loadActorRows(staffUserId), null);
+    await payments.saveWithdrawalPin(staffActor, "482951", null, "req_staff_pin");
+    expect(await payments.withdraw(staffActor, branchOwner, 100_000n, "482951", "req_staff_withdraw")).toBe("paid");
+
+    expect(await payments.withdraw(managerActor, branchOwner, 300_000n, "258369", "req_branch_withdraw")).toBe("paid");
     const after = await payments.getBusinessEarnings(owner, orgId);
-    expect(after.owed.amount_minor).toBe("200000");
+    expect(after.owed.amount_minor).toBe("100000");
     expect(after.payouts[0]?.amount.amount_minor).toBe("300000");
     const balances = await payments.listBusinessBalances(admin);
-    expect(balances.find((b) => b.organizationId === orgId)?.owed.amount_minor).toBe("200000");
+    expect(balances.find((b) => b.organizationId === orgId)?.owed.amount_minor).toBe("100000");
     expect((await payments.listWithdrawals(managerActor, branchOwner))[0]?.amount.amount_minor).toBe("300000");
   });
 
