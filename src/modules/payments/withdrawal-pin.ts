@@ -2,7 +2,7 @@ import "server-only";
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import type { Actor } from "@/modules/access";
 import { db, type Tx, withTransaction } from "@/platform/db";
-import { ConflictError, ForbiddenError, ValidationError } from "@/platform/errors";
+import { ConflictError, ValidationError } from "@/platform/errors";
 import { recordAudit } from "@/platform/events";
 
 const PIN_BYTES = 64;
