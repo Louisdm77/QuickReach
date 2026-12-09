@@ -263,7 +263,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     await logistics.acceptJob(rider, reference, "req_screens");
     const job = await renderRider();
     expect(job).toContain("Step 1 of 2");
-    expect(job).toContain("I've arrived at pickup");
+    expect(job).toContain("I&#x27;ve arrived at pickup");
     expect(job).not.toContain("Pickup code");
 
     await as(ownerId);
@@ -287,6 +287,9 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     await as(riderId);
     const [{ pickup_code } = { pickup_code: "" }] = await sql<{ pickup_code: string }[]>`
       select c.pickup_code from logistics.delivery_codes c join logistics.deliveries d on d.id = c.delivery_id where d.reference = ${reference}`;
+    await logistics.arriveAtPickup(who.actor!, reference, "req_screens");
+    const arrived = await renderRider();
+    expect(arrived).toContain("Pickup code");
     await logistics.confirmPickup(who.actor!, reference, pickup_code, "req_screens");
     const step2 = await renderRider();
     expect(step2).toContain("Step 2 of 2");
