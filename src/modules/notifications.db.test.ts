@@ -110,19 +110,24 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
 
   it("notifies the requesting customer when their rider starts travelling to pickup", async () => {
     await sql`update fleet.driver_availability set state = 'offline' where driver_id <> ${rider.driverId!}`;
+    await sql\`
+      insert into engagement.push_subscriptions (user_id, endpoint, p256dh, auth, user_agent)
+      values (${owner.userId}, ${`https://push.example.test/${crypto.randomUUID()}`},
+              'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', 'AAAAAAAAAAAAAAAAAAA=', 'test')
+    \`;
     const reference = await book();
     await logistics.acceptJob(rider, reference, "req");
     await logistics.markRiderOnWay(rider, reference, "req");
 
-    const queued = await sql<{ template: string; title: string; body: string }[]>\`
-      select template_code as template, title, body
+    const queued = await sql<{ template: string; message: { title: string; body: string } }[]>\`
+      select template_code as template, variables as message
       from engagement.notifications
       where recipient_user_id = ${owner.userId}
         and template_code = 'delivery.rider_on_way'
       order by created_at desc limit 1\`;
     expect(queued[0]?.template).toBe("delivery.rider_on_way");
-    expect(queued[0]?.title).toBe("Your rider is on the way");
-    expect(queued[0]?.body).toContain("travelling to the pickup");
+    expect(queued[0]?.message.title).toBe("Your rider is on the way");
+    expect(queued[0]?.message.body).toContain("travelling to the pickup");
   });
 
   it("sends the tracking link and delivery code, and retries when the provider fails", async () => {
