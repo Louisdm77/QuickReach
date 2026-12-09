@@ -97,7 +97,7 @@ export function SendForm({ area, defaultName, defaultPhone = "", home = null }: 
   const hidden = (s: Step) => (step === s ? "" : "pointer-events-none invisible absolute left-0 top-0 h-0 w-full overflow-hidden");
 
   return (
-    <form ref={form} action={quoteAction} className="relative flex flex-col gap-5" noValidate onChange={(event) => { readSummary(); const target = event.target as HTMLInputElement; if (["pickupLatitude", "pickupLongitude", "latitude", "longitude", "sizeClass"].includes(target.name)) setQuoteStale(true); }}>
+    <form ref={form} action={quoteAction} className="relative flex flex-col gap-5" noValidate onChange={(event) => { readSummary(); const target = event.target; if (target instanceof HTMLInputElement && ["pickupLatitude", "pickupLongitude", "latitude", "longitude", "sizeClass"].includes(target.name)) setQuoteStale(true); }}>
       {/* Route summary: tap a stop to change it. */}
       <div className="flex flex-col rounded-[var(--radius-lg)] border border-border bg-bg px-4 py-1">
         <RouteRow
