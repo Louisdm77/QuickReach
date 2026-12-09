@@ -108,6 +108,23 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
     expect((await texts(customerPhone)).every((t) => t.status === "suppressed" && t.last_error === "SMS is not set up yet")).toBe(true);
   });
 
+  it("notifies the requesting customer when their rider starts travelling to pickup", async () => {
+    await sql`update fleet.driver_availability set state = 'offline' where driver_id <> ${rider.driverId!}`;
+    const reference = await book();
+    await logistics.acceptJob(rider, reference, "req");
+    await logistics.markRiderOnWay(rider, reference, "req");
+
+    const queued = await sql<{ template: string; title: string; body: string }[]>\`
+      select template_code as template, title, body
+      from engagement.notifications
+      where recipient_user_id = ${owner.userId}
+        and template_code = 'delivery.rider_on_way'
+      order by created_at desc limit 1\`;
+    expect(queued[0]?.template).toBe("delivery.rider_on_way");
+    expect(queued[0]?.title).toBe("Your rider is on the way");
+    expect(queued[0]?.body).toContain("travelling to the pickup");
+  });
+
   it("sends the tracking link and delivery code, and retries when the provider fails", async () => {
     vi.stubEnv("TERMII_API_KEY", "test-key");
     vi.stubEnv("TERMII_SENDER_ID", "Deliverr");
