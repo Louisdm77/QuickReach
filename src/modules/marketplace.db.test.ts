@@ -574,6 +574,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     await logistics.setRiderOnline(rider, true, "req");
     await logistics.acceptJob(rider, deliveryReference, "req");
     const { pickupCode } = await logistics.getOrganizationDelivery(owner, orgId, deliveryReference);
+    await logistics.arriveAtPickup(rider, deliveryReference, "req");
     await logistics.confirmPickup(rider, deliveryReference, pickupCode!, "req");
 
     await logistics.reportCantDeliver(rider, deliveryReference, { reason: "refused", calls: 0, note: null }, "req");
@@ -650,7 +651,8 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
       await logistics.setRiderOnline(rider, true, "req");
       await logistics.acceptJob(rider, deliveryReference, "req");
       const { pickupCode } = await logistics.getOrganizationDelivery(owner, orgId, deliveryReference);
-      await logistics.confirmPickup(rider, deliveryReference, pickupCode!, "req");
+      await logistics.arriveAtPickup(rider, deliveryReference, "req");
+    await logistics.confirmPickup(rider, deliveryReference, pickupCode!, "req");
       await logistics.confirmDropoff(rider, deliveryReference, await dropoffCodeOf(deliveryReference), "req");
       await logistics.setRiderOnline(rider, false, "req");
 
