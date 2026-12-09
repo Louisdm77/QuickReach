@@ -253,7 +253,7 @@ async function findActiveJob(driverId: string): Promise<RiderJob | null> {
                 else o.display_name end as business, d.size_class, d.priority, r.package_description,
            coalesce(d.rider_pay_minor, 0) as fee, d.currency, q.distance_m, coalesce(c.pickup_attempts, 0)::int as pickup_attempts,
            coalesce(c.dropoff_attempts, 0)::int as dropoff_attempts,
-           a.accepted_at, a.on_way_at, a.arrival_deadline_at
+           a.accepted_at, a.on_way_at, (a.accepted_at + interval '10 minutes') as arrival_deadline_at
     from logistics.deliveries d
     join org.organizations o on o.id = d.organization_id
     left join logistics.delivery_requests r on r.id = d.delivery_request_id
