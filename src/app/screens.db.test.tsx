@@ -263,7 +263,8 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     await logistics.acceptJob(rider, reference, "req_screens");
     const job = await renderRider();
     expect(job).toContain("Step 1 of 2");
-    expect(job).toContain("Pickup code");
+    expect(job).toContain("I've arrived at pickup");
+    expect(job).not.toContain("Pickup code");
 
     await as(ownerId);
     const { default: DeliveryPage } = await import("./business/[slug]/deliveries/[reference]/page");
