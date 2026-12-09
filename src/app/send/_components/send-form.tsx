@@ -36,17 +36,14 @@ export function SendForm({ area, defaultName, defaultPhone = "", home = null }: 
   const latest = (placed.at ?? 0) > (quoted.at ?? 0) ? placed : quoted;
   const v = latest.values;
   const e = latest.fieldErrors;
-  const [quoteStale, setQuoteStale] = useState(false);
-  const quote = quoteStale ? null : quoted.quote;
+  const [quoteInvalidatedAt, setQuoteInvalidatedAt] = useState(0);
+  const quote = (quoted.at ?? 0) > quoteInvalidatedAt ? quoted.quote : null;
   const [step, setStep] = useState<Step>("pickup");
   const [missing, setMissing] = useState<string | null>(null);
   const [size, setSize] = useState<string>(v?.sizeClass ?? "small");
   const [summary, setSummary] = useState({ from: home?.line1 ?? "", to: "" });
   const form = useRef<HTMLFormElement>(null);
 
-  useEffect(() => {
-    if (quoted.quote && quoted.at) setQuoteStale(false);
-  }, [quoted.at, quoted.quote]);
 
   // A server error sends the person back to the step that needs fixing.
   useEffect(() => {
@@ -97,7 +94,7 @@ export function SendForm({ area, defaultName, defaultPhone = "", home = null }: 
   const hidden = (s: Step) => (step === s ? "" : "pointer-events-none invisible absolute left-0 top-0 h-0 w-full overflow-hidden");
 
   return (
-    <form ref={form} action={quoteAction} className="relative flex flex-col gap-5" noValidate onChange={(event) => { readSummary(); const target = event.target; if (target instanceof HTMLInputElement && ["pickupLatitude", "pickupLongitude", "latitude", "longitude", "sizeClass"].includes(target.name)) setQuoteStale(true); }}>
+    <form ref={form} action={quoteAction} className="relative flex flex-col gap-5" noValidate onChange={(event) => { readSummary(); const target = event.target; if (target instanceof HTMLInputElement && ["pickupLatitude", "pickupLongitude", "latitude", "longitude", "sizeClass"].includes(target.name)) setQuoteInvalidatedAt(Date.now()); }}>
       {/* Route summary: tap a stop to change it. */}
       <div className="flex flex-col rounded-[var(--radius-lg)] border border-border bg-bg px-4 py-1">
         <RouteRow
