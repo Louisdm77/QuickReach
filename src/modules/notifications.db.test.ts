@@ -194,7 +194,6 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
     await notifications.removePushSubscription(owner.userId, ownerDevice.endpoint);
     const detail = await logistics.getOrganizationDelivery(owner, orgId, reference);
     const before = (await queued(owner.userId)).length;
-    await logistics.arriveAtPickup(rider, reference, "req");
     await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
     expect((await queued(owner.userId)).length).toBe(before);
   });
