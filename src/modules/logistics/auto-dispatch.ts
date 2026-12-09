@@ -232,7 +232,7 @@ export async function expireLateRiderArrivals(requestId: string, limit = 25): Pr
   const due = await sql<{ id: string }[]>`
     select d.id from logistics.deliveries d
     join logistics.delivery_assignments a on a.delivery_id = d.id and a.status = 'accepted'
-    where d.status = 'assigned' and a.arrival_deadline_at <= now()
+    where d.status = 'assigned' and a.accepted_at + interval '10 minutes' <= now()
     order by a.arrival_deadline_at limit ${limit}`;
   let expired = 0;
   for (const { id } of due) {
@@ -242,7 +242,7 @@ export async function expireLateRiderArrivals(requestId: string, limit = 25): Pr
         from logistics.deliveries d
         join logistics.delivery_assignments a on a.delivery_id = d.id and a.status = 'accepted'
         join fleet.drivers rider on rider.id = a.driver_id
-        where d.id = ${id} and d.status = 'assigned' and a.arrival_deadline_at <= now()
+        where d.id = ${id} and d.status = 'assigned' and a.accepted_at + interval '10 minutes' <= now()
         for update of d, a skip locked`;
       if (!d) return;
       await tx`
