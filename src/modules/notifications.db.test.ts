@@ -139,6 +139,7 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
 
     // Picking up sends "on the way".
     await logistics.acceptJob(rider, reference, "req");
+    await logistics.arriveAtPickup(rider, reference, "req");
     await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
     await notifications.sendQueuedSms(100);
     expect(sent.at(-1)?.sms).toContain("your rider has your package");
