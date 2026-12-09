@@ -151,6 +151,7 @@ describe.skipIf(!url)("sending a package (database)", () => {
     await logistics.requestRider(sender, reference, driver!.id, "req");
     expect((await logistics.getRiderDashboard(rider)).openJobs.find((j) => j.reference === reference)?.requestedUntil).toBeInstanceOf(Date);
     await logistics.acceptJob(rider, reference, "req");
+    await logistics.arriveAtPickup(rider, reference, "req");
     await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
     await logistics.confirmDropoff(rider, reference, detail.dropoffCode!, "req");
     await logistics.setRiderOnline(rider, false, "req");
