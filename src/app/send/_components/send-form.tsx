@@ -36,11 +36,11 @@ export function SendForm({ area, defaultName, defaultPhone = "", home = null }: 
   const latest = (placed.at ?? 0) > (quoted.at ?? 0) ? placed : quoted;
   const v = latest.values;
   const e = latest.fieldErrors;
+  const [quoteStale, setQuoteStale] = useState(false);
   const quote = quoteStale ? null : quoted.quote;
   const [step, setStep] = useState<Step>("pickup");
   const [missing, setMissing] = useState<string | null>(null);
   const [size, setSize] = useState<string>(v?.sizeClass ?? "small");
-  const [quoteStale, setQuoteStale] = useState(false);
   const [summary, setSummary] = useState({ from: home?.line1 ?? "", to: "" });
   const form = useRef<HTMLFormElement>(null);
 
