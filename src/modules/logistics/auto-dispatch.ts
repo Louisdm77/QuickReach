@@ -224,7 +224,7 @@ export async function advanceDispatch(requestId: string | null, cityId?: string,
 
 
 /**
- * Release accepted riders who did not confirm pickup arrival within 30 minutes.
+ * Release accepted riders who did not confirm pickup arrival within 10 minutes.
  * Invoked by the scheduled dispatch endpoint, not a browser timer.
  */
 export async function expireLateRiderArrivals(requestId: string, limit = 25): Promise<number> {
@@ -251,9 +251,9 @@ export async function expireLateRiderArrivals(requestId: string, limit = 25): Pr
       await transition(tx, d.id, "unassign", { status: "searching_for_driver", assignedDriverId: null, assignedVehicleId: null }, "rider_arrival_timeout");
       await tx`
         insert into logistics.delivery_events (delivery_id, organization_id, kind, actor_type, actor_id, detail)
-        values (${d.id}, ${d.organization_id}, 'rider_arrival_missed', 'system', null, 'Rider did not confirm arrival within 30 minutes')`;
+        values (${d.id}, ${d.organization_id}, 'rider_arrival_missed', 'system', null, 'Rider did not confirm arrival within 10 minutes')`;
       const eventId = await emitEvent(tx, { type: "delivery.rider_arrival_timeout", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference: d.reference, previousDriverId: d.driver_id } });
-      await queuePush(tx, { userIds: [d.driver_user_id], template: "rider.arrival_timeout", sourceEventId: eventId, message: { title: "You missed the arrival deadline", body: "This delivery has been reassigned because pickup arrival was not confirmed within 30 minutes.", url: "/rider" } });
+      await queuePush(tx, { userIds: [d.driver_user_id], template: "rider.arrival_timeout", sourceEventId: eventId, message: { title: "You missed the arrival deadline", body: "This delivery has been reassigned because pickup arrival was not confirmed within 10 minutes.", url: "/rider" } });
       const [customer] = await tx<{ user_id: string | null }[]>`
         select coalesce(c.user_id, request.requested_by_user_id) as user_id
         from logistics.deliveries d
