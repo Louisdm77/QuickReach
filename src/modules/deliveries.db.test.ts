@@ -333,7 +333,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const { pickupCode } = await logistics.getOrganizationDelivery(owner, orgId, reference);
     await logistics.arriveAtPickup(rider, reference, "req");
     const wrong = pickupCode === "0000" ? "1111" : "0000";
-    for (let i = 0; i < 4; i++ await expect(logistics.confirmPickup(rider, reference, wrong, "req")).rejects.toThrow(/(try|tries) left/);
+    for (let i = 0; i < 4; i++) await expect(logistics.confirmPickup(rider, reference, wrong, "req")).rejects.toThrow(/(try|tries) left/);
     await expect(logistics.confirmPickup(rider, reference, wrong, "req")).rejects.toThrow(/locked/);
     await expect(logistics.confirmPickup(rider, reference, pickupCode!, "req")).rejects.toThrow(/locked/);
   });
