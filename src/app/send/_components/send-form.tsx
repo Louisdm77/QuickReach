@@ -199,7 +199,7 @@ export function SendForm({ area, defaultName, defaultPhone = "", home = null }: 
                   size === s.value ? "border-fg bg-accent-soft" : "border-border bg-bg"
                 }`}
               >
-                <input type="radio" name="sizeClass" value={s.value} checked={size === s.value} onChange={() => { setSize(s.value); setQuoteStale(true); }} className="sr-only" />
+                <input type="radio" name="sizeClass" value={s.value} checked={size === s.value} onChange={() => { setSize(s.value); setQuoteInvalidatedAt(Date.now()); }} className="sr-only" />
                 <svg viewBox="0 0 24 24" className="h-7 w-7 fill-none stroke-current" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                   <path d={s.icon} />
                 </svg>
