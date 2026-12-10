@@ -341,10 +341,11 @@ export async function resumeOrderPayment(actor: Actor, reference: string, reques
 
 // ------------------------------------------------------------------ views
 
-export type OrderStage = "awaiting_payment" | "awaiting_shop" | "preparing" | "finding_rider" | "rider_to_shop" | "picked_up" | "on_the_way" | "rider_waiting" | "returning" | "delivered" | "cancelled";
+export type OrderStage = "awaiting_payment" | "awaiting_shop" | "preparing" | "finding_rider" | "rider_to_shop" | "picked_up" | "ready_for_pickup" | "on_the_way" | "rider_waiting" | "returning" | "delivered" | "cancelled";
 
 export type OrderView = {
   reference: string;
+  fulfillmentMethod: "delivery" | "pickup";
   shopName: string;
   shopSlug: string;
   placedAt: Date;
@@ -386,6 +387,8 @@ type OrderRow = {
   slug: string;
   placed_at: Date;
   status: string;
+  fulfillment_method: "delivery" | "pickup";
+  fulfillment_status: string | null;
   prep_minutes: number | null;
   accepted_at: Date | null;
   subtotal: bigint;
@@ -413,7 +416,7 @@ type OrderRow = {
 };
 
 const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
-  select o.id, o.reference, org.display_name as shop, org.slug::text as slug, o.placed_at, o.status, o.prep_minutes, o.accepted_at,
+  select o.id, o.reference, org.display_name as shop, org.slug::text as slug, o.placed_at, o.status, o.fulfillment_method, f.status as fulfillment_status, o.prep_minutes, o.accepted_at,
          o.subtotal_minor as subtotal, o.delivery_fee_minor as delivery, o.service_fee_minor as service_fee, o.discount_minor as discount, o.total_minor as total, o.currency,
          (select (q.breakdown ->> 'commissionBps')::int from pricing.price_quotes q where q.id = o.price_quote_id) as commission_bps,
          o.recipient_name, o.recipient_phone_e164 as recipient_phone, a.line1, a.area, o.customer_note as note, o.cancel_reason,
@@ -431,8 +434,8 @@ const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
   left join geo.addresses a on a.id = o.delivery_address_id
   left join lateral (select i.id, i.status from finance.payment_intents i where i.order_id = o.id
                      order by (i.status in ('successful', 'refunded', 'partially_refunded')) desc, i.created_at desc limit 1) pi on true
-  left join lateral (select d.* from commerce.fulfillments f join logistics.deliveries d on d.fulfillment_id = f.id
-                     where f.order_id = o.id order by d.created_at desc limit 1) d on true`;
+  left join lateral (select f.id, f.status from commerce.fulfillments f where f.order_id = o.id order by f.created_at desc limit 1) f on true
+  left join logistics.deliveries d on d.fulfillment_id = f.id`;
 
 function stageOf(r: OrderRow): OrderStage {
   if (r.status === "cancelled" || r.status === "refunded") return "cancelled";
@@ -440,6 +443,7 @@ function stageOf(r: OrderRow): OrderStage {
   const paid = r.pay_status === "successful" || r.pay_status === "partially_refunded";
   if (r.status === "pending") return paid ? "awaiting_shop" : "awaiting_payment";
   if (r.status === "confirmed" || r.status === "preparing") return "preparing";
+  if (r.fulfillment_method === "pickup") return r.fulfillment_status === "ready_for_pickup" ? "ready_for_pickup" : "preparing";
   if (r.delivery_status === "searching_for_driver" || !r.delivery_status) return "finding_rider";
   if (r.delivery_status === "assigned" || r.delivery_status === "at_pickup") return "rider_to_shop";
   if (r.delivery_status === "picked_up" || r.delivery_status === "in_transit") return "picked_up";
@@ -471,6 +475,7 @@ function toView(r: OrderRow, items: OrderItemRow[]): OrderView {
   const commission = applyBasisPoints(money(r.subtotal - r.discount, c), r.commission_bps ?? 0);
   return {
     reference: r.reference,
+    fulfillmentMethod: r.fulfillment_method,
     shopName: r.shop,
     shopSlug: r.slug,
     placedAt: r.placed_at,
@@ -486,7 +491,7 @@ function toView(r: OrderRow, items: OrderItemRow[]): OrderView {
     shopReceives: toDto(money(r.subtotal - r.discount - commission.amountMinor, c)),
     recipientName: r.recipient_name,
     recipientPhone: r.recipient_phone,
-    dropoff: [r.line1, r.area].filter(Boolean).join(", "),
+    dropoff: r.fulfillment_method === "pickup" ? (r.branch_name ?? "Selected branch") : [r.line1, r.area].filter(Boolean).join(", "),
     note: r.note,
     cancelReason: r.cancel_reason,
     refund: r.refund_status === "succeeded" ? "done" : r.refund_status ? "pending" : "none",
