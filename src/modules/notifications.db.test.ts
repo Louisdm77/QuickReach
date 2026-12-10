@@ -61,9 +61,9 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
     `;
     for (const job of active) {
       if (job.status === "assigned") await logistics.acceptJob(rider, job.reference, "req");
-      if (job.status === "assigned" || job.status === "at_pickup") {
-        await logistics.arriveAtPickup(rider, job.reference, "req");
-        if (job.pickupCode) await logistics.confirmPickup(rider, job.reference, job.pickupCode, "req");
+      if (job.status === "assigned") await logistics.arriveAtPickup(rider, job.reference, "req");
+      if ((job.status === "assigned" || job.status === "at_pickup") && job.pickupCode) {
+        await logistics.confirmPickup(rider, job.reference, job.pickupCode, "req");
       }
       if (job.dropoffCode) await logistics.confirmDropoff(rider, job.reference, job.dropoffCode, "req");
     }
