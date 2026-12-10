@@ -193,8 +193,8 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
       insert into pricing.price_quotes
         (organization_id, customer_id, rule_set_id, purpose, currency, subtotal_minor, delivery_fee_minor, service_fee_minor, total_minor,
          distance_m, breakdown, expires_at, input_fingerprint, pickup_branch_id)
-      values (${shop.id}, ${customerId}, ${delivery.ruleSetId}, 'order_checkout', ${c}, ${subtotal}, ${delivery.quote.deliveryFee.amountMinor},
-              ${delivery.quote.serviceFee.amountMinor}, ${total}, ${delivery.distanceM}, ${tx.json(breakdown)},
+      values (${shop.id}, ${customerId}, ${delivery.ruleSetId}, 'order_checkout', ${c}, ${subtotal}, ${pricedDelivery.deliveryFee.amountMinor},
+              ${pricedDelivery.serviceFee.amountMinor}, ${total}, ${delivery.distanceM}, ${tx.json(breakdown)},
               now() + make_interval(mins => ${QUOTE_MINUTES}), ${fingerprint(customerId, input)}, ${branch.id})
       returning id, expires_at`;
     return {
