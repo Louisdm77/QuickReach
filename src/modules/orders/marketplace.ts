@@ -226,7 +226,7 @@ export async function placeOrder(actor: Actor, quoteId: string, input: CheckoutI
       }
     }
     if (quote.expired) throw ConflictError("order.quote_expired", "Prices have been updated. Check your total and pay again.");
-    if (quote.fingerprint !== fingerprint(customerId, input)) throw ConflictError("order.quote_mismatch", "Your cart or address changed. Check your total and pay again.");
+    if (quote.fingerprint !== fingerprint(customerId, input)) throw ConflictError("order.quote_mismatch", "Your cart or delivery location changed after the quote. Please get an updated total before paying.");
     const shop = await loadShop(tx, input.shopSlug);
     if (shop.id !== quote.organization_id) throw ForbiddenError("order.shop_mismatch");
     const { lines, subtotal } = await priceItems(tx, shop.id, input.items);
