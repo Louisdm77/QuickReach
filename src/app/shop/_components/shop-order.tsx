@@ -49,6 +49,7 @@ export function ShopOrder({
   // The branch ticked right now (a total is only good for the branch it was worked out for).
   const [branch, setBranch] = useState<string>("");
   const [fulfillmentMethod, setFulfillmentMethod] = useState<"delivery" | "pickup">("delivery");
+  const [isGift, setIsGift] = useState(false);
   const selectedBranch = branches.find((item) => item.id === branch) ?? branches[0] ?? null;
   const [quoted, quoteAction, quoting] = useActionState(
     quoteOrderAction.bind(null, slug),
@@ -123,7 +124,7 @@ export function ShopOrder({
   const quotedBranch = quoted.values?.branchId ?? "";
   const branchChanged = branches.length > 1 && Boolean(quoted.quote) && branch !== "" && branch !== quotedBranch;
   const quote =
-    quoted.quote && quoted.values?.items === items && quoted.values?.fulfillmentMethod === fulfillmentMethod && !branchChanged ? quoted.quote : null;
+    quoted.quote && quoted.values?.items === items && quoted.values?.fulfillmentMethod === fulfillmentMethod && quoted.values?.isGift === (isGift ? "true" : "") && !branchChanged ? quoted.quote : null;
 
   const change = (variantId: string, by: number) =>
     setCart((c) => {
@@ -237,7 +238,7 @@ export function ShopOrder({
               <h3 className="font-semibold">Deliver to</h3>
               <Field label="Name of the person receiving it" name="recipientName" required autoComplete="name" defaultValue={v?.recipientName ?? defaultName} error={e?.recipientName} />
               <Field label="Recipient’s phone number" name="recipientPhone" type="tel" required autoComplete="tel" hint="The rider will call this number on arrival." defaultValue={v?.recipientPhone ?? defaultPhone} error={e?.recipientPhone} />
-              <label className="flex items-start gap-3 rounded-[var(--radius-md)] border border-border p-3"><input type="checkbox" name="isGift" value="true" defaultChecked={v?.isGift === "true"} className="mt-1 h-4 w-4 accent-[var(--color-primary)]" /><span><strong>This is a gift</strong><span className="block text-sm text-fg-muted">We’ll mark it as a gift for the rider and recipient.</span></span></label>
+              <label className="flex items-start gap-3 rounded-[var(--radius-md)] border border-border p-3"><input type="checkbox" name="isGift" value="true" checked={isGift} onChange={(event) => setIsGift(event.target.checked)} className="mt-1 h-4 w-4 accent-[var(--color-primary)]" /><span><strong>This is a gift</strong><span className="block text-sm text-fg-muted">We’ll mark it as a gift for the rider and recipient.</span></span></label>
               <Field label="Address" name="line1" required autoComplete="street-address" defaultValue={v?.line1 ?? home?.line1} error={e?.line1} />
               <Field label="Area (optional)" name="area" defaultValue={v?.area ?? home?.area ?? ""} error={e?.area} />
               <Field label="Landmark" name="landmark" required hint='For example "yellow gate opposite the church".' defaultValue={v?.landmark ?? home?.landmark ?? ""} error={e?.landmark} />
