@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Actor } from "@/modules/access";
 
 /**
@@ -41,6 +41,33 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
   const texts = async (phone: string) =>
     sql<{ template: string; status: string; last_error: string | null }[]>`
       select template_code as template, status, last_error from engagement.notifications where recipient_phone_e164 = ${phone} order by created_at`;
+
+  // Keep tests independent even if a previous test was interrupted mid-delivery.
+  beforeEach(async () => {
+    if (!rider?.driverId) return;
+    const active = await sql<{
+      reference: string;
+      status: string;
+      pickupCode: string | null;
+      dropoffCode: string | null;
+    }[]>`
+      select d.reference, d.status,
+             c.pickup_code as "pickupCode", c.dropoff_code as "dropoffCode"
+      from logistics.deliveries d
+      left join logistics.delivery_codes c on c.delivery_id = d.id
+      where d.assigned_driver_id = ${rider.driverId}
+        and d.status in ('assigned', 'at_pickup', 'picked_up', 'in_transit')
+      order by d.created_at
+    `;
+    for (const job of active) {
+      if (job.status === "assigned") await logistics.acceptJob(rider, job.reference, "req");
+      if (job.status === "assigned" || job.status === "at_pickup") {
+        await logistics.arriveAtPickup(rider, job.reference, "req");
+        if (job.pickupCode) await logistics.confirmPickup(rider, job.reference, job.pickupCode, "req");
+      }
+      if (job.dropoffCode) await logistics.confirmDropoff(rider, job.reference, job.dropoffCode, "req");
+    }
+  });
 
   beforeAll(async () => {
     vi.stubEnv("APP_ENV", "development");
@@ -201,11 +228,6 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
   });
 
   it("sends phone notifications to people who turned them on, and forgets browsers that went away", async () => {
-    // Finish the rider's job from the earlier test so they're free for new ones.
-    const [open] = await sql<{ reference: string; code: string }[]>`
-      select d.reference, c.dropoff_code as code from logistics.deliveries d join logistics.delivery_codes c on c.delivery_id = d.id
-      where d.assigned_driver_id = ${rider.driverId} and d.status in ('assigned', 'at_pickup', 'picked_up', 'in_transit')`;
-    if (open) await logistics.confirmDropoff(rider, open.reference, open.code, "req");
     await sql`delete from engagement.notifications where recipient_user_id = ${rider.userId}`;
 
     const device = (who: string) => ({ endpoint: `https://push.example.com/${who}-${crypto.randomUUID()}`, p256dh: `B${"a".repeat(86)}`, auth: "abcdefghijklmnopqrstuv" });
