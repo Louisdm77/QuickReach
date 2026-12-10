@@ -384,6 +384,8 @@ export type OrderView = {
 type OrderRow = {
   id: string;
   branch_name: string | null;
+  branch_line1: string | null;
+  branch_area: string | null;
   reference: string;
   shop: string;
   slug: string;
@@ -427,6 +429,8 @@ const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
          (select r.status from finance.refunds r where r.payment_intent_id = pi.id order by r.created_at desc limit 1) as refund_status,
          d.reference as delivery_reference, d.status as delivery_status, d.tracking_token,
          (select vb.name from org.vendor_branches vb where vb.id = o.branch_id) as branch_name,
+         (select ba.line1 from org.vendor_branches vb join geo.addresses ba on ba.id = vb.address_id where vb.id = o.branch_id) as branch_line1,
+         (select ba.area from org.vendor_branches vb join geo.addresses ba on ba.id = vb.address_id where vb.id = o.branch_id) as branch_area,
          (select k.dropoff_code from logistics.delivery_codes k where k.delivery_id = d.id) as delivery_code,
          (select a.accepted_at from logistics.delivery_assignments a where a.delivery_id = d.id and a.status = 'accepted' limit 1) as rider_accepted_at,
          (select a.on_way_at from logistics.delivery_assignments a where a.delivery_id = d.id and a.status = 'accepted' limit 1) as rider_on_way_at,
@@ -495,7 +499,7 @@ function toView(r: OrderRow, items: OrderItemRow[]): OrderView {
     shopReceives: toDto(money(r.subtotal - r.discount - commission.amountMinor, c)),
     recipientName: r.recipient_name,
     recipientPhone: r.recipient_phone,
-    dropoff: r.fulfillment_method === "pickup" ? (r.branch_name ?? "Selected branch") : [r.line1, r.area].filter(Boolean).join(", "),
+    dropoff: r.fulfillment_method === "pickup" ? [r.branch_name, r.branch_line1, r.branch_area].filter(Boolean).join(", ") : [r.line1, r.area].filter(Boolean).join(", "),
     note: r.note,
     cancelReason: r.cancel_reason,
     refund: r.refund_status === "succeeded" ? "done" : r.refund_status ? "pending" : "none",
