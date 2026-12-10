@@ -302,7 +302,6 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect((await orders.getMyOrder(customer, reference)).stage).toBe("preparing");
     const { deliveryReference } = await orders.markOrderReady(owner, orgId, reference, "req");
     if (!deliveryReference) throw new Error("Expected a delivery reference for a delivery order.");
-    if (!deliveryReference) throw new Error("Expected a delivery reference for a delivery order.");
     expect((await orders.markOrderReady(owner, orgId, reference, "req")).deliveryReference).toBe(deliveryReference); // only one rider
     expect((await orders.getMyOrder(customer, reference)).stage).toBe("finding_rider");
     await expect(orders.rejectOrder(owner, orgId, reference, "Changed my mind", "req")).rejects.toThrow(/rider/);
@@ -463,6 +462,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     const { reference } = await placePaid(customer, 1);
     await orders.acceptOrder(owner, orgId, reference, 10, "req");
     const { deliveryReference } = await orders.markOrderReady(owner, orgId, reference, "req");
+    if (!deliveryReference) throw new Error("Expected a delivery reference for a delivery order.");
     const before = paystack.refunds;
     await logistics.opsCancelDelivery(admin, deliveryReference, "Shop closed early", "req");
     expect(paystack.refunds).toBe(before + 1);
@@ -476,6 +476,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     const { reference } = await placePaid(buyer, 1);
     await orders.acceptOrder(owner, orgId, reference, 10, "req");
     const { deliveryReference } = await orders.markOrderReady(owner, orgId, reference, "req");
+    if (!deliveryReference) throw new Error("Expected a delivery reference for a delivery order.");
     await logistics.cancelDelivery(owner, orgId, deliveryReference, "req");
     expect((await orders.getMyOrder(buyer, reference)).stage).toBe("cancelled");
     const [told] = await sql<{ n: number }[]>`
@@ -537,6 +538,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
 
     await orders.acceptOrder(owner, orgId, reference, 10, "req");
     const { deliveryReference } = await orders.markOrderReady(owner, orgId, reference, "req");
+    if (!deliveryReference) throw new Error("Expected a delivery reference for a delivery order.");
     const delivery = await logistics.getOrganizationDelivery(owner, orgId, deliveryReference);
     expect(delivery.branchName).toBe("Dugbe");
     expect(delivery.stops.find((x) => x.kind === "pickup")?.line1).toBe("1 Dugbe Road");
@@ -574,6 +576,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     await pay(reference);
     await orders.acceptOrder(owner, orgId, reference, 10, "req");
     const { deliveryReference } = await orders.markOrderReady(owner, orgId, reference, "req");
+    if (!deliveryReference) throw new Error("Expected a delivery reference for a delivery order.");
     const rider = await makeRider();
     await logistics.setRiderOnline(rider, true, "req");
     await logistics.acceptJob(rider, deliveryReference, "req");
