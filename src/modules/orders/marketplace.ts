@@ -7,7 +7,7 @@ import { readHours } from "@/modules/catalog/server";
 import { assertCanBecome } from "@/modules/identity/server";
 import { confirmChargeByReference, createOrderDelivery, paidOrStillPaying, paymentsRequired, priceOrderDelivery, sendRefundAfterCancel, UNPAID_MINUTES } from "@/modules/logistics/server";
 import { queuePush } from "@/modules/notifications/server";
-import { cancelOpenIntents, createOrderIntent, latestOrderIntent, requestFullRefund, setCheckoutUrl, shopCommissionBps } from "@/modules/payments/server";
+import { cancelOpenIntents, createOrderIntent, latestOrderIntent, recordOrderFulfilled, requestFullRefund, setCheckoutUrl, shopCommissionBps } from "@/modules/payments/server";
 import { coreEnv } from "@/platform/config/env";
 import { db, type Tx, withTransaction } from "@/platform/db";
 import { logger } from "@/platform/logging";
@@ -110,6 +110,8 @@ async function priceItems(tx: Tx, organizationId: string, items: CheckoutInput["
 function fingerprint(customerId: string, input: CheckoutInput): string {
   const facts = {
     customerId,
+    fulfillmentMethod: input.fulfillmentMethod,
+    isGift: input.isGift,
     shop: input.shopSlug,
     branch: input.branchId ?? null,
     items: [...input.items].sort((a, b) => a.variantId.localeCompare(b.variantId)).map((i) => `${i.variantId}x${i.quantity}`),
@@ -154,7 +156,7 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
     ? routeBranches[0]
     : routeBranches.find((branch) => branch.id === (input.branchId ?? null));
   let routedDistanceM: number | null = null;
-  if (routeBranch) {
+  if (routeBranch && input.fulfillmentMethod !== "pickup") {
     try {
       routedDistanceM = await getTomTomRoadDistanceM(
         { latitude: routeBranch.latitude, longitude: routeBranch.longitude },
@@ -174,11 +176,14 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
     }
     const delivery = await priceOrderDelivery(tx, { organizationId: shop.id, branchId: branch.id, latitude: input.latitude, longitude: input.longitude, sizeClass }, routedDistanceM);
     const c = shop.currency as CurrencyCode;
-    const deliveryTotal = delivery.quote.total.amountMinor; // delivery fee + service fee
+    const pricedDelivery = input.fulfillmentMethod === "pickup"
+      ? { ...delivery.quote, deliveryFee: money(0n, c), serviceFee: money(0n, c), total: money(0n, c), lines: [] }
+      : delivery.quote;
+    const deliveryTotal = pricedDelivery.total.amountMinor; // delivery fee + service fee
     const total = subtotal + deliveryTotal;
     const breakdown: JSONValue = {
       items: lines.map((l) => ({ variantId: l.variantId, name: l.productName, unitMinor: l.unit.toString(), quantity: l.quantity, lineMinor: l.line.toString() })),
-      delivery: delivery.quote.lines.map((l) => ({ kind: l.kind, label: l.label, amount_minor: l.amount.amountMinor.toString() })),
+      delivery: pricedDelivery.lines.map((l) => ({ kind: l.kind, label: l.label, amount_minor: l.amount.amountMinor.toString() })),
       riderShareBps: delivery.riderShareBps,
       // Deliverr's commission on the items, fixed at the rate in force now (taken from the shop's money when the order is delivered).
       commissionBps: await shopCommissionBps(tx),
@@ -188,16 +193,16 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
       insert into pricing.price_quotes
         (organization_id, customer_id, rule_set_id, purpose, currency, subtotal_minor, delivery_fee_minor, service_fee_minor, total_minor,
          distance_m, breakdown, expires_at, input_fingerprint, pickup_branch_id)
-      values (${shop.id}, ${customerId}, ${delivery.ruleSetId}, 'order_checkout', ${c}, ${subtotal}, ${delivery.quote.deliveryFee.amountMinor},
-              ${delivery.quote.serviceFee.amountMinor}, ${total}, ${delivery.distanceM}, ${tx.json(breakdown)},
+      values (${shop.id}, ${customerId}, ${delivery.ruleSetId}, 'order_checkout', ${c}, ${subtotal}, ${pricedDelivery.deliveryFee.amountMinor},
+              ${pricedDelivery.serviceFee.amountMinor}, ${total}, ${delivery.distanceM}, ${tx.json(breakdown)},
               now() + make_interval(mins => ${QUOTE_MINUTES}), ${fingerprint(customerId, input)}, ${branch.id})
       returning id, expires_at`;
     return {
       quoteId: q!.id,
       lines: lines.map((l) => ({ name: l.productName, quantity: l.quantity, total: toDto(money(l.line, c)) })),
       subtotal: toDto(money(subtotal, c)),
-      delivery: toDto(delivery.quote.deliveryFee),
-      serviceFee: toDto(delivery.quote.serviceFee),
+      delivery: toDto(pricedDelivery.deliveryFee),
+      serviceFee: toDto(pricedDelivery.serviceFee),
       total: toDto(money(total, c)),
       expiresAt: q!.expires_at,
       canPay: paymentsRequired(),
@@ -226,28 +231,32 @@ export async function placeOrder(actor: Actor, quoteId: string, input: CheckoutI
       }
     }
     if (quote.expired) throw ConflictError("order.quote_expired", "Prices have been updated. Check your total and pay again.");
-    if (quote.fingerprint !== fingerprint(customerId, input)) throw ConflictError("order.quote_mismatch", "Your cart or address changed. Check your total and pay again.");
+    if (quote.fingerprint !== fingerprint(customerId, input)) throw ConflictError("order.quote_mismatch", "Your cart or delivery location changed after the quote. Please get an updated total before paying.");
     const shop = await loadShop(tx, input.shopSlug);
     if (shop.id !== quote.organization_id) throw ForbiddenError("order.shop_mismatch");
     const { lines, subtotal } = await priceItems(tx, shop.id, input.items);
     if (subtotal !== quote.subtotal) throw ConflictError("order.prices_changed", "Some prices changed. Check your total and pay again.");
 
-    const [city] = await tx<{ city_id: string }[]>`select city_id from org.vendor_branches where id = ${quote.branch_id}`;
-    const [address] = await tx<{ id: string }[]>`
-      insert into geo.addresses (owner_user_id, line1, area, landmark, delivery_instructions, city_id, contact_name, contact_phone_e164)
-      values (${actor.userId}, ${input.line1}, ${input.area}, ${input.landmark}, ${input.instructions}, ${city!.city_id}, ${input.recipientName}, ${input.recipientPhone})
-      returning id`;
-    await tx`
-      insert into geo.locations (address_id, point, source, accuracy_m, captured_by)
-      values (${address!.id}, extensions.st_setsrid(extensions.st_makepoint(${input.longitude}, ${input.latitude}), 4326),
-              ${input.accuracyM !== null ? "gps" : "map_pin"}, ${input.accuracyM}, ${actor.userId})`;
+    let deliveryAddressId: string | null = null;
+    if (input.fulfillmentMethod === "delivery") {
+      const [city] = await tx<{ city_id: string }[]>`select city_id from org.vendor_branches where id = ${quote.branch_id}`;
+      const [address] = await tx<{ id: string }[]>`
+        insert into geo.addresses (owner_user_id, line1, area, landmark, delivery_instructions, city_id, contact_name, contact_phone_e164)
+        values (${actor.userId}, ${input.line1}, ${input.area}, ${input.landmark}, ${input.instructions}, ${city!.city_id}, ${input.recipientName}, ${input.recipientPhone})
+        returning id`;
+      deliveryAddressId = address!.id;
+      await tx`
+        insert into geo.locations (address_id, point, source, accuracy_m, captured_by)
+        values (${address!.id}, extensions.st_setsrid(extensions.st_makepoint(${input.longitude}, ${input.latitude}), 4326),
+                ${input.accuracyM !== null ? "gps" : "map_pin"}, ${input.accuracyM}, ${actor.userId})`;
+    }
     const reference = referenceCode("QR");
     const [order] = await tx<{ id: string }[]>`
       insert into commerce.orders
-        (reference, organization_id, vendor_id, branch_id, customer_id, channel, fulfillment_method, currency, subtotal_minor,
+        (reference, organization_id, vendor_id, branch_id, customer_id, channel, fulfillment_method, is_gift, currency, subtotal_minor,
          delivery_fee_minor, service_fee_minor, total_minor, price_quote_id, delivery_address_id, customer_note, recipient_name, recipient_phone_e164)
-      values (${reference}, ${shop.id}, ${shop.vendor_id}, ${quote.branch_id}, ${customerId}, 'marketplace', 'delivery', ${quote.currency}, ${subtotal},
-              ${quote.delivery_fee}, ${quote.service_fee}, ${quote.total}, ${quoteId}, ${address!.id}, ${input.note}, ${input.recipientName}, ${input.recipientPhone})
+      values (${reference}, ${shop.id}, ${shop.vendor_id}, ${quote.branch_id}, ${customerId}, 'marketplace', ${input.fulfillmentMethod}, ${input.isGift}, ${quote.currency}, ${subtotal},
+              ${quote.delivery_fee}, ${quote.service_fee}, ${quote.total}, ${quoteId}, ${deliveryAddressId}, ${input.note}, ${input.recipientName}, ${input.recipientPhone})
       returning id`;
     for (const l of lines) {
       await tx`
@@ -333,10 +342,12 @@ export async function resumeOrderPayment(actor: Actor, reference: string, reques
 
 // ------------------------------------------------------------------ views
 
-export type OrderStage = "awaiting_payment" | "awaiting_shop" | "preparing" | "finding_rider" | "rider_to_shop" | "on_the_way" | "rider_waiting" | "returning" | "delivered" | "cancelled";
+export type OrderStage = "awaiting_payment" | "awaiting_shop" | "preparing" | "finding_rider" | "rider_to_shop" | "picked_up" | "ready_for_pickup" | "on_the_way" | "rider_waiting" | "returning" | "delivered" | "cancelled";
 
 export type OrderView = {
   reference: string;
+  fulfillmentMethod: "delivery" | "pickup";
+  isGift: boolean;
   shopName: string;
   shopSlug: string;
   placedAt: Date;
@@ -373,11 +384,16 @@ export type OrderView = {
 type OrderRow = {
   id: string;
   branch_name: string | null;
+  branch_line1: string | null;
+  branch_area: string | null;
   reference: string;
   shop: string;
   slug: string;
   placed_at: Date;
   status: string;
+  fulfillment_method: "delivery" | "pickup";
+  fulfillment_status: string | null;
+  is_gift: boolean;
   prep_minutes: number | null;
   accepted_at: Date | null;
   subtotal: bigint;
@@ -405,7 +421,7 @@ type OrderRow = {
 };
 
 const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
-  select o.id, o.reference, org.display_name as shop, org.slug::text as slug, o.placed_at, o.status, o.prep_minutes, o.accepted_at,
+  select o.id, o.reference, org.display_name as shop, org.slug::text as slug, o.placed_at, o.status, o.fulfillment_method, o.is_gift, f.status as fulfillment_status, o.prep_minutes, o.accepted_at,
          o.subtotal_minor as subtotal, o.delivery_fee_minor as delivery, o.service_fee_minor as service_fee, o.discount_minor as discount, o.total_minor as total, o.currency,
          (select (q.breakdown ->> 'commissionBps')::int from pricing.price_quotes q where q.id = o.price_quote_id) as commission_bps,
          o.recipient_name, o.recipient_phone_e164 as recipient_phone, a.line1, a.area, o.customer_note as note, o.cancel_reason,
@@ -413,6 +429,8 @@ const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
          (select r.status from finance.refunds r where r.payment_intent_id = pi.id order by r.created_at desc limit 1) as refund_status,
          d.reference as delivery_reference, d.status as delivery_status, d.tracking_token,
          (select vb.name from org.vendor_branches vb where vb.id = o.branch_id) as branch_name,
+         (select ba.line1 from org.vendor_branches vb join geo.addresses ba on ba.id = vb.address_id where vb.id = o.branch_id) as branch_line1,
+         (select ba.area from org.vendor_branches vb join geo.addresses ba on ba.id = vb.address_id where vb.id = o.branch_id) as branch_area,
          (select k.dropoff_code from logistics.delivery_codes k where k.delivery_id = d.id) as delivery_code,
          (select a.accepted_at from logistics.delivery_assignments a where a.delivery_id = d.id and a.status = 'accepted' limit 1) as rider_accepted_at,
          (select a.on_way_at from logistics.delivery_assignments a where a.delivery_id = d.id and a.status = 'accepted' limit 1) as rider_on_way_at,
@@ -423,8 +441,8 @@ const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
   left join geo.addresses a on a.id = o.delivery_address_id
   left join lateral (select i.id, i.status from finance.payment_intents i where i.order_id = o.id
                      order by (i.status in ('successful', 'refunded', 'partially_refunded')) desc, i.created_at desc limit 1) pi on true
-  left join lateral (select d.* from commerce.fulfillments f join logistics.deliveries d on d.fulfillment_id = f.id
-                     where f.order_id = o.id order by d.created_at desc limit 1) d on true`;
+  left join lateral (select f.id, f.status from commerce.fulfillments f where f.order_id = o.id order by f.created_at desc limit 1) f on true
+  left join logistics.deliveries d on d.fulfillment_id = f.id`;
 
 function stageOf(r: OrderRow): OrderStage {
   if (r.status === "cancelled" || r.status === "refunded") return "cancelled";
@@ -432,8 +450,10 @@ function stageOf(r: OrderRow): OrderStage {
   const paid = r.pay_status === "successful" || r.pay_status === "partially_refunded";
   if (r.status === "pending") return paid ? "awaiting_shop" : "awaiting_payment";
   if (r.status === "confirmed" || r.status === "preparing") return "preparing";
+  if (r.fulfillment_method === "pickup") return r.fulfillment_status === "ready_for_pickup" ? "ready_for_pickup" : "preparing";
   if (r.delivery_status === "searching_for_driver" || !r.delivery_status) return "finding_rider";
   if (r.delivery_status === "assigned" || r.delivery_status === "at_pickup") return "rider_to_shop";
+  if (r.delivery_status === "picked_up" || r.delivery_status === "in_transit") return "picked_up";
   if (r.delivery_status === "failed") return "rider_waiting";
   if (r.delivery_status === "returning") return "returning";
   return "on_the_way";
@@ -462,6 +482,8 @@ function toView(r: OrderRow, items: OrderItemRow[]): OrderView {
   const commission = applyBasisPoints(money(r.subtotal - r.discount, c), r.commission_bps ?? 0);
   return {
     reference: r.reference,
+    fulfillmentMethod: r.fulfillment_method,
+    isGift: r.is_gift,
     shopName: r.shop,
     shopSlug: r.slug,
     placedAt: r.placed_at,
@@ -477,7 +499,7 @@ function toView(r: OrderRow, items: OrderItemRow[]): OrderView {
     shopReceives: toDto(money(r.subtotal - r.discount - commission.amountMinor, c)),
     recipientName: r.recipient_name,
     recipientPhone: r.recipient_phone,
-    dropoff: [r.line1, r.area].filter(Boolean).join(", "),
+    dropoff: r.fulfillment_method === "pickup" ? [r.branch_name, r.branch_line1, r.branch_area].filter(Boolean).join(", ") : [r.line1, r.area].filter(Boolean).join(", "),
     note: r.note,
     cancelReason: r.cancel_reason,
     refund: r.refund_status === "succeeded" ? "done" : r.refund_status ? "pending" : "none",
@@ -539,8 +561,8 @@ export async function listShopOrders(actor: Actor, organizationId: string): Prom
 // ---------------------------------------------------------- the business
 
 async function lockShopOrder(tx: Tx, actor: Actor, permission: "orders.update_status" | "orders.cancel", organizationId: string, reference: string) {
-  const [o] = await tx<{ id: string; status: string; branch_id: string; paid: boolean }[]>`
-    select o.id, o.status, o.branch_id,
+  const [o] = await tx<{ id: string; status: string; branch_id: string; fulfillment_method: string; currency: string; paid: boolean }[]>`
+    select o.id, o.status, o.branch_id, o.fulfillment_method, o.currency,
            exists (select 1 from finance.payment_intents i where i.order_id = o.id and i.status = 'successful') as paid
     from commerce.orders o where o.reference = ${reference} and o.organization_id = ${organizationId} for update`;
   if (!o) throw NotFoundError("order");
@@ -660,19 +682,29 @@ export async function rejectOrder(actor: Actor, organizationId: string, referenc
 }
 
 /** The order is packed: send a rider. */
-export async function markOrderReady(actor: Actor, organizationId: string, reference: string, requestId: string): Promise<{ deliveryReference: string }> {
+export async function markOrderReady(actor: Actor, organizationId: string, reference: string, requestId: string): Promise<{ deliveryReference: string | null }> {
   return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const o = await lockShopOrder(tx, actor, "orders.update_status", organizationId, reference);
     if (o.status !== "confirmed" && o.status !== "preparing" && o.status !== "ready") throw ConflictError("order.cannot_ready", "Accept the order first.");
     const [f] = await tx<{ id: string; status: string }[]>`select id, status from commerce.fulfillments where order_id = ${o.id} and status <> 'cancelled' order by created_at desc limit 1 for update`;
     if (!f) throw ConflictError("order.cannot_ready", "Accept the order first.");
+    if (o.fulfillment_method === "pickup" && o.status === "ready") return { deliveryReference: null };
     if (o.status !== "ready") {
       await moveOrder(tx, o.id, "mark_ready", "ready");
       await moveFulfillment(tx, o.id, "mark_ready", "ready_for_pickup");
       await tx`update commerce.fulfillments set ready_at = now() where id = ${f.id}`;
     }
-    const [d] = await tx<{ currency: string; delivery_fee: bigint; service_fee: bigint; branch_id: string; city_id: string; name: string; phone: string; line1: string; area: string | null; landmark: string | null; instructions: string | null; lat: number; lng: number; bps: number | null; size_class: string | null }[]>`
-      select o.currency, o.delivery_fee_minor as delivery_fee, o.service_fee_minor as service_fee, o.branch_id, b.city_id,
+    if (o.fulfillment_method === "pickup") {
+      const eventId = await emitEvent(tx, { type: "order.ready_for_pickup", aggregateType: "order", aggregateId: o.id, organizationId, payload: { reference } });
+      await pushToShopper(tx, o.id, eventId, "order.ready_for_pickup", (shop) => ({
+        title: `Order ${reference} is ready for collection`,
+        body: `Your order from ${shop} is ready. Collect it from the selected branch.`,
+      }));
+      await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.ready_for_collection", resourceType: "order", resourceId: o.id });
+      return { deliveryReference: null };
+    }
+    const [d] = await tx<{ currency: string; delivery_fee: bigint; service_fee: bigint; branch_id: string; city_id: string; name: string; phone: string; line1: string; area: string | null; landmark: string | null; instructions: string | null; lat: number; lng: number; bps: number | null; size_class: string | null; is_gift: boolean }[]>`
+      select o.currency, o.delivery_fee_minor as delivery_fee, o.service_fee_minor as service_fee, o.branch_id, b.city_id, o.is_gift,
              o.recipient_name as name, o.recipient_phone_e164 as phone, a.line1, a.area, a.landmark, a.delivery_instructions as instructions,
              extensions.st_y(l.point) as lat, extensions.st_x(l.point) as lng,
              (q.breakdown ->> 'riderShareBps')::int as bps, q.breakdown ->> 'sizeClass' as size_class
@@ -694,13 +726,34 @@ export async function markOrderReady(actor: Actor, organizationId: string, refer
       feeMinor: d.delivery_fee + d.service_fee,
       riderPayMinor: riderPay.amountMinor,
       sizeClass: d.size_class ?? "small",
-      dropoff: { line1: d.line1, area: d.area, landmark: d.landmark, instructions: d.instructions, latitude: d.lat, longitude: d.lng, name: d.name, phone: d.phone },
+      dropoff: { line1: d.line1, area: d.area, landmark: d.landmark, instructions: [d.instructions, d.is_gift ? "This is a gift delivery. Please handle it as a gift." : null].filter(Boolean).join(" · ") || null, latitude: d.lat, longitude: d.lng, name: d.name, phone: d.phone },
     });
     await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.ready", resourceType: "order", resourceId: o.id, after: { delivery: delivery.reference } });
     return { deliveryReference: delivery.reference };
   });
 }
 
+/** The business confirms that a customer has collected a pickup order. */
+export async function markPickupCollected(actor: Actor, organizationId: string, reference: string, requestId: string): Promise<void> {
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const o = await lockShopOrder(tx, actor, "orders.update_status", organizationId, reference);
+    if (o.fulfillment_method !== "pickup") throw ConflictError("order.not_pickup", "This order is set for delivery.");
+    if (o.status === "fulfilled") return;
+    if (o.status !== "ready") throw ConflictError("order.not_ready", "Mark the order ready for collection first.");
+    const [f] = await tx`select id from commerce.fulfillments where order_id = ${o.id} and status = 'ready_for_pickup' order by created_at desc limit 1 for update`;
+    if (!f) throw ConflictError("order.not_ready", "This order is not ready for collection.");
+    await moveFulfillment(tx, o.id, "hand_off", "handed_off");
+    await tx`update commerce.fulfillments set handed_off_at = now() where id = ${f.id}`;
+    await moveOrder(tx, o.id, "fulfil", "fulfilled");
+    await recordOrderFulfilled(tx, { orderId: o.id, organizationId, currency: o.currency });
+    const eventId = await emitEvent(tx, { type: "order.fulfilled", aggregateType: "order", aggregateId: o.id, organizationId, payload: { reference, fulfillmentMethod: "pickup" } });
+    await pushToShopper(tx, o.id, eventId, "order.collected", (shop) => ({
+      title: `Order ${reference} collected`,
+      body: `Your order from ${shop} has been marked as collected. Enjoy!`,
+    }));
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.pickup_collected", resourceType: "order", resourceId: o.id });
+  });
+}
 // ------------------------------------------------------------ tab counts
 
 /** Paid orders the business hasn't accepted yet (shown beside its Orders tab). */

@@ -74,6 +74,7 @@ const settingsJson = (s: SimplePriceSettings, currency: string): JSONValue => {
     express: show(s.expressSurchargeMinor),
     large: show(s.largeSurchargeMinor),
     bulky: show(s.bulkySurchargeMinor),
+    serviceFeePercent: s.serviceFeeBps === null || s.serviceFeeBps === undefined ? null : s.serviceFeeBps / 100,
     serviceFee: show(s.serviceFeeMinor ?? null),
   };
 };

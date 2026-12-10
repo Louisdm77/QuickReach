@@ -1,7 +1,8 @@
 import "server-only";
 import { type Actor, authorize } from "@/modules/access";
 import { db, type Tx, withTransaction } from "@/platform/db";
-import { recordAudit } from "@/platform/events";
+import { emitEvent, recordAudit } from "@/platform/events";
+import { queuePush } from "@/modules/notifications/server";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 
 const RATE_WITHIN_DAYS = 14;
@@ -51,6 +52,32 @@ function cleanComment(value: string | null): string | null {
     throw ValidationError("review.comment_too_long", "Please keep your review under 500 characters.", [{ field: "comment", issue: "Too long." }]);
   }
   return comment || null;
+}
+
+
+async function notifyRiderOfRating(tx: Tx, deliveryId: string, organizationId: string, driverId: string, rating: number): Promise<void> {
+  const [rider] = await tx<{ user_id: string }[]>`
+    select user_id from fleet.drivers where id = ${driverId}
+  `;
+  if (!rider) return;
+  const sourceEventId = await emitEvent(tx, {
+    type: "review.rider_rated",
+    aggregateType: "delivery",
+    aggregateId: deliveryId,
+    organizationId,
+    payload: { rating },
+  });
+  await queuePush(tx, {
+    userIds: [rider.user_id],
+    template: "review.rider_rated",
+    sourceEventId,
+    organizationId,
+    message: {
+      title: "You received a new rating",
+      body: `A customer rated your delivery ${rating} out of 5 stars. Open Deliverr to see your rating.`,
+      url: "/rider",
+    },
+  });
 }
 
 function withinReviewWindow(deliveredAt: Date | null): boolean {
@@ -147,7 +174,7 @@ export async function rateOrder(
       throw ConflictError("review.no_rider", "There is no delivered rider to rate for this order.");
     }
 
-    await tx `
+    const inserted = await tx<{ target: string }[]> `
       insert into engagement.reviews
         (organization_id, order_id, delivery_id, author_customer_id, target, driver_id, rating, comment)
       select ${order.organization_id}, v.order_id, v.delivery_id, ${customerId},
@@ -158,7 +185,11 @@ export async function rateOrder(
       ) as v(target, rating, order_id, delivery_id, driver_id)
       where v.rating is not null
       on conflict on constraint reviews_one_per_target do nothing
+      returning target
     `;
+    if (input.riderRating !== null && inserted.some((review) => review.target === "driver") && order.delivery_id && order.driver_id) {
+      await notifyRiderOfRating(tx, order.delivery_id, order.organization_id, order.driver_id, input.riderRating);
+    }
   });
 }
 
@@ -216,6 +247,7 @@ export async function rateSend(
   if (input.riderRating === null) {
     throw ValidationError("review.empty", "Tap the stars to rate your rider before sending.");
   }
+  const rating = input.riderRating;
   const comment = cleanComment(input.comment);
   const customerId = actor.customerId;
 
@@ -242,13 +274,17 @@ export async function rateSend(
       throw ConflictError("review.no_rider", "There is no delivered rider to rate for this delivery.");
     }
 
-    await tx `
+    const inserted = await tx<{ target: string }[]> `
       insert into engagement.reviews
         (organization_id, delivery_id, author_customer_id, target, driver_id, rating, comment)
       values
-        (${delivery.organization_id}, ${delivery.id}, ${customerId}, 'driver', ${delivery.driver_id}, ${input.riderRating}, ${comment})
+        (${delivery.organization_id}, ${delivery.id}, ${customerId}, 'driver', ${delivery.driver_id}, ${rating}, ${comment})
       on conflict on constraint reviews_one_per_target do nothing
+      returning target
     `;
+    if (inserted.length > 0) {
+      await notifyRiderOfRating(tx, delivery.id, delivery.organization_id, delivery.driver_id, rating);
+    }
   });
 }
 

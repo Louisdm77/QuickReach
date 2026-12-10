@@ -220,12 +220,14 @@ function ActiveJob({ job }: { job: RiderJob }) {
                 <p className="font-semibold">{job.onWayAt ? "You're on your way" : "Head to the pickup"}</p>
                 <p className="text-sm text-fg-muted">Confirm that you&apos;re travelling so the customer knows you&apos;re coming. Arrival confirmation does not depend on GPS accuracy.</p>
                 {!job.onWayAt && <ActionButton action={markRiderOnWayAction} hidden={{ reference: job.reference }} label="I'm on my way" pendingLabel="Updating customer..." />}
-                <p className="text-xs text-fg-muted">Please confirm arrival by {TIME.format(job.arrivalDeadlineAt)}. The job may be reassigned if you don&apos;t arrive within 30 minutes of accepting.</p>
+                <p className="text-xs text-fg-muted">Please confirm arrival by {TIME.format(job.arrivalDeadlineAt)}. The job may be reassigned if you don&apos;t arrive within 10 minutes of accepting.</p>
               </Card>
               <ActionButton action={arriveAtPickupAction} hidden={{ reference: job.reference }} label="I've arrived at pickup" pendingLabel="Saving..." variant="secondary" />
             </>
           )}
-          {locked ? (
+          {job.status !== "at_pickup" ? (
+            <Alert tone="info">The pickup code will open when you tap &quot;I&apos;ve arrived at pickup&quot;.</Alert>
+          ) : locked ? (
             <div className="flex flex-col gap-3">
               <Alert tone="danger" title="Pickup code locked">
                 Too many incorrect codes were entered. Keep the package safe. You can request a replacement pickup code for the business here.

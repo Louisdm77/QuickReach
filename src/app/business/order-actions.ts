@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getActor } from "@/modules/identity/server";
-import { acceptOrder, markOrderReady, newShopOrders, rejectOrder } from "@/modules/orders/server";
+import { acceptOrder, markOrderReady, markPickupCollected, newShopOrders, rejectOrder } from "@/modules/orders/server";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText } from "../_lib/form-state";
 import { sendTextsSoon } from "../_lib/send-texts";
@@ -46,6 +46,22 @@ export async function orderReadyAction(organizationId: string, slug: string, _pr
     return errorToFormState(error, { operation: "order_ready" });
   }
   sendTextsSoon(); // riders nearby and the customer
+  revalidatePath(`/business/${slug}/orders`);
+  revalidatePath(`/business/${slug}`);
+  return { ok: true };
+}
+
+
+/** The customer has collected a pickup order from the branch. */
+export async function pickupCollectedAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await getActor();
+  if (!actor) return { error: "Please sign in again." };
+  try {
+    await markPickupCollected(actor, organizationId, formText(form, "reference"), await currentRequestId());
+  } catch (error) {
+    return errorToFormState(error, { operation: "pickup_collected" });
+  }
+  sendTextsSoon();
   revalidatePath(`/business/${slug}/orders`);
   revalidatePath(`/business/${slug}`);
   return { ok: true };

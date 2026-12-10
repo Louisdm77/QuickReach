@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Actor } from "@/modules/access";
 
 /**
@@ -42,6 +42,33 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
     sql<{ template: string; status: string; last_error: string | null }[]>`
       select template_code as template, status, last_error from engagement.notifications where recipient_phone_e164 = ${phone} order by created_at`;
 
+  // Keep tests independent even if a previous test was interrupted mid-delivery.
+  beforeEach(async () => {
+    if (!rider?.driverId) return;
+    const active = await sql<{
+      reference: string;
+      status: string;
+      pickupCode: string | null;
+      dropoffCode: string | null;
+    }[]>`
+      select d.reference, d.status,
+             c.pickup_code as "pickupCode", c.dropoff_code as "dropoffCode"
+      from logistics.deliveries d
+      left join logistics.delivery_codes c on c.delivery_id = d.id
+      where d.assigned_driver_id = ${rider.driverId}
+        and d.status in ('assigned', 'at_pickup', 'picked_up', 'in_transit')
+      order by d.created_at
+    `;
+    for (const job of active) {
+      if (job.status === "assigned") await logistics.acceptJob(rider, job.reference, "req");
+      if (job.status === "assigned") await logistics.arriveAtPickup(rider, job.reference, "req");
+      if ((job.status === "assigned" || job.status === "at_pickup") && job.pickupCode) {
+        await logistics.confirmPickup(rider, job.reference, job.pickupCode, "req");
+      }
+      if (job.dropoffCode) await logistics.confirmDropoff(rider, job.reference, job.dropoffCode, "req");
+    }
+  });
+
   beforeAll(async () => {
     vi.stubEnv("APP_ENV", "development");
     vi.stubEnv("APP_URL", "http://localhost:3000");
@@ -72,6 +99,7 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
     const [org] = await sql<{ id: string; branch: string }[]>`select o.id, (select id from org.vendor_branches b where b.organization_id = o.id limit 1) as branch from org.organizations o where o.slug = ${slug}`;
     orgId = org!.id;
     branchId = org!.branch;
+    await orgs.reviewBusiness(admin, orgId, { decision: "approve", note: "notification test fixture" }, "req");
     owner = { userId: ownerId, platformRoles: [], memberships: [{ organizationId: orgId, role: "owner", branchIds: null }], driverId: null, customerId: null, mfaVerifiedAt: null };
 
     const riderId = crypto.randomUUID();
@@ -108,6 +136,39 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
     expect((await texts(customerPhone)).every((t) => t.status === "suppressed" && t.last_error === "SMS is not set up yet")).toBe(true);
   });
 
+  it("notifies the requesting customer when their rider starts travelling to pickup", async () => {
+    await sql`update fleet.driver_availability set state = 'offline' where driver_id <> ${rider.driverId!}`;
+    await sql`
+      insert into engagement.push_subscriptions (user_id, endpoint, p256dh, auth, user_agent)
+      values (${owner.userId}, ${`https://push.example.test/${crypto.randomUUID()}`},
+              'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', 'AAAAAAAAAAAAAAAAAAA=', 'test')
+    `;
+    const reference = await book();
+    await logistics.acceptJob(rider, reference, "req");
+    await logistics.markRiderOnWay(rider, reference, "req");
+
+    const queued = await sql<{ template: string; message: { title: string; body: string } }[]>`
+      select template_code as template, variables as message
+      from engagement.notifications
+      where recipient_user_id = ${owner.userId}
+        and template_code = 'delivery.rider_on_way'
+      order by created_at desc limit 1`;
+    expect(queued[0]?.template).toBe("delivery.rider_on_way");
+    expect(queued[0]?.message.title).toBe("Your rider is on the way");
+    expect(queued[0]?.message.body).toContain("travelling to the pickup");
+
+    // Complete this test's delivery so the rider is free for the next test.
+    const detail = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    await logistics.arriveAtPickup(rider, reference, "req");
+    await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
+    const [dropoff] = await sql<{ code: string }[]>`
+      select c.dropoff_code as code
+      from logistics.delivery_codes c
+      join logistics.deliveries d on d.id = c.delivery_id
+      where d.reference = ${reference}`;
+    await logistics.confirmDropoff(rider, reference, dropoff!.code, "req");
+  });
+
   it("sends the tracking link and delivery code, and retries when the provider fails", async () => {
     vi.stubEnv("TERMII_API_KEY", "test-key");
     vi.stubEnv("TERMII_SENDER_ID", "Deliverr");
@@ -129,7 +190,7 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
     await sql`update engagement.notifications set next_attempt_at = now() where status = 'failed'`;
     await notifications.sendQueuedSms(100);
     const mine = sent.filter((m) => m.to === customerPhone.slice(1));
-    const text = mine.at(-1)?.sms ?? "";
+    const text = mine.find((m) => m.sms.includes(`/t/${detail.trackingToken}`))?.sms ?? "";
     expect(text).toContain(`/t/${detail.trackingToken}`);
     const [code] = await sql<{ c: string }[]>`select k.dropoff_code as c from logistics.delivery_codes k join logistics.deliveries d on d.id = k.delivery_id where d.reference = ${reference}`;
     expect(detail.dropoffCode).toBeNull(); // not shown to the business, only texted to the receiver
@@ -139,9 +200,19 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
 
     // Picking up sends "on the way".
     await logistics.acceptJob(rider, reference, "req");
+    await logistics.arriveAtPickup(rider, reference, "req");
     await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
     await notifications.sendQueuedSms(100);
     expect(sent.at(-1)?.sms).toContain("your rider has your package");
+
+    // Complete this job here so a later test cannot accidentally select it
+    // as an unrelated active delivery for the same rider.
+    const [dropoff] = await sql<{ code: string }[]>`
+      select c.dropoff_code as code
+      from logistics.delivery_codes c
+      join logistics.deliveries d on d.id = c.delivery_id
+      where d.reference = ${reference}`;
+    await logistics.confirmDropoff(rider, reference, dropoff!.code, "req");
   });
 
   it("doesn't text about a delivery that was cancelled before sending", async () => {
@@ -158,12 +229,8 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
   });
 
   it("sends phone notifications to people who turned them on, and forgets browsers that went away", async () => {
-    // Finish the rider's job from the earlier test so they're free for new ones.
-    const [open] = await sql<{ reference: string; code: string }[]>`
-      select d.reference, c.dropoff_code as code from logistics.deliveries d join logistics.delivery_codes c on c.delivery_id = d.id
-      where d.assigned_driver_id = ${rider.driverId} and d.status in ('assigned', 'at_pickup', 'picked_up', 'in_transit')`;
-    if (open) await logistics.confirmDropoff(rider, open.reference, open.code, "req");
     await sql`delete from engagement.notifications where recipient_user_id = ${rider.userId}`;
+    await sql`delete from engagement.push_subscriptions where user_id in (${owner.userId}, ${rider.userId})`;
 
     const device = (who: string) => ({ endpoint: `https://push.example.com/${who}-${crypto.randomUUID()}`, p256dh: `B${"a".repeat(86)}`, auth: "abcdefghijklmnopqrstuv" });
     await expect(notifications.savePushSubscription(owner.userId, { endpoint: "http://insecure", p256dh: "x", auth: "y" }, null)).rejects.toThrow();
@@ -193,6 +260,7 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
     await notifications.removePushSubscription(owner.userId, ownerDevice.endpoint);
     const detail = await logistics.getOrganizationDelivery(owner, orgId, reference);
     const before = (await queued(owner.userId)).length;
+    await logistics.arriveAtPickup(rider, reference, "req");
     await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
     expect((await queued(owner.userId)).length).toBe(before);
   });

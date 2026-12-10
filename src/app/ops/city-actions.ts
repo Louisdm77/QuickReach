@@ -36,7 +36,7 @@ export async function setDeliveryAreaAction(cityId: string, slug: string, _prev:
   return { ok: true, message: `Delivery area saved: ${parsed.data.radiusKm} km around the centre point.` };
 }
 
-const PRICE_FIELDS = ["baseFee", "perKm", "minimum", "maximum", "express", "large", "bulky", "serviceFee"] as const;
+const PRICE_FIELDS = ["baseFee", "perKm", "minimum", "maximum", "express", "large", "bulky", "serviceFee", "serviceFeePercent"] as const;
 
 export async function savePricesAction(cityId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
   const actor = await staffActor();
@@ -67,6 +67,7 @@ export async function savePricesAction(cityId: string, slug: string, _prev: Form
     largeSurchargeMinor: amount("large", false),
     bulkySurchargeMinor: amount("bulky", false),
     serviceFeeMinor: amount("serviceFee", false),
+    serviceFeeBps: null as number | null,
   };
   if (settings.maximumMinor !== null && settings.minimumMinor !== null && settings.maximumMinor < settings.minimumMinor) {
     fieldErrors.maximum = "The maximum must be at least the minimum.";
@@ -75,6 +76,12 @@ export async function savePricesAction(cityId: string, slug: string, _prev: Form
   const sharePct = Number(shareRaw);
   if (!/^\d{1,3}(\.\d{1,2})?$/.test(shareRaw) || sharePct > 100) fieldErrors.riderShare = "Enter a percentage from 0 to 100, for example 80.";
   const riderShareBps = Math.round(sharePct * 100);
+  const servicePctRaw = (values.serviceFeePercent ?? "").trim() || "5";
+  const servicePct = Number(servicePctRaw);
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(servicePctRaw) || servicePct > 100) fieldErrors.serviceFeePercent = "Enter a percentage from 0 to 100.";
+  settings.serviceFeeBps = Math.round(servicePct * 100);
+  settings.serviceFeeMinor = null;
+  values.serviceFeePercent = servicePctRaw;
   values.riderShare = shareRaw;
   if (Object.keys(fieldErrors).length > 0 || settings.baseFeeMinor === null || settings.perKmMinor === null || settings.minimumMinor === null) {
     return { fieldErrors, values };

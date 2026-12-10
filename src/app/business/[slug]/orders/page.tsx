@@ -12,7 +12,7 @@ import { Alert, Card } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../../_components/action-button";
 import { OrderStageBadge } from "../../../_components/order-stage";
 import { AcceptOrderForm, RejectOrderForm } from "../../_components/order-forms";
-import { acceptOrderAction, orderReadyAction, rejectOrderAction } from "../../order-actions";
+import { acceptOrderAction, orderReadyAction, pickupCollectedAction, rejectOrderAction } from "../../order-actions";
 
 export const metadata: Metadata = { title: "Orders" };
 
@@ -36,11 +36,12 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
   const multiBranch = business.branches.length > 1;
   const fresh = orders.filter((o) => o.stage === "awaiting_shop");
   const preparing = orders.filter((o) => o.stage === "preparing");
-  const moving = orders.filter((o) => ["finding_rider", "rider_to_shop", "on_the_way", "rider_waiting", "returning"].includes(o.stage));
+  const moving = orders.filter((o) => ["ready_for_pickup", "finding_rider", "rider_to_shop", "picked_up", "on_the_way", "rider_waiting", "returning"].includes(o.stage));
   const done = orders.filter((o) => o.stage === "delivered" || o.stage === "cancelled");
   const accept = acceptOrderAction.bind(null, business.id, business.slug);
   const reject = rejectOrderAction.bind(null, business.id, business.slug);
   const ready = orderReadyAction.bind(null, business.id, business.slug);
+  const collected = pickupCollectedAction.bind(null, business.id, business.slug);
 
   return (
     <>
@@ -76,7 +77,7 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
             {o.acceptedAt && o.prepMinutes !== null && (
               <p className="text-sm text-fg-muted">You said it would be ready by {time.format(new Date(o.acceptedAt.getTime() + o.prepMinutes * 60_000))}.</p>
             )}
-            <ActionButton action={ready} hidden={{ reference: o.reference }} label="Ready for pickup: send a rider" pendingLabel="Sending a rider..." />
+            <ActionButton action={ready} hidden={{ reference: o.reference }} label={o.fulfillmentMethod === "pickup" ? "Ready for collection" : "Ready for pickup: send a rider"} pendingLabel={o.fulfillmentMethod === "pickup" ? "Updating order..." : "Sending a rider..."} />
             <RejectOrderForm action={reject} reference={o.reference} />
           </OrderCard>
         ))}
@@ -85,6 +86,7 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
       <Section title="With a rider" count={moving.length} empty="No orders with riders.">
         {moving.map((o) => (
           <OrderCard key={o.reference} order={o} showBranch={multiBranch}>
+            {o.stage === "ready_for_pickup" && <ActionButton action={collected} hidden={{ reference: o.reference }} label="Mark as collected" pendingLabel="Completing order..." />}
             {o.deliveryReference && (
               <Link className="text-sm font-semibold text-primary" href={`/business/${business.slug}/deliveries/${o.deliveryReference}`}>
                 See the delivery and the rider →
@@ -146,6 +148,7 @@ function OrderCard({ order: o, highlight = false, showBranch = false, children }
             {o.recipientPhone ? ` · ${formatPhoneNational(o.recipientPhone)}` : ""} · {o.dropoff}
           </p>
           {showBranch && o.branchName && <p className="text-sm font-bold text-primary">Branch: {o.branchName}</p>}
+          {o.isGift && <p className="text-sm font-semibold text-primary">Gift order</p>}
         </div>
         <OrderStageBadge stage={o.stage} who="business" />
       </div>

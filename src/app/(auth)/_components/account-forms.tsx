@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { Alert, Field, SubmitButton } from "@/ui";
 import { type FormState, forgotPasswordAction, resetPasswordAction, signInAction, signUpAction } from "../actions";
 
@@ -9,12 +9,14 @@ const initial: FormState = {};
 
 export function SignInForm({ next }: { next: string }) {
   const [state, action] = useActionState(signInAction, initial);
+  const [showPassword, setShowPassword] = useState(false);
   return (
     <form action={action} className="flex flex-col gap-4" noValidate>
       {state.error && <Alert tone="danger">{state.error}</Alert>}
       <input type="hidden" name="next" value={next} />
       <Field label="Email" name="email" type="email" autoComplete="email" required defaultValue={state.values?.email} error={state.fieldErrors?.email} />
-      <Field label="Password" name="password" type="password" autoComplete="current-password" required error={state.fieldErrors?.password} />
+      <Field label="Password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required error={state.fieldErrors?.password} />
+      <button type="button" className="self-start text-sm font-semibold text-primary underline-offset-4 hover:underline" onClick={() => setShowPassword((value) => !value)} aria-pressed={showPassword}>{showPassword ? "Hide password" : "Show password"}</button>
       <SubmitButton pendingLabel="Signing in...">Sign in</SubmitButton>
       <div className="flex flex-wrap justify-between gap-2 text-sm">
         <Link href="/forgot-password" className="text-primary underline-offset-4 hover:underline">
@@ -30,6 +32,8 @@ export function SignInForm({ next }: { next: string }) {
 
 export function SignUpForm({ role }: { role: string }) {
   const [state, action] = useActionState(signUpAction, initial);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmation, setShowConfirmation] = useState(false);
   if (state.message) return (
     <div className="flex flex-col gap-3">
       <Alert tone="success" title="Next step">{state.message}</Alert>
@@ -49,13 +53,15 @@ export function SignUpForm({ role }: { role: string }) {
       <Field
         label="Password"
         name="password"
-        type="password"
+        type={showPassword ? "text" : "password"}
         autoComplete="new-password"
         required
         hint="At least 10 characters, with letters and numbers."
         error={state.fieldErrors?.password}
       />
-      <Field label="Confirm password" name="confirmPassword" type="password" autoComplete="new-password" required error={state.fieldErrors?.confirmPassword} />
+      <button type="button" className="self-start text-sm font-semibold text-primary underline-offset-4 hover:underline" onClick={() => setShowPassword((value) => !value)} aria-pressed={showPassword}>{showPassword ? "Hide password" : "Show password"}</button>
+      <Field label="Confirm password" name="confirmPassword" type={showConfirmation ? "text" : "password"} autoComplete="new-password" required error={state.fieldErrors?.confirmPassword} />
+      <button type="button" className="self-start text-sm font-semibold text-primary underline-offset-4 hover:underline" onClick={() => setShowConfirmation((value) => !value)} aria-pressed={showConfirmation}>{showConfirmation ? "Hide confirmation" : "Show confirmation"}</button>
       <SubmitButton pendingLabel="Creating account...">Create account</SubmitButton>
       <p className="text-sm text-fg-muted">
         By creating an account you agree to our{" "}

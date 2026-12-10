@@ -253,7 +253,7 @@ async function findActiveJob(driverId: string): Promise<RiderJob | null> {
                 else o.display_name end as business, d.size_class, d.priority, r.package_description,
            coalesce(d.rider_pay_minor, 0) as fee, d.currency, q.distance_m, coalesce(c.pickup_attempts, 0)::int as pickup_attempts,
            coalesce(c.dropoff_attempts, 0)::int as dropoff_attempts,
-           a.accepted_at, a.on_way_at, a.arrival_deadline_at
+           a.accepted_at, a.on_way_at, (a.accepted_at + interval '10 minutes') as arrival_deadline_at
     from logistics.deliveries d
     join org.organizations o on o.id = d.organization_id
     left join logistics.delivery_requests r on r.id = d.delivery_request_id
@@ -346,7 +346,7 @@ export async function acceptJob(actor: Actor, reference: string, requestId: stri
     await tx`
       insert into logistics.delivery_assignments
         (delivery_id, organization_id, driver_id, vehicle_id, status, offered_at, offer_expires_at, responded_at, dispatch_decision_id, accepted_at, arrival_deadline_at)
-      values (${d.id}, ${d.organization_id}, ${driverId}, ${rider.vehicle_id}, 'accepted', now(), now() + interval '1 minute', now(), ${decision!.id}, now(), now() + interval '30 minutes')`;
+      values (${d.id}, ${d.organization_id}, ${driverId}, ${rider.vehicle_id}, 'accepted', now(), now() + interval '1 minute', now(), ${decision!.id}, now(), now() + interval '10 minutes')`;
     await transition(tx, d.id, "assign", { status: "assigned", assignedDriverId: driverId, assignedVehicleId: rider.vehicle_id });
 
     await recordAudit(tx, { actorId: actor.userId, organizationId: d.organization_id, action: "delivery.accepted", resourceType: "delivery", resourceId: d.id, after: { driverId } });
@@ -457,7 +457,7 @@ export async function confirmPickup(actor: Actor, reference: string, code: strin
   const result = await withTransaction<CodeResult>({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
     const d = await lockOwnJob(tx, actor, reference);
     if (d.status === "picked_up" || d.status === "in_transit") return { ok: true };
-    if (d.status !== "assigned" && d.status !== "at_pickup") throw ConflictError("job.wrong_step", "This job is not waiting for pickup.");
+    if (d.status !== "at_pickup") throw ConflictError("job.arrival_required", "Tap \"I have arrived at pickup\" before entering the pickup code.");
     const [c] = await tx<{ pickup_code: string; pickup_attempts: number }[]>`
       select pickup_code, pickup_attempts from logistics.delivery_codes where delivery_id = ${d.id} for update`;
     if (!c) throw new AppError("internal", "job.code_missing", "This job has no pickup code. Call Deliverr.");

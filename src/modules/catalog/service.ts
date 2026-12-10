@@ -302,7 +302,7 @@ export type Shop = {
   /** "Mon to Sat, 8:00am to 8:00pm". */
   hoursText: string;
   /** Open branches the customer can order from (a choice is needed when there's more than one). */
-  branches: { id: string; name: string; area: string | null; line1: string }[];
+  branches: { id: string; name: string; area: string | null; line1: string; landmark: string | null; latitude: number; longitude: number }[];
   products: Product[];
 };
 
@@ -329,7 +329,8 @@ export async function getShop(slug: string): Promise<Shop | null> {
   const options = await optionsFor(products.map((r) => r.id));
   const hours = (await readHours(sql, [o.id])).get(o.id) ?? [];
   const branches = await sql<Shop["branches"]>`
-    select b.id, b.name, a.area, a.line1 from org.vendor_branches b join geo.addresses a on a.id = b.address_id
+    select b.id, b.name, a.area, a.line1, a.landmark, extensions.st_y(b.point) as latitude, extensions.st_x(b.point) as longitude
+    from org.vendor_branches b join geo.addresses a on a.id = b.address_id
     where b.organization_id = ${o.id} and b.is_active order by b.created_at`;
   const now = new Date();
   return {

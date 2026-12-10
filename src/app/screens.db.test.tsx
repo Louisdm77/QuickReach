@@ -263,7 +263,8 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     await logistics.acceptJob(rider, reference, "req_screens");
     const job = await renderRider();
     expect(job).toContain("Step 1 of 2");
-    expect(job).toContain("Pickup code");
+    expect(job).toContain("I&#x27;ve arrived at pickup");
+    expect(job).not.toContain("Pickup code");
 
     await as(ownerId);
     const { default: DeliveryPage } = await import("./business/[slug]/deliveries/[reference]/page");
@@ -286,6 +287,9 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     await as(riderId);
     const [{ pickup_code } = { pickup_code: "" }] = await sql<{ pickup_code: string }[]>`
       select c.pickup_code from logistics.delivery_codes c join logistics.deliveries d on d.id = c.delivery_id where d.reference = ${reference}`;
+    await logistics.arriveAtPickup(who.actor!, reference, "req_screens");
+    const arrived = await renderRider();
+    expect(arrived).toContain("Pickup code");
     await logistics.confirmPickup(who.actor!, reference, pickup_code, "req_screens");
     const step2 = await renderRider();
     expect(step2).toContain("Step 2 of 2");
@@ -361,7 +365,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     try {
       const [{ variant } = { variant: "" }] = await sql<{ variant: string }[]>`
         select v.id as variant from catalog.product_variants v join catalog.products p on p.id = v.product_id where p.organization_id = ${orgId} and p.name = 'Screen Test Amala'`;
-      const input = { shopSlug: slug, items: [{ variantId: variant, quantity: 2 }], recipientName: "Screen Buyer", recipientPhone: "+2348059990000", line1: "7 Ring Road", area: "Ring Road", landmark: "Near the roundabout", instructions: null, latitude: 7.3686, longitude: 3.8712, accuracyM: 20, note: null };
+      const input = { shopSlug: slug, fulfillmentMethod: "delivery" as const, isGift: false, items: [{ variantId: variant, quantity: 2 }], recipientName: "Screen Buyer", recipientPhone: "+2348059990000", line1: "7 Ring Road", area: "Ring Road", landmark: "Near the roundabout", instructions: null, latitude: 7.3686, longitude: 3.8712, accuracyM: 20, note: null };
       const quote = await orders.quoteOrder(buyer, input, "req_screens");
       const { reference: orderRef } = await orders.placeOrder(buyer, quote.quoteId, input, "req_screens");
       const [intent] = await sql<{ ref: string; amount: bigint }[]>`

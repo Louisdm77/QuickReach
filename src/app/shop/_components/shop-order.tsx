@@ -43,11 +43,14 @@ export function ShopOrder({
   /** The shop is outside its opening hours: customers can look but not order. */
   closed?: boolean;
   /** When the shop has more than one branch, the customer chooses one. */
-  branches?: { id: string; name: string; area: string | null; line1: string }[];
+  branches?: { id: string; name: string; area: string | null; line1: string; landmark: string | null; latitude: number; longitude: number }[];
 }) {
   const [cart, setCart] = useState<Cart>({});
   // The branch ticked right now (a total is only good for the branch it was worked out for).
   const [branch, setBranch] = useState<string>("");
+  const [fulfillmentMethod, setFulfillmentMethod] = useState<"delivery" | "pickup">("delivery");
+  const [isGift, setIsGift] = useState(false);
+  const selectedBranch = branches.find((item) => item.id === branch) ?? branches[0] ?? null;
   const [quoted, quoteAction, quoting] = useActionState(
     quoteOrderAction.bind(null, slug),
     {} as CheckoutState,
@@ -121,7 +124,7 @@ export function ShopOrder({
   const quotedBranch = quoted.values?.branchId ?? "";
   const branchChanged = branches.length > 1 && Boolean(quoted.quote) && branch !== "" && branch !== quotedBranch;
   const quote =
-    quoted.quote && quoted.values?.items === items && !branchChanged ? quoted.quote : null;
+    quoted.quote && quoted.values?.items === items && quoted.values?.fulfillmentMethod === fulfillmentMethod && quoted.values?.isGift === (isGift ? "true" : "") && !branchChanged ? quoted.quote : null;
 
   const change = (variantId: string, by: number) =>
     setCart((c) => {
@@ -216,74 +219,49 @@ export function ShopOrder({
           )}
           {e?.items && <Alert tone="danger">{e.items}</Alert>}
           <input type="hidden" name="items" value={items} />
+          <input type="hidden" name="fulfillmentMethod" value={fulfillmentMethod} />
 
-          <section className="flex flex-col gap-4">
-            <h3 className="font-semibold">Deliver to</h3>
-            <Field
-              label="Name of the person receiving it"
-              name="recipientName"
-              required
-              autoComplete="name"
-              defaultValue={v?.recipientName ?? defaultName}
-              error={e?.recipientName}
-            />
-            <Field
-              label="Recipient’s phone number"
-              name="recipientPhone"
-              type="tel"
-              required
-              autoComplete="tel"
-              hint="Enter the phone number of the person receiving the order. The rider will call this number on arrival."
-              defaultValue={v?.recipientPhone ?? defaultPhone}
-              error={e?.recipientPhone}
-            />
-            <Field
-              label="Address"
-              name="line1"
-              required
-              autoComplete="street-address"
-              defaultValue={v?.line1 ?? home?.line1}
-              error={e?.line1}
-            />
-            <Field
-              label="Area (optional)"
-              name="area"
-              defaultValue={v?.area ?? home?.area ?? ""}
-              error={e?.area}
-            />
-            <Field
-              label="Landmark"
-              name="landmark"
-              required
-              hint='For example "yellow gate opposite the church".'
-              defaultValue={v?.landmark ?? home?.landmark ?? ""}
-              error={e?.landmark}
-            />
-            <Field
-              label="Instructions for the rider (optional)"
-              name="instructions"
-              defaultValue={v?.instructions}
-              error={e?.instructions}
-            />
-            <LocationPicker
-              search={searchPlacesAction}
-              error={e?.latitude ?? e?.longitude}
-              area={area}
-              pickup={pickup}
-              gpsFirst
-              gpsActionLabel="Confirm my location"
-              defaultValue={home ? { latitude: home.latitude, longitude: home.longitude, accuracyM: home.accuracyM } : null}
-              intro="Your saved home address is preselected when available. Confirm your current location or search for a different delivery address, then check the pin is on the right place."
-              gpsHint="Only confirm this if you are at the recipient’s delivery address now."
-            />
-            <Field
-              label={`Note for ${shopName} (optional)`}
-              name="note"
-              placeholder="For example: no pepper, please"
-              defaultValue={v?.note}
-              error={e?.note}
-            />
-          </section>
+          <fieldset className="flex flex-col gap-2">
+            <legend className="font-semibold">How would you like to receive your order?</legend>
+            <label className="flex items-start gap-3 rounded-[var(--radius-md)] border border-border p-3 has-[:checked]:border-primary has-[:checked]:bg-primary-soft">
+              <input type="radio" name="fulfillmentChoice" value="delivery" checked={fulfillmentMethod === "delivery"} onChange={() => setFulfillmentMethod("delivery")} className="mt-1" />
+              <span><strong>Delivery</strong><span className="block text-sm text-fg-muted">A rider brings it to your address.</span></span>
+            </label>
+            <label className="flex items-start gap-3 rounded-[var(--radius-md)] border border-border p-3 has-[:checked]:border-primary has-[:checked]:bg-primary-soft">
+              <input type="radio" name="fulfillmentChoice" value="pickup" checked={fulfillmentMethod === "pickup"} onChange={() => setFulfillmentMethod("pickup")} className="mt-1" />
+              <span><strong>Pickup</strong><span className="block text-sm text-fg-muted">You collect it from the selected branch. No rider or delivery fee.</span></span>
+            </label>
+          </fieldset>
+
+          {fulfillmentMethod === "delivery" ? (
+            <section className="flex flex-col gap-4">
+              <h3 className="font-semibold">Deliver to</h3>
+              <Field label="Name of the person receiving it" name="recipientName" required autoComplete="name" defaultValue={v?.recipientName ?? defaultName} error={e?.recipientName} />
+              <Field label="Recipient’s phone number" name="recipientPhone" type="tel" required autoComplete="tel" hint="The rider will call this number on arrival." defaultValue={v?.recipientPhone ?? defaultPhone} error={e?.recipientPhone} />
+              <label className="flex items-start gap-3 rounded-[var(--radius-md)] border border-border p-3"><input type="checkbox" name="isGift" value="true" checked={isGift} onChange={(event) => setIsGift(event.target.checked)} className="mt-1 h-4 w-4 accent-[var(--color-primary)]" /><span><strong>This is a gift</strong><span className="block text-sm text-fg-muted">We’ll mark it as a gift for the rider and recipient.</span></span></label>
+              <Field label="Address" name="line1" required autoComplete="street-address" defaultValue={v?.line1 ?? home?.line1} error={e?.line1} />
+              <Field label="Area (optional)" name="area" defaultValue={v?.area ?? home?.area ?? ""} error={e?.area} />
+              <Field label="Landmark" name="landmark" required hint='For example "yellow gate opposite the church".' defaultValue={v?.landmark ?? home?.landmark ?? ""} error={e?.landmark} />
+              <Field label="Instructions for the rider (optional)" name="instructions" defaultValue={v?.instructions} error={e?.instructions} />
+              <LocationPicker search={searchPlacesAction} error={e?.latitude ?? e?.longitude} area={area} pickup={pickup} gpsFirst gpsActionLabel="Confirm my location" defaultValue={home ? { latitude: home.latitude, longitude: home.longitude, accuracyM: home.accuracyM } : null} intro="Your saved home address is preselected when available. Confirm your current location or search for a different delivery address, then check the pin is on the right place." gpsHint="Only confirm this if you are at the recipient’s delivery address now." />
+              <Field label={`Note for ${shopName} (optional)`} name="note" placeholder="For example: no pepper, please" defaultValue={v?.note} error={e?.note} />
+            </section>
+          ) : (
+            <section className="flex flex-col gap-3">
+              <h3 className="font-semibold">Pickup contact</h3>
+              <Field label="Name of the person collecting" name="recipientName" required autoComplete="name" defaultValue={v?.recipientName ?? defaultName} error={e?.recipientName} />
+              <Field label="Contact phone number" name="recipientPhone" type="tel" required autoComplete="tel" defaultValue={v?.recipientPhone ?? defaultPhone} error={e?.recipientPhone} />
+              <p className="text-sm text-fg-muted">Collect from {selectedBranch?.name ?? shopName}: {[selectedBranch?.line1, selectedBranch?.area].filter(Boolean).join(", ") || pickup.label}.</p>
+              <input type="hidden" name="line1" value={selectedBranch?.line1 ?? pickup.label} />
+              <input type="hidden" name="area" value={selectedBranch?.area ?? ""} />
+              <input type="hidden" name="landmark" value={selectedBranch?.landmark ?? "Collect from the selected branch"} />
+              <input type="hidden" name="instructions" value="" />
+              <input type="hidden" name="latitude" value={selectedBranch?.latitude ?? pickup.latitude} />
+              <input type="hidden" name="longitude" value={selectedBranch?.longitude ?? pickup.longitude} />
+              <input type="hidden" name="accuracyM" value="" />
+              <Field label={`Note for ${shopName} (optional)`} name="note" placeholder="For example: no pepper, please" defaultValue={v?.note} error={e?.note} />
+            </section>
+          )}
 
           {branches.length > 1 && (
             <fieldset className="flex flex-col gap-2">
@@ -342,9 +320,9 @@ export function ShopOrder({
                   </li>
                 ))}
                 <li className="flex justify-between gap-4 border-t border-border pt-1">
-                  <span>Delivery</span>
+                  <span>{fulfillmentMethod === "pickup" ? "Collection" : "Delivery"}</span>
                   <span className="tabular-nums">
-                    {format(fromDto(quote.delivery))}
+                    {fulfillmentMethod === "pickup" ? "No delivery fee" : format(fromDto(quote.delivery))}
                   </span>
                 </li>
                 {quote.serviceFee.amount_minor !== "0" && (

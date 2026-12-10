@@ -221,6 +221,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await logistics.getRiderDashboard(rated); // starts the automatic offer
     await logistics.acceptJob(rated, historyReference, "req");
     const historyDetail = await logistics.getOrganizationDelivery(owner, orgId, historyReference);
+    await logistics.arriveAtPickup(rated, historyReference, "req");
     await logistics.confirmPickup(rated, historyReference, historyDetail.pickupCode!, "req");
     await logistics.confirmDropoff(rated, historyReference, await dropoffCodeOf(historyReference), "req");
     const [historyDelivery] = await sql<{ id: string }[]>`
@@ -306,8 +307,9 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await expect(logistics.confirmDropoff(winner, reference, (await dropoffCodeOf(reference)), "req")).rejects.toThrow(/pickup code first/);
     await expect(logistics.confirmPickup(loser, reference, detail.pickupCode!, "req")).rejects.toThrow();
     const wrong = detail.pickupCode === "0000" ? "1111" : "0000";
-    await expect(logistics.confirmPickup(winner, reference, wrong, "req")).rejects.toThrow(/4 tries left/);
+    await expect(logistics.confirmPickup(winner, reference, wrong, "req")).rejects.toThrow(/arrived at pickup/);
     await logistics.arriveAtPickup(winner, reference, "req");
+    await expect(logistics.confirmPickup(winner, reference, wrong, "req")).rejects.toThrow(/4 tries left/);
     await logistics.confirmPickup(winner, reference, detail.pickupCode!, "req");
     await expect(logistics.cancelDelivery(owner, orgId, reference, "req")).rejects.toThrow(/already collected/);
     await logistics.confirmDropoff(winner, reference, (await dropoffCodeOf(reference)), "req");
@@ -330,6 +332,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const reference = await newDelivery();
     await logistics.acceptJob(rider, reference, "req");
     const { pickupCode } = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    await logistics.arriveAtPickup(rider, reference, "req");
     const wrong = pickupCode === "0000" ? "1111" : "0000";
     for (let i = 0; i < 4; i++) await expect(logistics.confirmPickup(rider, reference, wrong, "req")).rejects.toThrow(/(try|tries) left/);
     await expect(logistics.confirmPickup(rider, reference, wrong, "req")).rejects.toThrow(/locked/);
@@ -404,6 +407,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await logistics.acceptJob(rider, reference, "req");
     const { pickupCode } = await logistics.getOrganizationDelivery(owner, orgId, reference);
     const wrong = pickupCode === "0000" ? "1111" : "0000";
+    await logistics.arriveAtPickup(rider, reference, "req");
     for (let i = 0; i < 5; i++) await expect(logistics.confirmPickup(rider, reference, wrong, "req")).rejects.toThrow();
     const open = await logistics.listDeliveriesForOps(admin, "open");
     expect(open.find((d) => d.reference === reference)?.needsAttention).toBe("Locked after wrong codes");
@@ -494,6 +498,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
 
     await logistics.acceptJob(rider, reference, "req");
     const codes = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    await logistics.arriveAtPickup(rider, reference, "req");
     await logistics.confirmPickup(rider, reference, codes.pickupCode!, "req");
     const { pay } = await logistics.confirmDropoff(rider, reference, (await dropoffCodeOf(reference)), "req");
     expect(pay?.amount_minor).toBe(row!.pay.toString());
@@ -566,6 +571,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     expect(onJob?.deliveryCode).toBe(await dropoffCodeOf(reference));
     expect(json).not.toContain("5 Dugbe Market Road");
 
+    await logistics.arriveAtPickup(rider, reference, "req");
     await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
     await logistics.confirmDropoff(rider, reference, (await dropoffCodeOf(reference)), "req");
     const done = await logistics.getTrackingView(detail.trackingToken);
@@ -582,6 +588,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const kept = await newDelivery();
     await logistics.acceptJob(rider, kept, "req");
     const c = await logistics.getOrganizationDelivery(owner, orgId, kept);
+    await logistics.arriveAtPickup(rider, kept, "req");
     await logistics.confirmPickup(rider, kept, c.pickupCode!, "req");
     await logistics.confirmDropoff(rider, kept, (await dropoffCodeOf(kept)), "req");
     const handedBack = await newDelivery();
@@ -742,6 +749,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await logistics.acceptJob(rider, reference, "req");
     const { pickupCode, trackingToken } = await logistics.getOrganizationDelivery(owner, orgId, reference);
     await expect(logistics.reportCantDeliver(rider, reference, { reason: "recipient_unreachable", calls: 2, note: null }, "req")).rejects.toThrow(/once you have the package/);
+    await logistics.arriveAtPickup(rider, reference, "req");
     await logistics.confirmPickup(rider, reference, pickupCode!, "req");
 
     await expect(logistics.reportCantDeliver(rider, reference, { reason: "recipient_unreachable", calls: 1, note: null }, "req")).rejects.toThrow(/at least twice/);
@@ -778,6 +786,7 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await logistics.setRiderOnline(rider, true, "req");
     const reference = await newDelivery();
     await logistics.acceptJob(rider, reference, "req");
+    await logistics.arriveAtPickup(rider, reference, "req");
     await logistics.confirmPickup(rider, reference, (await logistics.getOrganizationDelivery(owner, orgId, reference)).pickupCode!, "req");
     await logistics.reportCantDeliver(rider, reference, { reason: "recipient_unavailable", calls: 0, note: null }, "req");
     await logistics.confirmDropoff(rider, reference, await dropoffCodeOf(reference), "req");
