@@ -14,6 +14,7 @@ const optionalText = (max: number) =>
 export const checkoutSchema = z.object({
   shopSlug: z.string().regex(/^[a-z0-9-]{3,48}$/),
   fulfillmentMethod: z.enum(["delivery", "pickup"]).default("delivery"),
+  isGift: z.boolean().default(false),
   items: z
     .array(z.object({ variantId: z.uuid(), quantity: z.coerce.number().int().min(1, "At least 1.").max(50, "At most 50 of one item.") }))
     .min(1, "Your cart is empty.")
