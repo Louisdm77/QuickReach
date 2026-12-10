@@ -70,7 +70,7 @@ export function OrderProgress({ stage, fulfillmentMethod = "delivery" }: { stage
   const at = ORDER.indexOf(stage === "rider_waiting" ? "on_the_way" : stage);
   return (
     <ol className="flex flex-col gap-2" aria-label="Order progress">
-      {STEPS.filter((s) => fulfillmentMethod === "pickup" || !s.stages.includes("ready_for_pickup")).map((s) => {
+      {STEPS.filter((s) => fulfillmentMethod === "pickup" ? !s.stages.some((step) => ["finding_rider", "rider_to_shop", "picked_up", "on_the_way"].includes(step)) : !s.stages.includes("ready_for_pickup")).map((s) => {
         const last = Math.max(...s.stages.map((x) => ORDER.indexOf(x)));
         const done = at > last;
         const current = s.stages.includes(stage);
