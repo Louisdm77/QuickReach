@@ -719,6 +719,27 @@ export async function markOrderReady(actor: Actor, organizationId: string, refer
   });
 }
 
+/** The business confirms that a customer has collected a pickup order. */
+export async function markPickupCollected(actor: Actor, organizationId: string, reference: string, requestId: string): Promise<void> {
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const o = await lockShopOrder(tx, actor, "orders.update_status", organizationId, reference);
+    if (o.fulfillment_method !== "pickup") throw ConflictError("order.not_pickup", "This order is set for delivery.");
+    if (o.status === "fulfilled") return;
+    if (o.status !== "ready") throw ConflictError("order.not_ready", "Mark the order ready for collection first.");
+    const [f] = await tx`select id from commerce.fulfillments where order_id = ${o.id} and status = 'ready_for_pickup' order by created_at desc limit 1 for update`;
+    if (!f) throw ConflictError("order.not_ready", "This order is not ready for collection.");
+    await moveFulfillment(tx, o.id, "hand_off", "handed_off");
+    await tx`update commerce.fulfillments set handed_off_at = now() where id = ${f.id}`;
+    await moveOrder(tx, o.id, "fulfil", "fulfilled");
+    await recordOrderFulfilled(tx, { orderId: o.id, organizationId, currency: o.currency });
+    const eventId = await emitEvent(tx, { type: "order.fulfilled", aggregateType: "order", aggregateId: o.id, organizationId, payload: { reference, fulfillmentMethod: "pickup" } });
+    await pushToShopper(tx, o.id, eventId, "order.collected", (shop) => ({
+      title: `Order ${reference} collected`,
+      body: `Your order from ${shop} has been marked as collected. Enjoy!`,
+    }));
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.pickup_collected", resourceType: "order", resourceId: o.id });
+  });
+}
 // ------------------------------------------------------------ tab counts
 
 /** Paid orders the business hasn't accepted yet (shown beside its Orders tab). */
