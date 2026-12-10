@@ -65,6 +65,8 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
 
   const checkout = (quantity = 2, overrides: Record<string, unknown> = {}) => ({
     shopSlug: slug,
+    fulfillmentMethod: "delivery" as const,
+    isGift: false,
     items: [{ variantId, quantity }],
     recipientName: "Bisi Buyer",
     recipientPhone: "+2348059991111",
@@ -299,6 +301,8 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     await orders.acceptOrder(owner, orgId, reference, 20, "req");
     expect((await orders.getMyOrder(customer, reference)).stage).toBe("preparing");
     const { deliveryReference } = await orders.markOrderReady(owner, orgId, reference, "req");
+    if (!deliveryReference) throw new Error("Expected a delivery reference for a delivery order.");
+    if (!deliveryReference) throw new Error("Expected a delivery reference for a delivery order.");
     expect((await orders.markOrderReady(owner, orgId, reference, "req")).deliveryReference).toBe(deliveryReference); // only one rider
     expect((await orders.getMyOrder(customer, reference)).stage).toBe("finding_rider");
     await expect(orders.rejectOrder(owner, orgId, reference, "Changed my mind", "req")).rejects.toThrow(/rider/);
@@ -639,6 +643,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
 
       await orders.acceptOrder(owner, orgId, reference, 10, "req");
       const { deliveryReference } = await orders.markOrderReady(owner, orgId, reference, "req");
+      if (!deliveryReference) throw new Error("Expected a delivery reference for a delivery order.");
       const [d] = await sql<{ fee: bigint; rider_pay: bigint }[]>`select fee_minor as fee, rider_pay_minor as rider_pay from logistics.deliveries where reference = ${deliveryReference}`;
       expect(d!.fee).toBe(BigInt(plain.delivery.amount_minor) + 10_000n); // Deliverr earns the delivery fee and the service fee
       expect(d!.rider_pay).toBe((BigInt(plain.delivery.amount_minor) * 8000n) / 10_000n); // 80% of the delivery fee alone
