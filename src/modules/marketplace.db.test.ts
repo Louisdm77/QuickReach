@@ -673,4 +673,40 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     }
     expect((await orders.quoteOrder(customer, basket(1), "req")).serviceFee.amount_minor).toBe("0");
   });
+  it("supports pickup orders without creating a rider delivery", async () => {
+    const shop = (await catalog.getShop(slug))!;
+    const branchId = shop.branches[0]!.id;
+    const input = checkout(1, {
+      branchId,
+      fulfillmentMethod: "pickup",
+      line1: "3 Dugbe Road",
+      area: "Dugbe",
+      landmark: "Collect at the shop",
+      latitude: shop.pickup.latitude,
+      longitude: shop.pickup.longitude,
+      accuracyM: null,
+      isGift: true,
+    });
+    const quote = await orders.quoteOrder(customer, input, "req");
+    expect(quote.delivery.amount_minor).toBe("0");
+    expect(quote.serviceFee.amount_minor).toBe("0");
+    expect(quote.total.amount_minor).toBe(quote.subtotal.amount_minor);
+    const { reference } = await orders.placeOrder(customer, quote.quoteId, input, "req");
+    await pay(reference);
+    await orders.acceptOrder(owner, orgId, reference, 10, "req");
+    const ready = await orders.markOrderReady(owner, orgId, reference, "req");
+    expect(ready.deliveryReference).toBeNull();
+    const [stored] = await sql<{ method: string; gift: boolean; address: string | null; deliveries: number }[]>`
+      select o.fulfillment_method as method, o.is_gift as gift, o.delivery_address_id as address,
+             (select count(*)::int from logistics.deliveries d join commerce.fulfillments f on f.id = d.fulfillment_id where f.order_id = o.id) as deliveries
+      from commerce.orders o where o.reference = ${reference}`;
+    expect(stored).toMatchObject({ method: "pickup", gift: true, address: null, deliveries: 0 });
+    expect((await orders.getMyOrder(customer, reference)).stage).toBe("ready_for_pickup");
+    await orders.markPickupCollected(owner, orgId, reference, "req");
+    const collected = await orders.getMyOrder(customer, reference);
+    expect(collected.stage).toBe("delivered");
+    expect(collected.fulfillmentMethod).toBe("pickup");
+    expect(collected.isGift).toBe(true);
+  });
+
 });
