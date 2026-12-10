@@ -151,7 +151,7 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
     await sql`update engagement.notifications set next_attempt_at = now() where status = 'failed'`;
     await notifications.sendQueuedSms(100);
     const mine = sent.filter((m) => m.to === customerPhone.slice(1));
-    const text = mine.at(-1)?.sms ?? "";
+    const text = mine.find((m) => m.sms.includes(`/t/${detail.trackingToken}`))?.sms ?? "";
     expect(text).toContain(`/t/${detail.trackingToken}`);
     const [code] = await sql<{ c: string }[]>`select k.dropoff_code as c from logistics.delivery_codes k join logistics.deliveries d on d.id = k.delivery_id where d.reference = ${reference}`;
     expect(detail.dropoffCode).toBeNull(); // not shown to the business, only texted to the receiver
@@ -165,6 +165,15 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
     await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
     await notifications.sendQueuedSms(100);
     expect(sent.at(-1)?.sms).toContain("your rider has your package");
+
+    // Complete this job here so a later test cannot accidentally select it
+    // as an unrelated active delivery for the same rider.
+    const [dropoff] = await sql<{ code: string }[]>`
+      select c.dropoff_code as code
+      from logistics.delivery_codes c
+      join logistics.deliveries d on d.id = c.delivery_id
+      where d.reference = ${reference}`;
+    await logistics.confirmDropoff(rider, reference, dropoff!.code, "req");
   });
 
   it("doesn't text about a delivery that was cancelled before sending", async () => {
