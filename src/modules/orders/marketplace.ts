@@ -111,6 +111,7 @@ function fingerprint(customerId: string, input: CheckoutInput): string {
   const facts = {
     customerId,
     fulfillmentMethod: input.fulfillmentMethod,
+    isGift: input.isGift,
     shop: input.shopSlug,
     branch: input.branchId ?? null,
     items: [...input.items].sort((a, b) => a.variantId.localeCompare(b.variantId)).map((i) => `${i.variantId}x${i.quantity}`),
@@ -252,9 +253,9 @@ export async function placeOrder(actor: Actor, quoteId: string, input: CheckoutI
     const reference = referenceCode("QR");
     const [order] = await tx<{ id: string }[]>`
       insert into commerce.orders
-        (reference, organization_id, vendor_id, branch_id, customer_id, channel, fulfillment_method, currency, subtotal_minor,
+        (reference, organization_id, vendor_id, branch_id, customer_id, channel, fulfillment_method, is_gift, currency, subtotal_minor,
          delivery_fee_minor, service_fee_minor, total_minor, price_quote_id, delivery_address_id, customer_note, recipient_name, recipient_phone_e164)
-      values (${reference}, ${shop.id}, ${shop.vendor_id}, ${quote.branch_id}, ${customerId}, 'marketplace', ${input.fulfillmentMethod}, ${quote.currency}, ${subtotal},
+      values (${reference}, ${shop.id}, ${shop.vendor_id}, ${quote.branch_id}, ${customerId}, 'marketplace', ${input.fulfillmentMethod}, ${input.isGift}, ${quote.currency}, ${subtotal},
               ${quote.delivery_fee}, ${quote.service_fee}, ${quote.total}, ${quoteId}, ${deliveryAddressId}, ${input.note}, ${input.recipientName}, ${input.recipientPhone})
       returning id`;
     for (const l of lines) {
@@ -346,6 +347,7 @@ export type OrderStage = "awaiting_payment" | "awaiting_shop" | "preparing" | "f
 export type OrderView = {
   reference: string;
   fulfillmentMethod: "delivery" | "pickup";
+  isGift: boolean;
   shopName: string;
   shopSlug: string;
   placedAt: Date;
@@ -389,6 +391,7 @@ type OrderRow = {
   status: string;
   fulfillment_method: "delivery" | "pickup";
   fulfillment_status: string | null;
+  is_gift: boolean;
   prep_minutes: number | null;
   accepted_at: Date | null;
   subtotal: bigint;
@@ -416,7 +419,7 @@ type OrderRow = {
 };
 
 const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
-  select o.id, o.reference, org.display_name as shop, org.slug::text as slug, o.placed_at, o.status, o.fulfillment_method, f.status as fulfillment_status, o.prep_minutes, o.accepted_at,
+  select o.id, o.reference, org.display_name as shop, org.slug::text as slug, o.placed_at, o.status, o.fulfillment_method, o.is_gift, f.status as fulfillment_status, o.prep_minutes, o.accepted_at,
          o.subtotal_minor as subtotal, o.delivery_fee_minor as delivery, o.service_fee_minor as service_fee, o.discount_minor as discount, o.total_minor as total, o.currency,
          (select (q.breakdown ->> 'commissionBps')::int from pricing.price_quotes q where q.id = o.price_quote_id) as commission_bps,
          o.recipient_name, o.recipient_phone_e164 as recipient_phone, a.line1, a.area, o.customer_note as note, o.cancel_reason,
@@ -476,6 +479,7 @@ function toView(r: OrderRow, items: OrderItemRow[]): OrderView {
   return {
     reference: r.reference,
     fulfillmentMethod: r.fulfillment_method,
+    isGift: r.is_gift,
     shopName: r.shop,
     shopSlug: r.slug,
     placedAt: r.placed_at,
@@ -694,8 +698,8 @@ export async function markOrderReady(actor: Actor, organizationId: string, refer
       await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.ready_for_collection", resourceType: "order", resourceId: o.id });
       return { deliveryReference: null };
     }
-    const [d] = await tx<{ currency: string; delivery_fee: bigint; service_fee: bigint; branch_id: string; city_id: string; name: string; phone: string; line1: string; area: string | null; landmark: string | null; instructions: string | null; lat: number; lng: number; bps: number | null; size_class: string | null }[]>`
-      select o.currency, o.delivery_fee_minor as delivery_fee, o.service_fee_minor as service_fee, o.branch_id, b.city_id,
+    const [d] = await tx<{ currency: string; delivery_fee: bigint; service_fee: bigint; branch_id: string; city_id: string; name: string; phone: string; line1: string; area: string | null; landmark: string | null; instructions: string | null; lat: number; lng: number; bps: number | null; size_class: string | null; is_gift: boolean }[]>`
+      select o.currency, o.delivery_fee_minor as delivery_fee, o.service_fee_minor as service_fee, o.branch_id, b.city_id, o.is_gift,
              o.recipient_name as name, o.recipient_phone_e164 as phone, a.line1, a.area, a.landmark, a.delivery_instructions as instructions,
              extensions.st_y(l.point) as lat, extensions.st_x(l.point) as lng,
              (q.breakdown ->> 'riderShareBps')::int as bps, q.breakdown ->> 'sizeClass' as size_class
@@ -717,7 +721,7 @@ export async function markOrderReady(actor: Actor, organizationId: string, refer
       feeMinor: d.delivery_fee + d.service_fee,
       riderPayMinor: riderPay.amountMinor,
       sizeClass: d.size_class ?? "small",
-      dropoff: { line1: d.line1, area: d.area, landmark: d.landmark, instructions: d.instructions, latitude: d.lat, longitude: d.lng, name: d.name, phone: d.phone },
+      dropoff: { line1: d.line1, area: d.area, landmark: d.landmark, instructions: [d.instructions, d.is_gift ? "This is a gift delivery. Please handle it as a gift." : null].filter(Boolean).join(" · ") || null, latitude: d.lat, longitude: d.lng, name: d.name, phone: d.phone },
     });
     await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.ready", resourceType: "order", resourceId: o.id, after: { delivery: delivery.reference } });
     return { deliveryReference: delivery.reference };
