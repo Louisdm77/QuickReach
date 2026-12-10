@@ -365,7 +365,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     try {
       const [{ variant } = { variant: "" }] = await sql<{ variant: string }[]>`
         select v.id as variant from catalog.product_variants v join catalog.products p on p.id = v.product_id where p.organization_id = ${orgId} and p.name = 'Screen Test Amala'`;
-      const input = { shopSlug: slug, items: [{ variantId: variant, quantity: 2 }], recipientName: "Screen Buyer", recipientPhone: "+2348059990000", line1: "7 Ring Road", area: "Ring Road", landmark: "Near the roundabout", instructions: null, latitude: 7.3686, longitude: 3.8712, accuracyM: 20, note: null };
+      const input = { shopSlug: slug, fulfillmentMethod: "delivery" as const, isGift: false, items: [{ variantId: variant, quantity: 2 }], recipientName: "Screen Buyer", recipientPhone: "+2348059990000", line1: "7 Ring Road", area: "Ring Road", landmark: "Near the roundabout", instructions: null, latitude: 7.3686, longitude: 3.8712, accuracyM: 20, note: null };
       const quote = await orders.quoteOrder(buyer, input, "req_screens");
       const { reference: orderRef } = await orders.placeOrder(buyer, quote.quoteId, input, "req_screens");
       const [intent] = await sql<{ ref: string; amount: bigint }[]>`
