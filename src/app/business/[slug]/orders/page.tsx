@@ -148,6 +148,7 @@ function OrderCard({ order: o, highlight = false, showBranch = false, children }
             {o.recipientPhone ? ` · ${formatPhoneNational(o.recipientPhone)}` : ""} · {o.dropoff}
           </p>
           {showBranch && o.branchName && <p className="text-sm font-bold text-primary">Branch: {o.branchName}</p>}
+          {o.isGift && <p className="text-sm font-semibold text-primary">Gift order</p>}
         </div>
         <OrderStageBadge stage={o.stage} who="business" />
       </div>
