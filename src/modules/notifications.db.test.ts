@@ -99,6 +99,7 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
     const [org] = await sql<{ id: string; branch: string }[]>`select o.id, (select id from org.vendor_branches b where b.organization_id = o.id limit 1) as branch from org.organizations o where o.slug = ${slug}`;
     orgId = org!.id;
     branchId = org!.branch;
+    await orgs.reviewBusiness(admin, orgId, { decision: "approve", note: "notification test fixture" }, "req");
     owner = { userId: ownerId, platformRoles: [], memberships: [{ organizationId: orgId, role: "owner", branchIds: null }], driverId: null, customerId: null, mfaVerifiedAt: null };
 
     const riderId = crypto.randomUUID();
