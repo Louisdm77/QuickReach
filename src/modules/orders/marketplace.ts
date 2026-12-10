@@ -7,7 +7,7 @@ import { readHours } from "@/modules/catalog/server";
 import { assertCanBecome } from "@/modules/identity/server";
 import { confirmChargeByReference, createOrderDelivery, paidOrStillPaying, paymentsRequired, priceOrderDelivery, sendRefundAfterCancel, UNPAID_MINUTES } from "@/modules/logistics/server";
 import { queuePush } from "@/modules/notifications/server";
-import { cancelOpenIntents, createOrderIntent, latestOrderIntent, requestFullRefund, setCheckoutUrl, shopCommissionBps } from "@/modules/payments/server";
+import { cancelOpenIntents, createOrderIntent, latestOrderIntent, recordOrderFulfilled, requestFullRefund, setCheckoutUrl, shopCommissionBps } from "@/modules/payments/server";
 import { coreEnv } from "@/platform/config/env";
 import { db, type Tx, withTransaction } from "@/platform/db";
 import { logger } from "@/platform/logging";
@@ -110,6 +110,7 @@ async function priceItems(tx: Tx, organizationId: string, items: CheckoutInput["
 function fingerprint(customerId: string, input: CheckoutInput): string {
   const facts = {
     customerId,
+    fulfillmentMethod: input.fulfillmentMethod,
     shop: input.shopSlug,
     branch: input.branchId ?? null,
     items: [...input.items].sort((a, b) => a.variantId.localeCompare(b.variantId)).map((i) => `${i.variantId}x${i.quantity}`),
@@ -154,7 +155,7 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
     ? routeBranches[0]
     : routeBranches.find((branch) => branch.id === (input.branchId ?? null));
   let routedDistanceM: number | null = null;
-  if (routeBranch) {
+  if (routeBranch && input.fulfillmentMethod !== "pickup") {
     try {
       routedDistanceM = await getTomTomRoadDistanceM(
         { latitude: routeBranch.latitude, longitude: routeBranch.longitude },
@@ -174,11 +175,14 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
     }
     const delivery = await priceOrderDelivery(tx, { organizationId: shop.id, branchId: branch.id, latitude: input.latitude, longitude: input.longitude, sizeClass }, routedDistanceM);
     const c = shop.currency as CurrencyCode;
-    const deliveryTotal = delivery.quote.total.amountMinor; // delivery fee + service fee
+    const pricedDelivery = input.fulfillmentMethod === "pickup"
+      ? { ...delivery.quote, deliveryFee: money(0n, c), serviceFee: money(0n, c), total: money(0n, c), lines: [] }
+      : delivery.quote;
+    const deliveryTotal = pricedDelivery.total.amountMinor; // delivery fee + service fee
     const total = subtotal + deliveryTotal;
     const breakdown: JSONValue = {
       items: lines.map((l) => ({ variantId: l.variantId, name: l.productName, unitMinor: l.unit.toString(), quantity: l.quantity, lineMinor: l.line.toString() })),
-      delivery: delivery.quote.lines.map((l) => ({ kind: l.kind, label: l.label, amount_minor: l.amount.amountMinor.toString() })),
+      delivery: pricedDelivery.lines.map((l) => ({ kind: l.kind, label: l.label, amount_minor: l.amount.amountMinor.toString() })),
       riderShareBps: delivery.riderShareBps,
       // Deliverr's commission on the items, fixed at the rate in force now (taken from the shop's money when the order is delivered).
       commissionBps: await shopCommissionBps(tx),
@@ -196,8 +200,8 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
       quoteId: q!.id,
       lines: lines.map((l) => ({ name: l.productName, quantity: l.quantity, total: toDto(money(l.line, c)) })),
       subtotal: toDto(money(subtotal, c)),
-      delivery: toDto(delivery.quote.deliveryFee),
-      serviceFee: toDto(delivery.quote.serviceFee),
+      delivery: toDto(pricedDelivery.deliveryFee),
+      serviceFee: toDto(pricedDelivery.serviceFee),
       total: toDto(money(total, c)),
       expiresAt: q!.expires_at,
       canPay: paymentsRequired(),
@@ -232,22 +236,26 @@ export async function placeOrder(actor: Actor, quoteId: string, input: CheckoutI
     const { lines, subtotal } = await priceItems(tx, shop.id, input.items);
     if (subtotal !== quote.subtotal) throw ConflictError("order.prices_changed", "Some prices changed. Check your total and pay again.");
 
-    const [city] = await tx<{ city_id: string }[]>`select city_id from org.vendor_branches where id = ${quote.branch_id}`;
-    const [address] = await tx<{ id: string }[]>`
-      insert into geo.addresses (owner_user_id, line1, area, landmark, delivery_instructions, city_id, contact_name, contact_phone_e164)
-      values (${actor.userId}, ${input.line1}, ${input.area}, ${input.landmark}, ${input.instructions}, ${city!.city_id}, ${input.recipientName}, ${input.recipientPhone})
-      returning id`;
-    await tx`
-      insert into geo.locations (address_id, point, source, accuracy_m, captured_by)
-      values (${address!.id}, extensions.st_setsrid(extensions.st_makepoint(${input.longitude}, ${input.latitude}), 4326),
-              ${input.accuracyM !== null ? "gps" : "map_pin"}, ${input.accuracyM}, ${actor.userId})`;
+    let deliveryAddressId: string | null = null;
+    if (input.fulfillmentMethod === "delivery") {
+      const [city] = await tx<{ city_id: string }[]>`select city_id from org.vendor_branches where id = ${quote.branch_id}`;
+      const [address] = await tx<{ id: string }[]>`
+        insert into geo.addresses (owner_user_id, line1, area, landmark, delivery_instructions, city_id, contact_name, contact_phone_e164)
+        values (${actor.userId}, ${input.line1}, ${input.area}, ${input.landmark}, ${input.instructions}, ${city!.city_id}, ${input.recipientName}, ${input.recipientPhone})
+        returning id`;
+      deliveryAddressId = address!.id;
+      await tx`
+        insert into geo.locations (address_id, point, source, accuracy_m, captured_by)
+        values (${address!.id}, extensions.st_setsrid(extensions.st_makepoint(${input.longitude}, ${input.latitude}), 4326),
+                ${input.accuracyM !== null ? "gps" : "map_pin"}, ${input.accuracyM}, ${actor.userId})`;
+    }
     const reference = referenceCode("QR");
     const [order] = await tx<{ id: string }[]>`
       insert into commerce.orders
         (reference, organization_id, vendor_id, branch_id, customer_id, channel, fulfillment_method, currency, subtotal_minor,
          delivery_fee_minor, service_fee_minor, total_minor, price_quote_id, delivery_address_id, customer_note, recipient_name, recipient_phone_e164)
-      values (${reference}, ${shop.id}, ${shop.vendor_id}, ${quote.branch_id}, ${customerId}, 'marketplace', 'delivery', ${quote.currency}, ${subtotal},
-              ${quote.delivery_fee}, ${quote.service_fee}, ${quote.total}, ${quoteId}, ${address!.id}, ${input.note}, ${input.recipientName}, ${input.recipientPhone})
+      values (${reference}, ${shop.id}, ${shop.vendor_id}, ${quote.branch_id}, ${customerId}, 'marketplace', ${input.fulfillmentMethod}, ${quote.currency}, ${subtotal},
+              ${quote.delivery_fee}, ${quote.service_fee}, ${quote.total}, ${quoteId}, ${deliveryAddressId}, ${input.note}, ${input.recipientName}, ${input.recipientPhone})
       returning id`;
     for (const l of lines) {
       await tx`
