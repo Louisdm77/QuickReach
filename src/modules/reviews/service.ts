@@ -56,9 +56,9 @@ function cleanComment(value: string | null): string | null {
 
 
 async function notifyRiderOfRating(tx: Tx, deliveryId: string, organizationId: string, driverId: string, rating: number): Promise<void> {
-  const [rider] = await tx<{ user_id: string }[]>\`
+  const [rider] = await tx<{ user_id: string }[]>`
     select user_id from fleet.drivers where id = ${driverId}
-  \`;
+  `;
   if (!rider) return;
   const sourceEventId = await emitEvent(tx, {
     type: "review.rider_rated",
