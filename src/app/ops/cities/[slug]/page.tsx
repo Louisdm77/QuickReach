@@ -30,9 +30,10 @@ export default async function OpsCityPage({ params }: PageProps<"/ops/cities/[sl
         express: show(pricing.settings.expressSurchargeMinor),
         large: show(pricing.settings.largeSurchargeMinor),
         serviceFee: show(pricing.settings.serviceFeeMinor),
+        serviceFeePercent: pricing.settings.serviceFeeBps === null || pricing.settings.serviceFeeBps === undefined ? "5" : String(pricing.settings.serviceFeeBps / 100),
         riderShare: String(pricing.riderShareBps / 100),
       }
-    : { riderShare: "80" };
+    : { riderShare: "80", serviceFeePercent: "5" };
   const next = `/ops/cities/${slug}`;
 
   return (
