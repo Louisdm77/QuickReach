@@ -82,7 +82,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
             <p className="text-sm text-fg-muted">Orders not paid within an hour are cancelled automatically.</p>
           </>
         )}
-        {order.stage === "ready_for_pickup" && <Alert tone="success" title="Your order is ready for collection">Collect it from {order.branchName ?? order.shopName}: {order.dropoff}. No rider is coming; please visit the branch.</Alert>}
+        {order.stage === "ready_for_pickup" && <Alert tone="success" title="Your order is ready for collection">Collect your order from {order.dropoff}. No rider is coming; please visit the branch.</Alert>}
         {order.fulfillmentMethod === "pickup" && order.stage === "preparing" && <Alert tone="info">You chose pickup. We will let you know when your order is ready at the branch.</Alert>}
         {order.stage === "rider_to_shop" && order.riderOnWayAt && !order.riderAtPickup && <Alert tone="info">Your rider has confirmed they are on the way to the pickup.</Alert>}
         {order.riderAtPickup && <Alert tone="success" title="Your rider has arrived at the pickup">They are collecting your order now.</Alert>}
