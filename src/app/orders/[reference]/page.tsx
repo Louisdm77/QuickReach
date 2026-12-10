@@ -73,7 +73,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
           </p>
           <OrderStageBadge stage={order.stage} />
         </div>
-        <OrderProgress stage={order.stage} />
+        <OrderProgress stage={order.stage} fulfillmentMethod={order.fulfillmentMethod} />
 
         {order.stage === "awaiting_payment" && (
           <>
