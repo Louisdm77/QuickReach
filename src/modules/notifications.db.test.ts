@@ -229,6 +229,7 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
 
   it("sends phone notifications to people who turned them on, and forgets browsers that went away", async () => {
     await sql`delete from engagement.notifications where recipient_user_id = ${rider.userId}`;
+    await sql`delete from engagement.push_subscriptions where user_id in (${owner.userId}, ${rider.userId})`;
 
     const device = (who: string) => ({ endpoint: `https://push.example.com/${who}-${crypto.randomUUID()}`, p256dh: `B${"a".repeat(86)}`, auth: "abcdefghijklmnopqrstuv" });
     await expect(notifications.savePushSubscription(owner.userId, { endpoint: "http://insecure", p256dh: "x", auth: "y" }, null)).rejects.toThrow();
