@@ -64,13 +64,13 @@ const STEPS: { stages: OrderStage[]; label: string }[] = [
 ];
 const ORDER: OrderStage[] = ["awaiting_payment", "awaiting_shop", "preparing", "ready_for_pickup", "finding_rider", "rider_to_shop", "picked_up", "on_the_way", "delivered"];
 
-export function OrderProgress({ stage }: { stage: OrderStage }) {
+export function OrderProgress({ stage, fulfillmentMethod = "delivery" }: { stage: OrderStage; fulfillmentMethod?: "delivery" | "pickup" }) {
   // Going back to the shop isn't progress: the page explains it instead.
   if (stage === "cancelled" || stage === "returning") return null;
   const at = ORDER.indexOf(stage === "rider_waiting" ? "on_the_way" : stage);
   return (
     <ol className="flex flex-col gap-2" aria-label="Order progress">
-      {STEPS.map((s) => {
+      {STEPS.filter((s) => fulfillmentMethod === "pickup" || !s.stages.includes("ready_for_pickup")).map((s) => {
         const last = Math.max(...s.stages.map((x) => ORDER.indexOf(x)));
         const done = at > last;
         const current = s.stages.includes(stage);
