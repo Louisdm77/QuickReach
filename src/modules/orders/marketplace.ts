@@ -553,8 +553,8 @@ export async function listShopOrders(actor: Actor, organizationId: string): Prom
 // ---------------------------------------------------------- the business
 
 async function lockShopOrder(tx: Tx, actor: Actor, permission: "orders.update_status" | "orders.cancel", organizationId: string, reference: string) {
-  const [o] = await tx<{ id: string; status: string; branch_id: string; fulfillment_method: string; paid: boolean }[]>`
-    select o.id, o.status, o.branch_id, o.fulfillment_method,
+  const [o] = await tx<{ id: string; status: string; branch_id: string; fulfillment_method: string; currency: string; paid: boolean }[]>`
+    select o.id, o.status, o.branch_id, o.fulfillment_method, o.currency,
            exists (select 1 from finance.payment_intents i where i.order_id = o.id and i.status = 'successful') as paid
     from commerce.orders o where o.reference = ${reference} and o.organization_id = ${organizationId} for update`;
   if (!o) throw NotFoundError("order");
