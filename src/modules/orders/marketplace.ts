@@ -333,7 +333,7 @@ export async function resumeOrderPayment(actor: Actor, reference: string, reques
 
 // ------------------------------------------------------------------ views
 
-export type OrderStage = "awaiting_payment" | "awaiting_shop" | "preparing" | "finding_rider" | "rider_to_shop" | "on_the_way" | "rider_waiting" | "returning" | "delivered" | "cancelled";
+export type OrderStage = "awaiting_payment" | "awaiting_shop" | "preparing" | "finding_rider" | "rider_to_shop" | "picked_up" | "on_the_way" | "rider_waiting" | "returning" | "delivered" | "cancelled";
 
 export type OrderView = {
   reference: string;
@@ -434,6 +434,7 @@ function stageOf(r: OrderRow): OrderStage {
   if (r.status === "confirmed" || r.status === "preparing") return "preparing";
   if (r.delivery_status === "searching_for_driver" || !r.delivery_status) return "finding_rider";
   if (r.delivery_status === "assigned" || r.delivery_status === "at_pickup") return "rider_to_shop";
+  if (r.delivery_status === "picked_up" || r.delivery_status === "in_transit") return "picked_up";
   if (r.delivery_status === "failed") return "rider_waiting";
   if (r.delivery_status === "returning") return "returning";
   return "on_the_way";
