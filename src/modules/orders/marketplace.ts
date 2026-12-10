@@ -688,6 +688,7 @@ export async function markOrderReady(actor: Actor, organizationId: string, refer
     if (o.status !== "confirmed" && o.status !== "preparing" && o.status !== "ready") throw ConflictError("order.cannot_ready", "Accept the order first.");
     const [f] = await tx<{ id: string; status: string }[]>`select id, status from commerce.fulfillments where order_id = ${o.id} and status <> 'cancelled' order by created_at desc limit 1 for update`;
     if (!f) throw ConflictError("order.cannot_ready", "Accept the order first.");
+    if (o.fulfillment_method === "pickup" && o.status === "ready") return { deliveryReference: null };
     if (o.status !== "ready") {
       await moveOrder(tx, o.id, "mark_ready", "ready");
       await moveFulfillment(tx, o.id, "mark_ready", "ready_for_pickup");
