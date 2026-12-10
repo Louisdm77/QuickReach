@@ -128,6 +128,17 @@ describe.skipIf(!url)("delivery text messages (database)", () => {
     expect(queued[0]?.template).toBe("delivery.rider_on_way");
     expect(queued[0]?.message.title).toBe("Your rider is on the way");
     expect(queued[0]?.message.body).toContain("travelling to the pickup");
+
+    // Complete this test's delivery so the rider is free for the next test.
+    const detail = await logistics.getOrganizationDelivery(owner, orgId, reference);
+    await logistics.arriveAtPickup(rider, reference, "req");
+    await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
+    const [dropoff] = await sql<{ code: string }[]>`
+      select c.dropoff_code as code
+      from logistics.delivery_codes c
+      join logistics.deliveries d on d.id = c.delivery_id
+      where d.reference = ${reference}`;
+    await logistics.confirmDropoff(rider, reference, dropoff!.code, "req");
   });
 
   it("sends the tracking link and delivery code, and retries when the provider fails", async () => {
