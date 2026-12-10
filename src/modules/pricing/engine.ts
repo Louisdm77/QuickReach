@@ -198,7 +198,9 @@ export type SimplePriceSettings = {
   expressSurchargeMinor: bigint | null;
   largeSurchargeMinor: bigint | null;
   bulkySurchargeMinor: bigint | null;
-  /** A fixed amount added to every delivery or order for Deliverr itself (no share goes to the rider). */
+  /** Percentage of the delivery fee charged by Deliverr (basis points; 500 = 5%). */
+  serviceFeeBps?: number | null;
+  /** Legacy fixed fee, retained for old rule sets. */
   serviceFeeMinor?: bigint | null;
 };
 
@@ -212,7 +214,8 @@ export function rulesFromSettings(s: SimplePriceSettings): PricingRule[] {
   if (s.expressSurchargeMinor !== null) rules.push({ kind: "priority_surcharge", priority: "express", amountMinor: s.expressSurchargeMinor, basisPoints: null });
   if (s.largeSurchargeMinor !== null) rules.push({ kind: "size_surcharge", sizeClass: "large", amountMinor: s.largeSurchargeMinor, basisPoints: null });
   if (s.bulkySurchargeMinor !== null) rules.push({ kind: "size_surcharge", sizeClass: "bulky", amountMinor: s.bulkySurchargeMinor, basisPoints: null });
-  if (s.serviceFeeMinor) rules.push({ kind: "service_fee", amountMinor: s.serviceFeeMinor, basisPoints: null });
+  if (s.serviceFeeBps && s.serviceFeeBps > 0) rules.push({ kind: "service_fee", amountMinor: null, basisPoints: s.serviceFeeBps });
+  else if (s.serviceFeeMinor) rules.push({ kind: "service_fee", amountMinor: s.serviceFeeMinor, basisPoints: null });
   return rules;
 }
 
@@ -230,7 +233,8 @@ export function settingsFromRules(rules: readonly PricingRule[]): SimplePriceSet
     expressSurchargeMinor: find("priority_surcharge", (r) => r.priority === "express"),
     largeSurchargeMinor: find("size_surcharge", (r) => r.sizeClass === "large"),
     bulkySurchargeMinor: find("size_surcharge", (r) => r.sizeClass === "bulky"),
-    serviceFeeMinor: find("service_fee"),
+    serviceFeeMinor: rules.find((r) => r.kind === "service_fee" && r.basisPoints === null)?.amountMinor ?? null,
+    serviceFeeBps: rules.find((r) => r.kind === "service_fee" && r.basisPoints !== null)?.basisPoints ?? null,
   };
 }
 
