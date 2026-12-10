@@ -123,7 +123,7 @@ export function ShopOrder({
   const quotedBranch = quoted.values?.branchId ?? "";
   const branchChanged = branches.length > 1 && Boolean(quoted.quote) && branch !== "" && branch !== quotedBranch;
   const quote =
-    quoted.quote && quoted.values?.items === items && !branchChanged ? quoted.quote : null;
+    quoted.quote && quoted.values?.items === items && quoted.values?.fulfillmentMethod === fulfillmentMethod && !branchChanged ? quoted.quote : null;
 
   const change = (variantId: string, by: number) =>
     setCart((c) => {
