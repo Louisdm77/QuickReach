@@ -8,6 +8,7 @@ const CUSTOMER: Record<OrderStage, string> = {
   finding_rider: "Finding a rider",
   rider_to_shop: "Rider going to the shop",
   picked_up: "Rider picked up your order — on the way to you",
+  ready_for_pickup: "Ready for you to collect",
   on_the_way: "On the way to you",
   rider_waiting: "Your rider is at your address",
   returning: "Going back to the shop",
@@ -22,6 +23,7 @@ const BUSINESS: Record<OrderStage, string> = {
   finding_rider: "Finding a rider",
   rider_to_shop: "Rider coming to you",
   picked_up: "Picked up by rider",
+  ready_for_pickup: "Ready for collection",
   on_the_way: "With the rider",
   rider_waiting: "Rider can't reach the customer",
   returning: "Coming back to you",
@@ -36,6 +38,7 @@ const TONE: Record<OrderStage, string> = {
   finding_rider: "bg-primary/10 text-primary",
   rider_to_shop: "bg-primary/10 text-primary",
   picked_up: "bg-primary/10 text-primary",
+  ready_for_pickup: "bg-primary/10 text-primary",
   on_the_way: "bg-primary/10 text-primary",
   rider_waiting: "bg-warning/15 text-warning",
   returning: "bg-warning/15 text-warning",
@@ -53,12 +56,13 @@ export function OrderStageBadge({ stage, who = "customer" }: { stage: OrderStage
 const STEPS: { stages: OrderStage[]; label: string }[] = [
   { stages: ["awaiting_payment"], label: "Paid" },
   { stages: ["awaiting_shop"], label: "Shop accepted" },
-  { stages: ["preparing"], label: "Ready" },
+  { stages: ["preparing"], label: "Getting ready" },
+  { stages: ["ready_for_pickup"], label: "Ready for collection" },
   { stages: ["finding_rider", "rider_to_shop"], label: "Rider going to the shop" },
   { stages: ["picked_up"], label: "Rider picked up the order — on the way to you" },
   { stages: ["on_the_way"], label: "On the way to you" },
 ];
-const ORDER: OrderStage[] = ["awaiting_payment", "awaiting_shop", "preparing", "finding_rider", "rider_to_shop", "picked_up", "on_the_way", "delivered"];
+const ORDER: OrderStage[] = ["awaiting_payment", "awaiting_shop", "preparing", "ready_for_pickup", "finding_rider", "rider_to_shop", "picked_up", "on_the_way", "delivered"];
 
 export function OrderProgress({ stage }: { stage: OrderStage }) {
   // Going back to the shop isn't progress: the page explains it instead.
