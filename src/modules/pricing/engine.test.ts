@@ -84,8 +84,9 @@ describe("delivery pricing", () => {
   });
 
   it("round-trips the simple settings the admin screen edits", () => {
-    expect(settingsFromRules(rules)).toEqual({ ...settings, serviceFeeMinor: null });
-    expect(settingsFromRules(rulesFromSettings({ ...settings, serviceFeeMinor: naira(100) }))).toEqual({ ...settings, serviceFeeMinor: naira(100) });
+    expect(settingsFromRules(rules)).toEqual({ ...settings, serviceFeeMinor: null, serviceFeeBps: null });
+    expect(settingsFromRules(rulesFromSettings({ ...settings, serviceFeeMinor: naira(100) }))).toEqual({ ...settings, serviceFeeMinor: naira(100), serviceFeeBps: null });
+    expect(settingsFromRules(rulesFromSettings({ ...settings, serviceFeeBps: 500 }))).toEqual({ ...settings, serviceFeeMinor: null, serviceFeeBps: 500 });
     expect(settingsFromRules([])).toBeNull();
   });
 
