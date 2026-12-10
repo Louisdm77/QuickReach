@@ -36,7 +36,7 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
   const multiBranch = business.branches.length > 1;
   const fresh = orders.filter((o) => o.stage === "awaiting_shop");
   const preparing = orders.filter((o) => o.stage === "preparing");
-  const moving = orders.filter((o) => ["finding_rider", "rider_to_shop", "on_the_way", "rider_waiting", "returning"].includes(o.stage));
+  const moving = orders.filter((o) => ["finding_rider", "rider_to_shop", "picked_up", "on_the_way", "rider_waiting", "returning"].includes(o.stage));
   const done = orders.filter((o) => o.stage === "delivered" || o.stage === "cancelled");
   const accept = acceptOrderAction.bind(null, business.id, business.slug);
   const reject = rejectOrderAction.bind(null, business.id, business.slug);
