@@ -217,7 +217,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     const quote = await orders.quoteOrder(customer, checkout(2), "req");
     expect(quote.subtotal.amount_minor).toBe("500000");
     expect(BigInt(quote.total.amount_minor)).toBe(500_000n + BigInt(quote.delivery.amount_minor));
-    await expect(orders.placeOrder(customer, quote.quoteId, checkout(3), "req")).rejects.toThrow(/cart or address changed/);
+    await expect(orders.placeOrder(customer, quote.quoteId, checkout(3), "req")).rejects.toThrow(/cart or delivery location changed/);
     const other = await makeCustomer();
     await expect(orders.placeOrder(other, quote.quoteId, checkout(2), "req")).rejects.toThrow();
   });
