@@ -548,8 +548,8 @@ export async function listShopOrders(actor: Actor, organizationId: string): Prom
 // ---------------------------------------------------------- the business
 
 async function lockShopOrder(tx: Tx, actor: Actor, permission: "orders.update_status" | "orders.cancel", organizationId: string, reference: string) {
-  const [o] = await tx<{ id: string; status: string; branch_id: string; paid: boolean }[]>`
-    select o.id, o.status, o.branch_id,
+  const [o] = await tx<{ id: string; status: string; branch_id: string; fulfillment_method: string; paid: boolean }[]>`
+    select o.id, o.status, o.branch_id, o.fulfillment_method,
            exists (select 1 from finance.payment_intents i where i.order_id = o.id and i.status = 'successful') as paid
     from commerce.orders o where o.reference = ${reference} and o.organization_id = ${organizationId} for update`;
   if (!o) throw NotFoundError("order");
@@ -669,7 +669,7 @@ export async function rejectOrder(actor: Actor, organizationId: string, referenc
 }
 
 /** The order is packed: send a rider. */
-export async function markOrderReady(actor: Actor, organizationId: string, reference: string, requestId: string): Promise<{ deliveryReference: string }> {
+export async function markOrderReady(actor: Actor, organizationId: string, reference: string, requestId: string): Promise<{ deliveryReference: string | null }> {
   return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const o = await lockShopOrder(tx, actor, "orders.update_status", organizationId, reference);
     if (o.status !== "confirmed" && o.status !== "preparing" && o.status !== "ready") throw ConflictError("order.cannot_ready", "Accept the order first.");
@@ -679,6 +679,15 @@ export async function markOrderReady(actor: Actor, organizationId: string, refer
       await moveOrder(tx, o.id, "mark_ready", "ready");
       await moveFulfillment(tx, o.id, "mark_ready", "ready_for_pickup");
       await tx`update commerce.fulfillments set ready_at = now() where id = ${f.id}`;
+    }
+    if (o.fulfillment_method === "pickup") {
+      const eventId = await emitEvent(tx, { type: "order.ready_for_pickup", aggregateType: "order", aggregateId: o.id, organizationId, payload: { reference } });
+      await pushToShopper(tx, o.id, eventId, "order.ready_for_pickup", (shop) => ({
+        title: `Order ${reference} is ready for collection`,
+        body: `Your order from ${shop} is ready. Collect it from the selected branch.`,
+      }));
+      await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.ready_for_collection", resourceType: "order", resourceId: o.id });
+      return { deliveryReference: null };
     }
     const [d] = await tx<{ currency: string; delivery_fee: bigint; service_fee: bigint; branch_id: string; city_id: string; name: string; phone: string; line1: string; area: string | null; landmark: string | null; instructions: string | null; lat: number; lng: number; bps: number | null; size_class: string | null }[]>`
       select o.currency, o.delivery_fee_minor as delivery_fee, o.service_fee_minor as service_fee, o.branch_id, b.city_id,
