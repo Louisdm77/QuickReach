@@ -165,19 +165,19 @@ describe.skipIf(!url)("sending a package (database)", () => {
     expect(ratingBefore.canRate).toBe(true);
     expect(ratingBefore.riderRating).toBeNull();
     expect(ratingBefore.riderName).toBeTruthy();
-    await sql\`
+    await sql`
       insert into engagement.push_subscriptions (user_id, endpoint, p256dh, auth, user_agent)
       values (${rider.userId}, ${`https://push.example.test/${crypto.randomUUID()}`},
               'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', 'AAAAAAAAAAAAAAAAAAA=', 'test')
-    \`;
+    `;
     await reviews.rateSend(sender, reference, { riderRating: 5, comment: "Quick and careful delivery." }, "req");
     expect((await reviews.sendRatingState(sender, reference)).riderRating).toBe(5);
-    const ratingNotice = await sql<{ title: string; body: string }[]>\`
+    const ratingNotice = await sql<{ title: string; body: string }[]>`
       select variables->>'title' as title, variables->>'body' as body
       from engagement.notifications
       where recipient_user_id = ${rider.userId} and template_code = 'review.rider_rated'
       order by created_at desc limit 1
-    \`;
+    `;
     expect(ratingNotice[0]?.title).toBe("You received a new rating");
     expect(ratingNotice[0]?.body).toContain("5 out of 5 stars");
     // Repeated submission cannot replace the original rating.
