@@ -74,6 +74,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
           <OrderStageBadge stage={order.stage} />
         </div>
         <OrderProgress stage={order.stage} fulfillmentMethod={order.fulfillmentMethod} />
+        {order.isGift && <Alert tone="info" title="Gift order">This order is marked as a gift for the recipient.</Alert>}
 
         {order.stage === "awaiting_payment" && (
           <>
