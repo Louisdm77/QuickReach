@@ -247,6 +247,7 @@ export async function rateSend(
   if (input.riderRating === null) {
     throw ValidationError("review.empty", "Tap the stars to rate your rider before sending.");
   }
+  const rating = input.riderRating;
   const comment = cleanComment(input.comment);
   const customerId = actor.customerId;
 
@@ -277,12 +278,12 @@ export async function rateSend(
       insert into engagement.reviews
         (organization_id, delivery_id, author_customer_id, target, driver_id, rating, comment)
       values
-        (${delivery.organization_id}, ${delivery.id}, ${customerId}, 'driver', ${delivery.driver_id}, ${input.riderRating}, ${comment})
+        (${delivery.organization_id}, ${delivery.id}, ${customerId}, 'driver', ${delivery.driver_id}, ${rating}, ${comment})
       on conflict on constraint reviews_one_per_target do nothing
       returning target
     `;
     if (inserted.length > 0) {
-      await notifyRiderOfRating(tx, delivery.id, delivery.organization_id, delivery.driver_id, input.riderRating);
+      await notifyRiderOfRating(tx, delivery.id, delivery.organization_id, delivery.driver_id, rating);
     }
   });
 }
