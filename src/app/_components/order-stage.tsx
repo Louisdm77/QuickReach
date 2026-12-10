@@ -7,7 +7,7 @@ const CUSTOMER: Record<OrderStage, string> = {
   preparing: "The shop is getting it ready",
   finding_rider: "Finding a rider",
   rider_to_shop: "Rider going to the shop",
-  picked_up: "Rider picked up your order",
+  picked_up: "Rider picked up your order — on the way to you",
   on_the_way: "On the way to you",
   rider_waiting: "Your rider is at your address",
   returning: "Going back to the shop",
@@ -21,7 +21,7 @@ const BUSINESS: Record<OrderStage, string> = {
   preparing: "Getting ready",
   finding_rider: "Finding a rider",
   rider_to_shop: "Rider coming to you",
-  picked_up: "Rider picked up the order",
+  picked_up: "Picked up by rider",
   on_the_way: "With the rider",
   rider_waiting: "Rider can't reach the customer",
   returning: "Coming back to you",
@@ -55,7 +55,7 @@ const STEPS: { stages: OrderStage[]; label: string }[] = [
   { stages: ["awaiting_shop"], label: "Shop accepted" },
   { stages: ["preparing"], label: "Ready" },
   { stages: ["finding_rider", "rider_to_shop"], label: "Rider going to the shop" },
-  { stages: ["picked_up"], label: "Rider picked up the order" },
+  { stages: ["picked_up"], label: "Rider picked up the order — on the way to you" },
   { stages: ["on_the_way"], label: "On the way to you" },
 ];
 const ORDER: OrderStage[] = ["awaiting_payment", "awaiting_shop", "preparing", "finding_rider", "rider_to_shop", "picked_up", "on_the_way", "delivered"];
