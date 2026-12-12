@@ -48,8 +48,9 @@ export function buildActor(rows: ActorRows, mfaVerifiedAt: Date | null): Actor {
 
 /**
  * When the session last completed a second factor, from the JWT's `amr` claim.
- * Only counts TOTP (authenticator app); a password alone never counts. If the
- * claim has no timestamps, returns null (fail closed: sensitive actions re-ask).
+ * Supabase can label a verified one-time-password factor as "otp" as well as
+ * the authenticator-specific "totp" value. Only an AAL2 session is considered,
+ * so password-only authentication can never satisfy the step-up requirement.
  */
 export function mfaVerifiedAtFromClaims(claims: { aal?: unknown; amr?: unknown }): Date | null {
   if (claims.aal !== "aal2" || !Array.isArray(claims.amr)) return null;
@@ -57,7 +58,7 @@ export function mfaVerifiedAtFromClaims(claims: { aal?: unknown; amr?: unknown }
   for (const entry of claims.amr as unknown[]) {
     if (entry && typeof entry === "object" && "method" in entry && "timestamp" in entry) {
       const { method, timestamp } = entry as { method: unknown; timestamp: unknown };
-      if ((method === "totp" || method === "mfa/totp") && typeof timestamp === "number" && Number.isFinite(timestamp)) {
+      if ((method === "totp" || method === "mfa/totp" || method === "otp") && typeof timestamp === "number" && Number.isFinite(timestamp)) {
         latest = latest === null ? timestamp : Math.max(latest, timestamp);
       }
     }
