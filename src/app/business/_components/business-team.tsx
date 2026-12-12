@@ -1,8 +1,10 @@
 "use client";
 
 import { useActionState } from "react";
+import Link from "next/link";
+import type { Route } from "next";
 import type { BusinessStaffMember } from "@/modules/organizations";
-import { Alert, SubmitButton } from "@/ui";
+import { Alert, buttonClasses, SubmitButton } from "@/ui";
 import type { FormState } from "../../_lib/form-state";
 import { addBusinessStaffAction, removeBusinessStaffAction, setStaffWithdrawalPermissionAction } from "../actions";
 
@@ -23,6 +25,11 @@ export function BusinessTeam({
 
   return (
     <div className="flex flex-col gap-6">
+      <section className="rounded-[var(--radius-lg)] border border-border bg-bg p-4">
+        <h2 className="text-lg font-semibold">Security verification</h2>
+        <p className="mt-1 text-sm text-fg-muted">Adding or removing team members requires a recent authenticator check. Set up your authenticator app first, or verify with the latest 6-digit code before continuing.</p>
+        <Link href={("/mfa/verify?next=" + encodeURIComponent("/business/" + slug + "/team")) as Route} className={buttonClasses("secondary") + " mt-3 w-full"}>Set up or verify authenticator</Link>
+      </section>
       <section className="rounded-[var(--radius-lg)] border border-border bg-bg p-4">
         <h2 className="text-lg font-semibold">Add business team member</h2>
         <p className="mt-1 text-sm text-fg-muted">
