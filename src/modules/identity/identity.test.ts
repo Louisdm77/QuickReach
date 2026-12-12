@@ -93,8 +93,20 @@ describe("MFA time from session claims", () => {
     expect(at?.getTime()).toBe(2_000_000);
   });
 
+  it("recognises Supabase one-time-password MFA claims in an AAL2 session", () => {
+    const at = mfaVerifiedAtFromClaims({
+      aal: "aal2",
+      amr: [
+        { method: "password", timestamp: 1_000 },
+        { method: "otp", timestamp: 2_500 },
+      ],
+    });
+    expect(at?.getTime()).toBe(2_500_000);
+  });
+
   it("never counts a password-only session", () => {
     expect(mfaVerifiedAtFromClaims({ aal: "aal1", amr: [{ method: "password", timestamp: 1 }] })).toBeNull();
+    expect(mfaVerifiedAtFromClaims({ aal: "aal2", amr: [{ method: "password", timestamp: 1 }] })).toBeNull();
     expect(mfaVerifiedAtFromClaims({ aal: "aal2", amr: ["totp"] })).toBeNull();
     expect(mfaVerifiedAtFromClaims({})).toBeNull();
   });
