@@ -24,7 +24,7 @@ const WHAT: Record<AccountRole, string> = {
 /** Throws a friendly error if the account already has a different role. */
 export async function assertCanBecome(sql: Sql | Tx, userId: string, wanted: AccountRole): Promise<void> {
   const current = await getAccountRole(sql, userId);
-  if (!canCombineAccountRoles(current, wanted)) {
+  if (current && !canCombineAccountRoles(current, wanted)) {
     throw new AppError(
       "forbidden",
       "account.one_role",
