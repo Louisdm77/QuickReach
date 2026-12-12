@@ -36,6 +36,7 @@ export function LocationPicker({
   gpsHint = "Only if you are standing at the place right now.",
   intro = "Move the map until the red pin is exactly on the place, or tap the place. Zoom in to be exact.",
   search,
+  onLocationChange,
   fieldPrefix = "",
   legend = "Exact location",
   gpsFirst = false,
@@ -59,6 +60,8 @@ export function LocationPicker({
   intro?: string;
   /** Address search (a server action). Without it only tapping, GPS and pasting are offered. */
   search?: (query: string, near: Circle) => Promise<PlaceResult[]>;
+  /** Keeps checkout quote validity synchronized with the actual map pin. */
+  onLocationChange?: (point: Point) => void;
 }) {
   const [point, setPoint] = useState<Point | null>(defaultValue ?? null);
   // Where the map looks. Tapping only moves the pin; GPS and pasting also move the view.
@@ -118,6 +121,7 @@ export function LocationPicker({
 
   function place(p: Point, moveView: boolean, confirmGps = false) {
     setPoint(p);
+    onLocationChange?.(p);
     setGpsConfirmed(confirmGps);
     if (moveView) setView({ latitude: p.latitude, longitude: p.longitude, zoom: 16 });
   }

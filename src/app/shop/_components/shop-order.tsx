@@ -47,7 +47,8 @@ export function ShopOrder({
 }) {
   const [cart, setCart] = useState<Cart>({});
   // The branch ticked right now (a total is only good for the branch it was worked out for).
-  const [branch, setBranch] = useState<string>("");
+  const [branch, setBranch] = useState<string>(branches[0]?.id ?? "");
+  const [deliveryLocation, setDeliveryLocation] = useState<{ latitude: number; longitude: number; accuracyM: number | null } | null>(home ? { latitude: home.latitude, longitude: home.longitude, accuracyM: home.accuracyM } : null);
   const [fulfillmentMethod, setFulfillmentMethod] = useState<"delivery" | "pickup">("delivery");
   const [isGift, setIsGift] = useState(false);
   const selectedBranch = branches.find((item) => item.id === branch) ?? branches[0] ?? null;
@@ -122,9 +123,23 @@ export function ShopOrder({
   );
   // A price is only good for exactly the cart it was worked out for.
   const quotedBranch = quoted.values?.branchId ?? "";
-  const branchChanged = branches.length > 1 && Boolean(quoted.quote) && branch !== "" && branch !== quotedBranch;
+  const currentLatitude = fulfillmentMethod === "delivery"
+    ? (deliveryLocation ? String(deliveryLocation.latitude) : "")
+    : String(selectedBranch?.latitude ?? pickup.latitude);
+  const currentLongitude = fulfillmentMethod === "delivery"
+    ? (deliveryLocation ? String(deliveryLocation.longitude) : "")
+    : String(selectedBranch?.longitude ?? pickup.longitude);
+  const branchChanged = branches.length > 1 && Boolean(quoted.quote) && branch !== quotedBranch;
   const quote =
-    quoted.quote && quoted.values?.items === items && quoted.values?.fulfillmentMethod === fulfillmentMethod && quoted.values?.isGift === (isGift ? "true" : "") && !branchChanged ? quoted.quote : null;
+    quoted.quote &&
+    quoted.values?.items === items &&
+    quoted.values?.fulfillmentMethod === fulfillmentMethod &&
+    quoted.values?.isGift === (isGift ? "true" : "") &&
+    quoted.values?.latitude === currentLatitude &&
+    quoted.values?.longitude === currentLongitude &&
+    !branchChanged
+      ? quoted.quote
+      : null;
 
   const change = (variantId: string, by: number) =>
     setCart((c) => {
@@ -243,7 +258,7 @@ export function ShopOrder({
               <Field label="Area (optional)" name="area" defaultValue={v?.area ?? home?.area ?? ""} error={e?.area} />
               <Field label="Landmark" name="landmark" required hint='For example "yellow gate opposite the church".' defaultValue={v?.landmark ?? home?.landmark ?? ""} error={e?.landmark} />
               <Field label="Instructions for the rider (optional)" name="instructions" defaultValue={v?.instructions} error={e?.instructions} />
-              <LocationPicker search={searchPlacesAction} error={e?.latitude ?? e?.longitude} area={area} pickup={pickup} gpsFirst gpsActionLabel="Confirm my location" defaultValue={home ? { latitude: home.latitude, longitude: home.longitude, accuracyM: home.accuracyM } : null} intro="Your saved home address is preselected when available. Confirm your current location or search for a different delivery address, then check the pin is on the right place." gpsHint="Only confirm this if you are at the recipient’s delivery address now." />
+              <LocationPicker search={searchPlacesAction} onLocationChange={setDeliveryLocation} error={e?.latitude ?? e?.longitude} area={area} pickup={pickup} gpsFirst gpsActionLabel="Confirm my location" defaultValue={home ? { latitude: home.latitude, longitude: home.longitude, accuracyM: home.accuracyM } : null} intro="Your saved home address is preselected when available. Confirm your current location or search for a different delivery address, then check the pin is on the right place." gpsHint="Only confirm this if you are at the recipient’s delivery address now." />
               <Field label={`Note for ${shopName} (optional)`} name="note" placeholder="For example: no pepper, please" defaultValue={v?.note} error={e?.note} />
             </section>
           ) : (
@@ -273,7 +288,7 @@ export function ShopOrder({
                     type="radio"
                     name="branchId"
                     value={b.id}
-                    defaultChecked={v?.branchId === b.id}
+                    checked={branch === b.id}
                     onChange={() => setBranch(b.id)}
                     className="mt-1 h-5 w-5 accent-[var(--color-primary)]"
                   />
