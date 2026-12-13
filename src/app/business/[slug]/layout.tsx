@@ -21,8 +21,9 @@ export default async function BusinessLayout({ children, params }: LayoutProps<"
   });
   const base = `/business/${business.slug}`;
   const membership = actor.memberships.find((m) => m.organizationId === business.id);
-  const assignedBranch = membership?.branchIds?.length === 1
-    ? business.branches.find((branch) => branch.id === membership.branchIds[0])
+  const branchIds = membership?.branchIds;
+  const assignedBranch = branchIds?.length === 1
+    ? business.branches.find((branch) => branch.id === branchIds[0])
     : undefined;
   // "(n)" beside tabs: new shop orders to accept, deliveries waiting for payment.
   const [waiting, unpaid, help] = await Promise.all([
