@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { decide } from "@/modules/access";
 import { notFound } from "next/navigation";
 import { hoursSummary, isOpenAt, nextOpening } from "@/modules/catalog";
 import { getShopHours, listProducts } from "@/modules/catalog/server";
@@ -25,6 +26,9 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
     if (isAppError(error) && error.kind === "not_found") notFound();
     throw error;
   });
+  const membership = actor.memberships.find((m) => m.organizationId === business.id);
+  const canManageCatalog = membership?.branchIds === null
+    && decide(actor, "catalog.manage", { organizationId: business.id }).allowed;
   const [products, hours, ratings] = await Promise.all([
     listProducts(actor, business.id),
     getShopHours(actor, business.id),
@@ -41,10 +45,10 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
       <Card className={`flex flex-col gap-3 ${open ? "border-success/50 bg-success/5" : ""}`}>
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-lg font-bold">{!listed ? "Set your opening hours to start selling" : open ? "Your shop is open now" : "Your shop is closed now"}</p>
+            <p className="text-lg font-bold">{!listed ? (canManageCatalog ? "Set your opening hours to start selling" : "Your shop is not listed yet") : open ? "Your shop is open now" : "Your shop is closed now"}</p>
             <p className="text-sm text-fg-muted">
               {!listed
-                ? "Customers see your shop once you save your opening hours below."
+                ? (canManageCatalog ? "Customers see your shop once you save your opening hours below." : "The business owner or an all-branch manager can set the shop opening hours.")
                 : open
                   ? `Customers can order your ${live} available ${live === 1 ? "product" : "products"} until closing time.`
                   : `Customers can look, and order when you open${next ? ` ${next}` : ""}.`}
@@ -54,10 +58,12 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
           <span className={`mt-1.5 h-3 w-3 shrink-0 rounded-full ${open ? "bg-success" : "bg-border"}`} aria-hidden />
         </div>
         {business.status !== "active" && <Alert tone="info">Customers see your shop once Deliverr has verified your business.</Alert>}
-        <details className="rounded-[var(--radius-md)] border border-border bg-bg p-3" open={!listed}>
-          <summary className="cursor-pointer font-semibold text-primary">{listed ? "Change opening hours" : "Set opening hours"}</summary>
-          <div className="mt-3"><HoursForm action={saveHoursAction.bind(null, business.id, business.slug)} initial={hours} /></div>
-        </details>
+        {canManageCatalog && (
+          <details className="rounded-[var(--radius-md)] border border-border bg-bg p-3" open={!listed}>
+            <summary className="cursor-pointer font-semibold text-primary">{listed ? "Change opening hours" : "Set opening hours"}</summary>
+            <div className="mt-3"><HoursForm action={saveHoursAction.bind(null, business.id, business.slug)} initial={hours} /></div>
+          </details>
+        )}
       </Card>
 
       {ratings && (
@@ -76,13 +82,15 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
         </section>
       )}
 
-      <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-4" open={products.length === 0}>
-        <summary className="cursor-pointer font-semibold text-primary">+ Add a product</summary>
-        <div className="mt-4"><ProductForm action={saveProductAction.bind(null, business.id, business.slug, null)} submitLabel="Add product" /></div>
-      </details>
+      {canManageCatalog && (
+        <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-4" open={products.length === 0}>
+          <summary className="cursor-pointer font-semibold text-primary">+ Add a product</summary>
+          <div className="mt-4"><ProductForm action={saveProductAction.bind(null, business.id, business.slug, null)} submitLabel="Add product" /></div>
+        </details>
+      )}
 
       <section className="flex flex-col gap-3" aria-label="Your products">
-        {products.length === 0 && <p className="text-sm text-fg-muted">No products yet. Add your first one above.</p>}
+        {products.length === 0 && <p className="text-sm text-fg-muted">{canManageCatalog ? "No products yet. Add your first one above." : "No products have been added yet."}</p>}
         {products.map((p) => (
           <Card key={p.id} className="flex flex-col gap-3">
             <div className="flex gap-3">
@@ -97,7 +105,7 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
                 {p.description && <p className="text-sm text-fg-muted">{p.description}</p>}
                 {p.options.length > 0 && <p className="text-sm">Also: {p.options.map((o) => `${o.name} ${format(fromDto(o.price))}`).join(" · ")}</p>}
                 <p className={`text-xs font-semibold ${!p.active ? "text-fg-muted" : p.soldOut ? "text-danger" : "text-success"}`}>{!p.active ? "Hidden from customers" : p.soldOut ? "Sold out: customers see it but can't order it" : "Available"}</p>
-                <ProductPhoto organizationId={business.id} slug={business.slug} productId={p.id} hasPhoto={Boolean(p.imageUrl)} />
+                {canManageCatalog && <ProductPhoto organizationId={business.id} slug={business.slug} productId={p.id} hasPhoto={Boolean(p.imageUrl)} />}
               </div>
             </div>
             {p.active && <ActionButton action={setSoldOutAction.bind(null, business.id, business.slug)} hidden={{ productId: p.id, soldOut: p.soldOut ? "0" : "1" }} label={p.soldOut ? "Back in stock" : "Mark as sold out"} pendingLabel="Saving..." variant={p.soldOut ? "primary" : "secondary"} />}
