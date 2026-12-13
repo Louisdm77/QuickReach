@@ -41,6 +41,14 @@ describe("organization access", () => {
     expect(decide(staff, "orders.update_status", { organizationId: ORG_A }).allowed).toBe(false);
   });
 
+  it("lets branch managers view the shared catalogue only through an assigned branch, without catalogue management", () => {
+    const branchManager: Actor = { ...base, memberships: [{ organizationId: ORG_A, role: "branch_manager", branchIds: [BRANCH_1] }] };
+    expect(decide(branchManager, "catalog.view", { organizationId: ORG_A, branchId: BRANCH_1 }).allowed).toBe(true);
+    expect(decide(branchManager, "catalog.view", { organizationId: ORG_A, branchId: BRANCH_2 }).allowed).toBe(false);
+    expect(decide(branchManager, "catalog.view", { organizationId: ORG_A }).allowed).toBe(false);
+    expect(decide(branchManager, "catalog.manage", { organizationId: ORG_A, branchId: BRANCH_1 }).allowed).toBe(false);
+  });
+
   it("does not let staff do owner-only things", () => {
     const staff: Actor = { ...base, memberships: [{ organizationId: ORG_A, role: "staff", branchIds: null }] };
     expect(decide(staff, "members.manage", { organizationId: ORG_A }).allowed).toBe(false);
