@@ -216,7 +216,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
 
     const ownerAsCustomer: Actor = { ...owner, customerId: profile!.id };
     const quote = await orders.quoteOrder(ownerAsCustomer, checkout(), "req");
-    expect(quote.subtotal.amount_minor).toBe("250000");
+    expect(quote.subtotal.amount_minor).toBe("500000");
 
     // A business-scoped actor does not gain customer checkout permissions implicitly.
     await expect(orders.quoteOrder(owner, checkout(), "req")).rejects.toThrow();
