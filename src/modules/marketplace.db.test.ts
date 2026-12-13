@@ -208,9 +208,19 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     await orgs.removeBusinessStaff(ownerWithRecentMfa, orgId, manager!.id, "req");
   });
 
-  it("keeps one role per account", async () => {
-    await expect(orders.becomeCustomer(owner.userId, "req")).rejects.toThrow(/business account/);
+  it("allows a business owner to shop while retaining business access", async () => {
+    await orders.becomeCustomer(owner.userId, "req");
+    const [profile] = await sql<{ id: string }[]>`
+      select id from identity.customers where user_id = ${owner.userId}`;
+    expect(profile).toBeDefined();
+
+    const ownerAsCustomer: Actor = { ...owner, customerId: profile!.id };
+    const quote = await orders.quoteOrder(ownerAsCustomer, checkout(), "req");
+    expect(quote.subtotal.amount_minor).toBe("500000");
+
+    // A business-scoped actor does not gain customer checkout permissions implicitly.
     await expect(orders.quoteOrder(owner, checkout(), "req")).rejects.toThrow();
+    expect(owner.memberships).toContainEqual({ organizationId: orgId, role: "owner", branchIds: null });
   });
 
   it("prices on the server and refuses a changed cart", async () => {

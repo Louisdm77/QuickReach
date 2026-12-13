@@ -430,16 +430,16 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await expect(logistics.opsCancelDelivery(notAdmin, await newDelivery(), "trying", "req")).rejects.toThrow();
   });
 
-  it("keeps one role per account", async () => {
+  it("keeps rider and business roles mutually exclusive", async () => {
     const rider = await makeRider(false);
     const [city] = await sql<{ id: string }[]>`select id from geo.cities where slug = 'ibadan'`;
     await expect(
       orgs.registerBusiness(rider.userId, { businessName: "Rider Shop", vendorType: "restaurant", sellsOnMarketplace: false, usesLogistics: true, branchName: "Main", cityId: city!.id, line1: "1 Road", area: null, landmark: "Near the gate", phone: "+2348031230099", ...BODIJA, accuracyM: null }, "req"),
-    ).rejects.toThrow(/This is a rider account/);
+    ).rejects.toThrow(/already a rider account/);
     const fleet = await import("@/modules/fleet/server");
     await expect(
       fleet.applyAsRider(owner.userId, { phone: "+2348031230098", cityId: city!.id, vehicleType: "motorcycle", plateNumber: "OWN-123", make: null, model: null, color: null }, "req"),
-    ).rejects.toThrow(/This is a business account/);
+    ).rejects.toThrow(/already a business account/);
   });
 
   it("lets new businesses start at once, 5 a day until verified; blocked ones can't", async () => {

@@ -10,3 +10,4 @@ export {
   signUpSchema,
   totpCodeSchema,
 } from "./validation";
+export { canCombineAccountRoles } from "./role-compatibility";
