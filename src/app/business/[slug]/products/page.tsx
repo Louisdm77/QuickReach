@@ -119,7 +119,7 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
                   </div>
                 </details>
               </>
-            )}  </details>
+            )}
           </Card>
         ))}
       </section>
