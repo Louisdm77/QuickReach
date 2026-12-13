@@ -79,8 +79,16 @@ async function orgCurrency(organizationId: string): Promise<CurrencyCode> {
   return row.currency as CurrencyCode;
 }
 
+function authorizeCatalogView(actor: Actor, organizationId: string): void {
+  // The catalogue and shop hours are organization-wide. A branch-scoped member
+  // may view them through one of their assigned branches, but cannot manage them.
+  const membership = actor.memberships.find((m) => m.organizationId === organizationId);
+  const branchId = membership?.branchIds?.[0];
+  authorize(actor, "catalog.view", { organizationId, ...(branchId ? { branchId } : {}) });
+}
+
 export async function listProducts(actor: Actor, organizationId: string): Promise<Product[]> {
-  authorize(actor, "catalog.view", { organizationId });
+  authorizeCatalogView(actor, organizationId);
   const rows = await db()<ProductRow[]>`
     select p.id, v.id as variant_id, p.name, p.description, v.price_minor as price, v.currency, v.size_class, p.status, p.sold_out,
            (select i.storage_path from catalog.product_images i where i.product_id = p.id order by i.position limit 1) as image
@@ -188,7 +196,7 @@ export async function readHours(sql: Sql | Tx, organizationIds: string[]): Promi
 
 /** The business's own hours, for its Products tab. */
 export async function getShopHours(actor: Actor, organizationId: string): Promise<ShopHours> {
-  authorize(actor, "catalog.view", { organizationId });
+  authorizeCatalogView(actor, organizationId);
   return (await readHours(db(), [organizationId])).get(organizationId) ?? [];
 }
 
