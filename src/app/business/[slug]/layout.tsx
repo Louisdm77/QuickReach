@@ -20,6 +20,11 @@ export default async function BusinessLayout({ children, params }: LayoutProps<"
     throw error;
   });
   const base = `/business/${business.slug}`;
+  const membership = actor.memberships.find((m) => m.organizationId === business.id);
+  const branchIds = membership?.branchIds;
+  const assignedBranch = branchIds?.length === 1
+    ? business.branches.find((branch) => branch.id === branchIds[0])
+    : undefined;
   // "(n)" beside tabs: new shop orders to accept, deliveries waiting for payment.
   const [waiting, unpaid, help] = await Promise.all([
     newShopOrders(actor, business.id).catch(() => ({ count: 0, newest: null, newestAt: null })),
@@ -32,9 +37,16 @@ export default async function BusinessLayout({ children, params }: LayoutProps<"
       homeHref={base}
       helpCount={help}
       title={
-        <span className="flex items-center gap-2">
-          <span className="truncate">{business.name}</span>
-          {business.status === "active" && <BusinessBadge status="active" />}
+        <span className="flex min-w-0 flex-col leading-tight">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate">{business.name}</span>
+            {business.status === "active" && <BusinessBadge status="active" />}
+          </span>
+          {assignedBranch && (
+            <span className="mt-1 font-sans text-xs font-semibold text-fg-muted">
+              Branch: {assignedBranch.name}
+            </span>
+          )}
         </span>
       }
       tabs={[
