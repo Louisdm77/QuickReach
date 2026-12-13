@@ -220,8 +220,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
 
     // A business-scoped actor does not gain customer checkout permissions implicitly.
     await expect(orders.quoteOrder(owner, checkout(), "req")).rejects.toThrow();
-    const orgs = await import("@/modules/organizations/server");
-    expect((await orgs.listBusinessStaff(owner, orgId)).length).toBeGreaterThan(0);
+    expect(owner.memberships).toContainEqual({ organizationId: orgId, role: "owner", branchIds: null });
   });
 
   it("prices on the server and refuses a changed cart", async () => {
