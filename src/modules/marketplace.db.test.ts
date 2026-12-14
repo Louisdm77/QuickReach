@@ -547,10 +547,9 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect(await orders.countNewShopOrders(branchStaff, orgId)).toBe(1);
     expect((await orders.newShopOrders(branchStaff, orgId)).count).toBe(1);
     await expect(orders.acceptOrder(branchStaff, orgId, otherReference, 10, "req")).rejects.toThrow();
+    await expect(orders.acceptOrder(owner, orgId, reference, 10, "req")).rejects.toThrow();
     await orders.acceptOrder(branchStaff, orgId, reference, 10, "req");
-
-    await orders.acceptOrder(branchOperator, orgId, reference, 10, "req");
-    const { deliveryReference } = await orders.markOrderReady(branchOperator, orgId, reference, "req");
+    const { deliveryReference } = await orders.markOrderReady(branchStaff, orgId, reference, "req");
     if (!deliveryReference) throw new Error("Expected a delivery reference for a delivery order.");
     const delivery = await logistics.getOrganizationDelivery(owner, orgId, deliveryReference);
     expect(delivery.branchName).toBe("Dugbe");
