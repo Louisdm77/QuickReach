@@ -571,7 +571,7 @@ async function lockShopOrder(tx: Tx, actor: Actor, permission: "orders.update_st
   authorize(actor, permission, { organizationId, branchId: o.branch_id });
   const membership = actor.memberships.find((m) => m.organizationId === organizationId);
   if (!membership || membership.branchIds === null || !membership.branchIds.includes(o.branch_id)) {
-    throw ForbiddenError("orders.branch_operations_only", "Order decisions must be handled by the branch assigned to this order.");
+    throw ForbiddenError("orders.branch_operations_only", { organizationId, branchId: o.branch_id });
   }
   return o;
 }
