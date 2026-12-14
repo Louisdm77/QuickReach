@@ -93,8 +93,7 @@ export function OrderProgress({ stage, fulfillmentMethod = "delivery" }: { stage
     <ol className="flex flex-col gap-2" aria-label="Order progress">
       {steps.map((step, index) => {
         const target = order.indexOf(step.stages[0]!);
-        const previousTarget = index > 0 ? order.indexOf(steps[index - 1]!.stages[0]!) : -1;
-        const current = step.stages.includes(stage) || (stage === "awaiting_shop" && index === 1);
+        const current = step.stages.includes(effectiveStage) || (effectiveStage === "awaiting_shop" && index === 1);
         const done = at > target || (stage === "awaiting_shop" && index === 0) || (stage === "delivered" && index < steps.length - 1);
         return (
           <li key={step.label} className="flex items-center gap-3" aria-current={current ? "step" : undefined}>
