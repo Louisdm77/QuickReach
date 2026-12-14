@@ -342,7 +342,7 @@ export async function resumeOrderPayment(actor: Actor, reference: string, reques
 
 // ------------------------------------------------------------------ views
 
-export type OrderStage = "awaiting_payment" | "awaiting_shop" | "preparing" | "finding_rider" | "rider_to_shop" | "picked_up" | "ready_for_pickup" | "on_the_way" | "rider_waiting" | "returning" | "delivered" | "cancelled";
+export type OrderStage = "awaiting_payment" | "awaiting_shop" | "preparing" | "finding_rider" | "rider_assigned" | "rider_to_shop" | "rider_arrived" | "picked_up" | "ready_for_pickup" | "on_the_way" | "rider_waiting" | "returning" | "delivered" | "cancelled";
 
 export type OrderView = {
   reference: string;
@@ -452,8 +452,10 @@ function stageOf(r: OrderRow): OrderStage {
   if (r.status === "confirmed" || r.status === "preparing") return "preparing";
   if (r.fulfillment_method === "pickup") return r.fulfillment_status === "ready_for_pickup" ? "ready_for_pickup" : "preparing";
   if (r.delivery_status === "searching_for_driver" || !r.delivery_status) return "finding_rider";
-  if (r.delivery_status === "assigned" || r.delivery_status === "at_pickup") return "rider_to_shop";
-  if (r.delivery_status === "picked_up" || r.delivery_status === "in_transit") return "picked_up";
+  if (r.delivery_status === "assigned") return r.rider_on_way_at ? "rider_to_shop" : "rider_assigned";
+  if (r.delivery_status === "at_pickup") return "rider_arrived";
+  if (r.delivery_status === "picked_up") return "picked_up";
+  if (r.delivery_status === "in_transit") return "on_the_way";
   if (r.delivery_status === "failed") return "rider_waiting";
   if (r.delivery_status === "returning") return "returning";
   return "on_the_way";
@@ -567,6 +569,10 @@ async function lockShopOrder(tx: Tx, actor: Actor, permission: "orders.update_st
     from commerce.orders o where o.reference = ${reference} and o.organization_id = ${organizationId} for update`;
   if (!o) throw NotFoundError("order");
   authorize(actor, permission, { organizationId, branchId: o.branch_id });
+  const membership = actor.memberships.find((m) => m.organizationId === organizationId);
+  if (!membership || membership.branchIds === null || !membership.branchIds.includes(o.branch_id)) {
+    throw ForbiddenError("orders.branch_operations_only", "Order decisions must be handled by the branch assigned to this order.");
+  }
   return o;
 }
 
