@@ -61,6 +61,7 @@ export function OrderStageBadge({ stage, who = "customer" }: { stage: OrderStage
 /** Customer progress reflects confirmed payment and actual order/delivery transitions. */
 type ProgressStep = { stages: OrderStage[]; label: string };
 const DELIVERY_STEPS: ProgressStep[] = [
+  { stages: ["awaiting_payment"], label: "Awaiting payment" },
   { stages: ["awaiting_shop"], label: "Payment confirmed" },
   { stages: ["awaiting_shop"], label: "Waiting for shop acceptance" },
   { stages: ["preparing"], label: "Order accepted · being prepared" },
@@ -73,6 +74,7 @@ const DELIVERY_STEPS: ProgressStep[] = [
   { stages: ["delivered"], label: "Delivered" },
 ];
 const PICKUP_STEPS: ProgressStep[] = [
+  { stages: ["awaiting_payment"], label: "Awaiting payment" },
   { stages: ["awaiting_shop"], label: "Payment confirmed" },
   { stages: ["awaiting_shop"], label: "Waiting for shop acceptance" },
   { stages: ["preparing"], label: "Order accepted · being prepared" },
@@ -93,8 +95,8 @@ export function OrderProgress({ stage, fulfillmentMethod = "delivery" }: { stage
     <ol className="flex flex-col gap-2" aria-label="Order progress">
       {steps.map((step, index) => {
         const target = order.indexOf(step.stages[0]!);
-        const current = step.stages.includes(effectiveStage) || (effectiveStage === "awaiting_shop" && index === 1);
-        const done = at > target || (stage === "awaiting_shop" && index === 0) || (stage === "delivered" && index < steps.length - 1);
+        const current = step.stages.includes(effectiveStage) || (effectiveStage === "awaiting_shop" && index === 2);
+        const done = at > target || (stage === "awaiting_shop" && index === 1) || (stage === "delivered" && index < steps.length - 1);
         return (
           <li key={step.label} className="flex items-center gap-3" aria-current={current ? "step" : undefined}>
             <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${done ? "bg-success text-bg" : current ? "border-2 border-primary text-primary" : "border-2 border-border text-fg-muted"}`} aria-hidden>
