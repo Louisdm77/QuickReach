@@ -337,7 +337,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     await logistics.arriveAtPickup(rider, deliveryReference, "req");
     await logistics.confirmPickup(rider, deliveryReference, detail.pickupCode!, "req");
     const moving = await orders.getMyOrder(customer, reference);
-    expect(moving.stage).toBe("picked_up");
+    expect(moving.stage).toBe("on_the_way");
     expect(moving.trackingToken).toBeTruthy();
     // Only the customer sees their delivery code; the shop never does.
     expect(moving.deliveryCode).toBe(await dropoffCodeOf(deliveryReference));
