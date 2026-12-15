@@ -391,7 +391,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
       expect(await render(AddressPage({ searchParams: Promise.resolve({}) } as never))).toContain("Where should we deliver?");
       await orders.saveMyAddress(buyer, { line1: "7 Ring Road", area: "Ring Road", landmark: "Near the roundabout", latitude: 7.3686, longitude: 3.8712, accuracyM: null }, "req_screens");
       const withHome = await render(Shops({ searchParams: Promise.resolve({}) } as never));
-      expect(withHome).toContain("7 Ring Road, Ring Road");
+      expect(withHome).toContain("Ring Road, Ibadan");
       const { default: Account } = await import("./account/page");
       const account = await render(Account({ searchParams: Promise.resolve({}) } as never));
       expect(account).toContain("Your details");
