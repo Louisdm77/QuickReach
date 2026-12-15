@@ -68,12 +68,12 @@ export async function saveHoursAction(organizationId: string, slug: string, _pre
 }
 
 /** Let customers know this shop can print and attach a message to gift orders. */
-export async function setGiftNotesAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
+export async function setGiftNotesAction(organizationId: string, slug: string, branchId: string, _prev: FormState, form: FormData): Promise<FormState> {
   const actor = await getActor();
   if (!actor) return { error: "Please sign in again." };
   const enabled = formText(form, "enabled") === "1";
   try {
-    await setGiftNotesEnabled(actor, organizationId, enabled, await currentRequestId());
+    await setGiftNotesEnabled(actor, organizationId, branchId, enabled, await currentRequestId());
   } catch (error) {
     return errorToFormState(error, { operation: "set_gift_notes" });
   }
