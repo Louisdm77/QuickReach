@@ -1,4 +1,5 @@
-import type { Metadata } from "next";
+import type { Metadata, Route } from "next";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getActor, requireSession } from "@/modules/identity/server";
 import { getRiderJob, type RiderJobDetail } from "@/modules/logistics/server";
@@ -92,6 +93,19 @@ export default async function RiderJobPage({ params }: PageProps<"/rider/history
           {job.rating.comment && <p className="text-sm">{job.rating.comment}</p>}
         </section>
       )}
+
+      <section aria-labelledby="problem-h" className="flex flex-col gap-2 rounded-[var(--radius-lg)] border border-border bg-bg p-4">
+        <h2 id="problem-h" className="text-sm font-semibold">Something wrong with this job?</h2>
+        <p className="text-sm text-fg-muted">Message Deliverr support. The job number is filled in for you, so we can see what happened.</p>
+        <div className="flex flex-wrap gap-2">
+          <Link href={`/help?topic=delivery_issue&ref=${job.reference}#message` as Route} className="rounded-full border border-border px-4 py-2 text-sm font-bold">
+            Report a problem
+          </Link>
+          <Link href={`/help?topic=payment_issue&ref=${job.reference}#message` as Route} className="rounded-full border border-border px-4 py-2 text-sm font-bold">
+            Question about my pay
+          </Link>
+        </div>
+      </section>
     </>
   );
 }

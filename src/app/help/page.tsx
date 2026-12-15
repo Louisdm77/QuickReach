@@ -12,8 +12,9 @@ import { NewTicketForm } from "./help-forms";
 const TOPICS = Object.entries(SUPPORT_TOPICS).map(([value, label]) => ({ value, label }));
 
 /** Help and support: ways to reach Deliverr, a message form, and your conversations. */
-export default async function HelpPage() {
+export default async function HelpPage({ searchParams }: Partial<PageProps<"/help">> = {}) {
   const session = await requireSession("/help");
+  const start = startingValues(searchParams ? await searchParams : {});
   const [contact, tickets] = await Promise.all([getSupportContact(), listMyTickets(session.userId)]);
   const ways = [
     contact.phone && { href: `tel:${contact.phone}`, label: "Call us", detail: formatPhoneNational(contact.phone), icon: PHONE },
@@ -69,11 +70,13 @@ export default async function HelpPage() {
         </section>
       )}
 
-      <Card className="flex flex-col gap-3">
-        <h2 className="text-lg">Send us a message</h2>
-        <p className="text-sm text-fg-muted">We reply here and send a notification to your phone if you&apos;ve turned them on. You can keep chatting in the same conversation.</p>
-        <NewTicketForm action={openTicketAction} topics={TOPICS} />
-      </Card>
+      <div id="message" className="scroll-mt-4">
+        <Card className="flex flex-col gap-3">
+          <h2 className="text-lg">Send us a message</h2>
+          <p className="text-sm text-fg-muted">We reply here and send a notification to your phone if you&apos;ve turned them on. You can keep chatting in the same conversation.</p>
+          <NewTicketForm action={openTicketAction} topics={TOPICS} start={start} />
+        </Card>
+      </div>
     </>
   );
 }
@@ -81,3 +84,14 @@ export default async function HelpPage() {
 const PHONE = "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2";
 const CHAT = "M4 12a8 8 0 1 1 3.3 6.5L4 20l1.2-3.6A8 8 0 0 1 4 12Z";
 const MAIL = "M3 6h18v12H3ZM3 7l9 6 9-6";
+
+/** A link from elsewhere in the app (for example a rider's job page) can fill in the topic and number. Anything unexpected is ignored. */
+function startingValues(params: Record<string, string | string[] | undefined>): { topic?: string; reference?: string } {
+  const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
+  const topic = one(params.topic);
+  const reference = one(params.ref)?.trim().toUpperCase();
+  return {
+    ...(topic && topic in SUPPORT_TOPICS ? { topic } : {}),
+    ...(reference && /^[A-Z]{2,4}-[2-9A-HJKMNP-Z]{7}$/.test(reference) ? { reference } : {}),
+  };
+}
