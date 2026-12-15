@@ -301,9 +301,7 @@ export function ShopOrder({
               {branches.map((b) => (
                 <label key={b.id} className="flex cursor-pointer items-start gap-3 rounded-[var(--radius-md)] border border-border bg-bg p-3 has-[:checked]:border-primary has-[:checked]:bg-primary-soft">
                   <input
-
                     type="radio"
-
                     value={b.id}
                     checked={branch === b.id}
                     onChange={() => { setBranch(b.id); setGiftNote(""); }}
@@ -330,7 +328,7 @@ export function ShopOrder({
               <SubmitButton pendingLabel="Working out the total...">
                 See total
               </SubmitButton>
-            </> 
+            </>
           )}
 
           {quote && (
