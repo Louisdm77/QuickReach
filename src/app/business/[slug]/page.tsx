@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { Route } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getActor } from "@/modules/identity/server";
@@ -67,14 +68,14 @@ export default async function BusinessOverviewPage({ params }: PageProps<"/busin
       <section className="flex flex-col gap-3" aria-label="Needs attention">
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-semibold">Needs attention</h2>
-          {orders !== null && <Link href={`${base}/orders`} className="text-sm font-semibold text-primary">All orders</Link>}
+          {orders !== null && <Link href={`${base}/orders` as Route} className="text-sm font-semibold text-primary">All orders</Link>}
         </div>
         {orders === null && deliveries === null ? (
           <p className="rounded-[var(--radius-lg)] border border-dashed border-border bg-bg p-4 text-sm text-fg-muted">Your role does not include access to order or delivery summaries.</p>
         ) : (
           <div className="grid gap-3">
             {orders !== null && (
-              <Link href={`${base}/orders`} className="block">
+              <Link href={`${base}/orders` as Route} className="block">
                 <Card className="flex flex-row items-center justify-between gap-3">
                   <span><span className="block font-semibold">New shop orders</span><span className="text-sm text-fg-muted">Orders waiting for a branch decision</span></span>
                   <span className="rounded-full bg-primary-soft px-3 py-1 font-bold tabular-nums text-primary">{newOrderSummary?.count ?? newOrders.length}</span>
@@ -82,7 +83,7 @@ export default async function BusinessOverviewPage({ params }: PageProps<"/busin
               </Link>
             )}
             {deliveries !== null && (
-              <Link href={`${base}/deliveries`} className="block">
+              <Link href={`${base}/deliveries` as Route} className="block">
                 <Card className="flex flex-row items-center justify-between gap-3">
                   <span><span className="block font-semibold">Delivery requests</span><span className="text-sm text-fg-muted">Unpaid or active business deliveries</span></span>
                   <span className="text-sm font-semibold text-primary">View</span>
@@ -96,7 +97,7 @@ export default async function BusinessOverviewPage({ params }: PageProps<"/busin
       <section className="flex flex-col gap-3" aria-label="Current orders">
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-semibold">Current orders</h2>
-          {orders !== null && <Link href={`${base}/orders`} className="text-sm font-semibold text-primary">Manage orders</Link>}
+          {orders !== null && <Link href={`${base}/orders` as Route} className="text-sm font-semibold text-primary">Manage orders</Link>}
         </div>
         {orders === null ? (
           <p className="text-sm text-fg-muted">Order summaries are not available for this role.</p>
@@ -118,7 +119,7 @@ export default async function BusinessOverviewPage({ params }: PageProps<"/busin
       </section>
 
       <section className="grid grid-cols-2 gap-3" aria-label="Business tools">
-        <Shortcut href={`${base}/orders`} title="Orders" detail="Accept, prepare and complete" />
+        <Shortcut href={`${base}/orders` as Route} title="Orders" detail="Accept, prepare and complete" />
         <Shortcut href={`${base}/products`} title="Products" detail="Manage your shop and availability" />
         <Shortcut href={`${base}/money`} title="Money" detail="Balances, earnings and payouts" />
         <Shortcut href={`${base}/branches`} title="Branches" detail="Locations and branch details" />
@@ -139,7 +140,7 @@ function Metric({ label, value, detail, emphasis = false }: { label: string; val
 
 function Shortcut({ href, title, detail }: { href: string; title: string; detail: string }) {
   return (
-    <Link href={href} className="block">
+    <Link href={href as Route} className="block">
       <Card className="h-full">
         <p className="font-semibold text-primary">{title}</p>
         <p className="mt-1 text-xs text-fg-muted">{detail}</p>
