@@ -38,7 +38,13 @@ function secret(): string {
   return parsePaymentsEnv(process.env).PAYSTACK_SECRET_KEY;
 }
 
+/** The path for logs and errors: bank account numbers keep only their last 4 digits. */
+export function redactPath(path: string): string {
+  return path.replace(/(account_number=)(\d*)(\d{4})/g, (_m, key: string, head: string, last4: string) => `${key}${"*".repeat(head.length)}${last4}`);
+}
+
 async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+  const shown = redactPath(path);
   let res: Response;
   try {
     res = await fetch(`${BASE}${path}`, {
@@ -49,11 +55,11 @@ async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Pr
       cache: "no-store",
     });
   } catch (error) {
-    throw new PaystackError(`paystack ${path} gave no answer: ${error instanceof Error ? error.message : "unknown"}`, 0);
+    throw new PaystackError(`paystack ${shown} gave no answer: ${error instanceof Error ? error.message : "unknown"}`, 0);
   }
   const json = (await res.json().catch(() => null)) as { status?: boolean; message?: string; data?: T } | null;
   if (!res.ok || !json?.status || json.data === undefined) {
-    throw new PaystackError(`paystack ${path} failed (${res.status}): ${json?.message ?? "no message"}`, res.status);
+    throw new PaystackError(`paystack ${shown} failed (${res.status}): ${json?.message ?? "no message"}`, res.status);
   }
   return json.data;
 }
