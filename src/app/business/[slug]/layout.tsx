@@ -25,6 +25,14 @@ export default async function BusinessLayout({ children, params }: LayoutProps<"
   const assignedBranch = branchIds?.length === 1
     ? business.branches.find((branch) => branch.id === branchIds[0])
     : undefined;
+  const roleLabel: Record<string, string> = {
+    owner: "Owner",
+    manager: "Business manager",
+    branch_manager: "Branch manager",
+    staff: "Staff",
+    finance: "Finance",
+    developer: "Developer",
+  };
   // "(n)" beside tabs: new shop orders to accept, deliveries waiting for payment.
   const [waiting, unpaid, help] = await Promise.all([
     newShopOrders(actor, business.id).catch(() => ({ count: 0, newest: null, newestAt: null })),
@@ -42,11 +50,10 @@ export default async function BusinessLayout({ children, params }: LayoutProps<"
             <span className="truncate">{business.name}</span>
             {business.status === "active" && <BusinessBadge status="active" />}
           </span>
-          {assignedBranch && (
-            <span className="mt-1 font-sans text-xs font-semibold text-fg-muted">
-              Branch: {assignedBranch.name}
-            </span>
-          )}
+          <span className="mt-1 flex flex-wrap items-center gap-x-2 font-sans text-xs font-semibold text-fg-muted">
+            {assignedBranch && <span>Branch: {assignedBranch.name}</span>}
+            <span>Your role: {membership ? roleLabel[membership.role] : "Team member"}</span>
+          </span>
         </span>
       }
       tabs={[
