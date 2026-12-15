@@ -318,14 +318,14 @@ export async function listShops(
     join org.vendors v on v.organization_id = o.id and v.sells_on_marketplace
     join org.vendor_types t on t.code = v.vendor_type_code
     join lateral (
-      select vb.id, vb.city_id
+      select vb.id, vb.address_id, vb.city_id
       from org.vendor_branches vb
       where vb.organization_id = o.id and vb.is_active
         and (${cityId}::uuid is null or vb.city_id = ${cityId}::uuid)
       order by vb.created_at
       limit 1
     ) b on true
-    join geo.addresses a on a.id = b.id
+    join geo.addresses a on a.id = b.address_id
     join geo.cities c on c.id = b.city_id and c.status in ('pilot', 'live')
     where o.status = 'active'
       and (${cityId}::uuid is null or c.id = ${cityId}::uuid)
