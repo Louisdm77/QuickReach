@@ -14,10 +14,7 @@ const STATUS: Record<string, [string, string]> = {
   reversed: ["Returned by the bank, money back in your balance", "text-danger"],
 };
 
-/**
- * "Your balance": what Deliverr owes, the bank account, withdrawing, and
- * past payments. Used by riders (Earnings) and businesses (Money).
- */
+/** Balance, bank account, withdrawal controls, and payment history. */
 export async function loadPayoutPanel(actor: Actor, owner: PayoutOwner) {
   const enabled = paystackConfigured();
   const [summary, account, history, banks, hasPin] = await Promise.all([
@@ -34,46 +31,49 @@ export function PayoutPanel({
   data: { summary, account, history, banks, enabled, hasPin },
   who,
   canManageBank = who.kind !== "branch",
+  canWithdrawFunds = who.kind !== "branch",
 }: {
   data: Awaited<ReturnType<typeof loadPayoutPanel>>;
   who: { kind: "driver" } | { kind: "organization"; organizationId: string; slug: string } | { kind: "branch"; organizationId: string; branchId: string; slug: string };
   canManageBank?: boolean;
+  canWithdrawFunds?: boolean;
 }) {
   const available = fromDto(summary.available);
   const pendingSettlement = fromDto(summary.pendingSettlement);
+  const onTheWay = fromDto(summary.onTheWay);
   const minimum = fromDto(summary.minimum);
-  const canWithdraw = enabled && hasPin && account && available.amountMinor >= minimum.amountMinor && fromDto(summary.onTheWay).amountMinor === 0n;
+  const eligible = enabled && canWithdrawFunds && hasPin && Boolean(account)
+    && available.amountMinor >= minimum.amountMinor && onTheWay.amountMinor === 0n;
 
   return (
     <section className="flex flex-col gap-3" aria-labelledby="balance-h">
-      <Card className="flex flex-col gap-4 border-2 border-primary">
+      <Card className="flex flex-col gap-4 border border-primary/25 shadow-sm">
         <div>
-          <h2 id="balance-h" className="text-sm text-fg-muted">
-            {who.kind === "driver" ? "Withdrawable balance" : who.kind === "branch" ? "Branch balance" : "Legacy business balance"}
+          <h2 id="balance-h" className="text-sm font-semibold text-fg-muted">
+            {who.kind === "driver" ? "Withdrawable balance" : who.kind === "branch" ? "Branch withdrawable balance" : "Business withdrawable balance"}
           </h2>
-          <p className="text-3xl font-extrabold tabular-nums">{format(available)}</p>
+          <p className="mt-1 text-3xl font-extrabold tabular-nums">{format(available)}</p>
+          <p className="mt-1 text-xs text-fg-muted">Only cleared earnings are available for withdrawal.</p>
           {who.kind === "driver" && pendingSettlement.amountMinor > 0n && (
-            <div className="mt-2 rounded-[var(--radius-md)] bg-surface p-3 text-sm">
+            <div className="mt-3 rounded-xl bg-surface p-3 text-sm">
               <p className="font-semibold">Pending settlement · {format(pendingSettlement)}</p>
               <p className="mt-1 text-fg-muted">Available to withdraw 24 hours after each delivery is completed.</p>
             </div>
           )}
-          {fromDto(summary.onTheWay).amountMinor > 0n && <p className="text-sm text-warning">{format(fromDto(summary.onTheWay))} on its way to your bank</p>}
+          {onTheWay.amountMinor > 0n && <p className="mt-2 text-sm font-medium text-warning">{format(onTheWay)} is already on its way to your bank.</p>}
         </div>
 
         {!enabled ? (
-          <p className="text-sm text-fg-muted">Withdrawing to your bank isn&apos;t switched on yet. Deliverr pays you by bank transfer in the meantime.</p>
+          <p className="rounded-xl bg-surface p-3 text-sm text-fg-muted">Bank withdrawals are not enabled yet. Your balance remains recorded safely in Deliverr.</p>
         ) : (
-          <>
+          <div className="flex flex-col gap-3">
             {account ? (
-              <div className="rounded-[var(--radius-md)] bg-surface p-3 text-sm">
-                <p className="text-fg-muted">Money goes to</p>
-                <p className="font-semibold">
-                  {account.accountName} · {account.bankName} ••••{account.last4}
-                </p>
+              <div className="rounded-xl bg-surface p-3 text-sm">
+                <p className="text-xs text-fg-muted">Withdrawal destination</p>
+                <p className="mt-1 font-semibold">{account.accountName} · {account.bankName} ••••{account.last4}</p>
               </div>
             ) : (
-              <p className="text-sm font-medium">Add your bank account to withdraw your money.</p>
+              <p className="text-sm font-medium">Add and verify a bank account before withdrawing.</p>
             )}
             {canManageBank && (banks.length > 0 ? (
               <BankAccountForm action={saveBankAccountAction.bind(null, who)} banks={banks} hasAccount={Boolean(account)} />
@@ -81,22 +81,27 @@ export function PayoutPanel({
               <p className="text-sm text-danger">We couldn&apos;t load the list of banks. Please refresh the page.</p>
             ))}
             {!canManageBank && !account && <p className="text-sm text-fg-muted">Ask your branch manager to add the branch bank account.</p>}
-            <WithdrawalPinForm action={saveWithdrawalPinAction.bind(null, who)} hasPin={hasPin} />
-            {canWithdraw ? (
+
+            {canWithdrawFunds && <WithdrawalPinForm action={saveWithdrawalPinAction.bind(null, who)} hasPin={hasPin} />}
+
+            {eligible ? (
               <WithdrawForm action={withdrawAction.bind(null, who, available.currency)} available={toMajorString(available).replace(/\.00$/, "")} />
             ) : (
-              hasPin && account &&
-              fromDto(summary.onTheWay).amountMinor === 0n && (
-                <p className="text-sm text-fg-muted">You can withdraw once your withdrawable balance is at least {format(minimum, "en-NG", { hideZeroMinor: true })}.</p>
-              )
+              <div className="rounded-xl border border-border bg-bg p-3 text-sm text-fg-muted">
+                {!canWithdrawFunds ? "Your role can view this balance but cannot withdraw it." :
+                  !account ? "Add a verified bank account to unlock withdrawals." :
+                  !hasPin ? "Set your personal six-digit withdrawal PIN to continue." :
+                  onTheWay.amountMinor > 0n ? "You can make another withdrawal after the current transfer is completed." :
+                  "Withdrawals start at " + format(minimum, "en-NG", { hideZeroMinor: true }) + ". Your available balance must reach this amount."}
+              </div>
             )}
-          </>
+          </div>
         )}
       </Card>
 
       {history.length > 0 && (
         <div className="flex flex-col gap-2">
-          <h3 className="font-semibold">Money sent to you</h3>
+          <h3 className="font-semibold">Withdrawal history</h3>
           <ul className="flex flex-col divide-y divide-border rounded-[var(--radius-lg)] border border-border bg-bg text-sm">
             {history.map((w) => (
               <li key={w.id} className="flex items-start justify-between gap-3 p-3">

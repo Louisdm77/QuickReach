@@ -62,7 +62,7 @@ export default async function BusinessMoneyPage({ params }: PageProps<"/business
         </p>
       </div>
 
-      {panel && panelWho && <PayoutPanel data={panel} who={panelWho} canManageBank={canManageBranchBank || panelWho.kind === "organization"} />}
+      {panel && panelWho && <PayoutPanel data={panel} who={panelWho} canManageBank={canManageBranchBank || panelWho.kind === "organization"} canWithdrawFunds={canManageBranchBank || panelWho.kind === "organization"} />}
 
       <section className="flex flex-col gap-2" aria-labelledby="outlet-balances-h">
         <h2 id="outlet-balances-h" className="font-semibold">Outlet balances</h2>

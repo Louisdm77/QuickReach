@@ -138,7 +138,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
       BusinessLayout({ params: Promise.resolve({ slug }), children: overview } as never),
     );
     expect(page).toContain("Screen Test Foods");
-    expect(page).toContain("BUSINESS OVERVIEW");
+    expect(page).toContain("Business workspace");
     expect(await render(deliveries)).toContain("Not verified yet");
     expect(await render(deliveries)).toContain("Request a delivery");
     expect(page).toContain("Branches");
@@ -242,7 +242,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
 
     const { default: BusinessHome } = await import("./business/[slug]/page");
     const home = await render(BusinessHome({ params: Promise.resolve({ slug }) } as never));
-    expect(home).toContain("BUSINESS OVERVIEW");
+    expect(home).toContain("Business workspace");
     const { default: BusinessDeliveries } = await import("./business/[slug]/deliveries/page");
     const deliveryList = await render(BusinessDeliveries({ params: Promise.resolve({ slug }), searchParams: Promise.resolve({}) } as never));
     expect(deliveryList).toContain("Request a delivery");
@@ -315,7 +315,8 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const { default: Earnings } = await import("./rider/earnings/page");
     const earnings = await render(Earnings());
     expect(earnings).toContain("Withdrawable balance");
-    expect(earnings).toContain("Withdrawing to your bank isn&#x27;t switched on yet"); // no Paystack keys in this test
+    expect(earnings).toContain("Bank withdrawals are not enabled yet"); // no Paystack keys in this test
+    expect(earnings).toContain("Your balance remains recorded safely in Deliverr.");
     expect(earnings).toContain("Screen Test Foods");
 
     await as(adminId);
