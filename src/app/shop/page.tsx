@@ -113,7 +113,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
           <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
             <Link href={`/shop${cityParam ? `?${cityParam}` : ""}` as Route} className={`whitespace-nowrap rounded-full border px-4 py-2.5 text-sm font-bold ${search ? "border-border bg-bg text-fg" : "border-primary bg-primary text-primary-fg"}`}>All stores</Link>
             {kinds.map((kind) => (
-              <Link key={kind} href={categoryHref(kind)} className={`whitespace-nowrap rounded-full border px-4 py-2.5 text-sm font-bold ${search === kind ? "border-primary bg-primary text-primary-fg" : "border-border bg-bg text-fg"}`}>{kind}</Link>
+              <Link key={kind} href={categoryHref(kind) as Route} className={`whitespace-nowrap rounded-full border px-4 py-2.5 text-sm font-bold ${search === kind ? "border-primary bg-primary text-primary-fg" : "border-border bg-bg text-fg"}`}>{kind}</Link>
             ))}
           </div>
         </section>
@@ -126,7 +126,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
             <h2 className="text-2xl font-extrabold">{search ? `Results for “${search}”` : "Discover stores"}</h2>
             <p className="mt-1 text-sm text-fg-muted">Verified local businesses and products</p>
           </div>
-          {search && <Link href={`/shop${cityParam ? `?${cityParam}` : ""}`} className="text-sm font-bold text-primary">Clear search</Link>}
+          {search && <Link href={`/shop${cityParam ? `?${cityParam}` : ""}` as Route} className="text-sm font-bold text-primary">Clear search</Link>}
         </div>
 
         {!city && <p className="rounded-2xl border border-border bg-bg p-5 text-fg-muted">Deliverr isn&apos;t delivering in any city yet. Please check back soon.</p>}
@@ -162,7 +162,7 @@ function ShopCard({ shop, index }: { shop: Awaited<ReturnType<typeof listShops>>
   const tints = ["bg-primary-soft text-primary", "bg-accent-soft text-accent-fg", "bg-surface text-fg"];
   return (
     <li>
-      <Link href={`/shop/${shop.slug}`} className="group block h-full overflow-hidden rounded-[var(--radius-lg)] border border-border bg-bg transition hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md">
+      <Link href={`/shop/${shop.slug}` as Route} className="group block h-full overflow-hidden rounded-[var(--radius-lg)] border border-border bg-bg transition hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md">
         <div className={`relative flex h-36 items-center justify-center ${tints[index % tints.length]}`}>
           {shop.imageUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- photos come from our storage
