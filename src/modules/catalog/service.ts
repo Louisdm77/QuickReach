@@ -312,7 +312,7 @@ export async function listShops(
   const pageSize = 24;
   const requestedPage = Number.isInteger(options.page) ? Math.max(1, Math.min(options.page!, 5000)) : 1;
 
-  const [count] = await sql<{ total: number }[]>\`
+  const [count] = await sql<{ total: number }[]>`
     select count(*)::int as total
     from org.organizations o
     join org.vendors v on v.organization_id = o.id and v.sells_on_marketplace
@@ -335,7 +335,7 @@ export async function listShops(
              select 1 from catalog.products p
              where p.organization_id = o.id and p.status = 'active' and p.name ilike ${q}
            ))
-      and exists (select 1 from catalog.products p where p.organization_id = o.id and p.status = 'active')\`;
+      and exists (select 1 from catalog.products p where p.organization_id = o.id and p.status = 'active')`;
   const total = count?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(requestedPage, pageCount);
@@ -344,7 +344,7 @@ export async function listShops(
   const rows = await sql<{
     id: string; slug: string; name: string; kind: string; area: string | null;
     city: string; city_id: string; n: number; image: string | null; distance_m: number | null;
-  }[]>\`
+  }[]>`
     select o.id, o.slug::text as slug, o.display_name as name, t.name as kind, a.area, c.name as city, c.id as city_id,
            (select count(*)::int from catalog.products p where p.organization_id = o.id and p.status = 'active') as n,
            (select i.storage_path from catalog.product_images i join catalog.products p on p.id = i.product_id
@@ -387,7 +387,7 @@ export async function listShops(
            ))
       and exists (select 1 from catalog.products p where p.organization_id = o.id and p.status = 'active')
     order by distance_m nulls last, o.display_name, o.id
-    limit ${pageSize} offset ${offset}\`;
+    limit ${pageSize} offset ${offset}`;
   const hours = await readHours(sql, rows.map((r) => r.id));
   const now = new Date();
   const shops = rows.map((r) => {
