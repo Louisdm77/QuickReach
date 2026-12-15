@@ -251,12 +251,13 @@ export async function placeOrder(actor: Actor, quoteId: string, input: CheckoutI
         values (${address!.id}, extensions.st_setsrid(extensions.st_makepoint(${input.longitude}, ${input.latitude}), 4326),
                 ${input.accuracyM !== null ? "gps" : "map_pin"}, ${input.accuracyM}, ${actor.userId})`;
     }
+    const giftNote: string | null = input.isGift ? input.giftNote ?? null : null;
     const reference = referenceCode("QR");
     const [order] = await tx<{ id: string }[]>`
       insert into commerce.orders
         (reference, organization_id, vendor_id, branch_id, customer_id, channel, fulfillment_method, is_gift, gift_note, currency, subtotal_minor,
          delivery_fee_minor, service_fee_minor, total_minor, price_quote_id, delivery_address_id, customer_note, recipient_name, recipient_phone_e164)
-      values (${reference}, ${shop.id}, ${shop.vendor_id}, ${quote.branch_id}, ${customerId}, 'marketplace', ${input.fulfillmentMethod}, ${input.isGift}, ${input.isGift ? input.giftNote : null}, ${quote.currency}, ${subtotal},
+      values (${reference}, ${shop.id}, ${shop.vendor_id}, ${quote.branch_id}, ${customerId}, 'marketplace', ${input.fulfillmentMethod}, ${input.isGift}, ${giftNote}, ${quote.currency}, ${subtotal},
               ${quote.delivery_fee}, ${quote.service_fee}, ${quote.total}, ${quoteId}, ${deliveryAddressId}, ${input.note}, ${input.recipientName}, ${input.recipientPhone})
       returning id`;
     for (const l of lines) {
