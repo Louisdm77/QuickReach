@@ -57,7 +57,8 @@ export default async function BusinessLayout({ children, params }: LayoutProps<"
         </span>
       }
       tabs={[
-        { href: base, label: "Deliveries", exact: true, alsoFor: [`${base}/deliveries`], icon: "send", count: unpaid },
+        { href: base, label: "Overview", exact: true, icon: "home" },
+        { href: `${base}/deliveries`, label: "Deliveries", icon: "send", count: unpaid },
         { href: `${base}/orders`, label: "Orders", icon: "orders", count: waiting.count },
         { href: `${base}/products`, label: "Products", icon: "products" },
         { href: `${base}/money`, label: "Money", icon: "wallet" },

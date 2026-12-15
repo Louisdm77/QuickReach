@@ -3,22 +3,20 @@ import type { Route } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getActor } from "@/modules/identity/server";
-import { UNVERIFIED_DAILY_LIMIT } from "@/modules/logistics";
 import { listOrganizationDeliveries } from "@/modules/logistics/server";
-import { pushPublicKey } from "@/modules/notifications/server";
+import { listShopOrders, newShopOrders } from "@/modules/orders/server";
+import { getBusinessEarnings } from "@/modules/payments/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
-import { Alert, buttonClasses, DeliveryStatusBadge } from "@/ui";
-import { AutoRefresh } from "../../_components/action-button";
-import { PushToggle } from "../../_components/push-toggle";
+import { Alert, Card } from "@/ui";
 
-export const metadata: Metadata = { title: "Deliveries" };
+export const metadata: Metadata = { title: "Business overview" };
 
-const when = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", timeZone: "Africa/Lagos" });
-const ACTIVE = ["pending", "searching_for_driver", "assigned", "at_pickup", "picked_up", "in_transit", "failed", "returning"];
+const MOVING_ORDERS = ["ready_for_pickup", "finding_rider", "rider_assigned", "rider_to_shop", "rider_arrived", "picked_up", "on_the_way", "rider_waiting", "returning"];
 
-export default async function BusinessHome({ params, searchParams }: PageProps<"/business/[slug]">) {
+/** A read-only operating snapshot. All counts and figures come from existing authorised services. */
+export default async function BusinessOverviewPage({ params }: PageProps<"/business/[slug]">) {
   const { slug } = await params;
   const actor = await getActor();
   if (!actor) return null;
@@ -26,84 +24,127 @@ export default async function BusinessHome({ params, searchParams }: PageProps<"
     if (isAppError(error) && error.kind === "not_found") notFound();
     throw error;
   });
-  const canDeliver = (business.status === "active" || business.status === "pending_verification") && business.usesLogistics;
-  const [query, deliveries, pushKey] = await Promise.all([
-    searchParams,
-    canDeliver ? listOrganizationDeliveries(actor, business.id, 30).catch(() => []) : Promise.resolve([]),
-    pushPublicKey().catch(() => null),
-  ]);
-  const base = `/business/${business.slug}`;
-  const active = deliveries.filter((d) => ACTIVE.includes(d.status));
-  const past = deliveries.filter((d) => !ACTIVE.includes(d.status));
 
   if (business.status !== "active" && business.status !== "pending_verification") {
     return (
       <>
-        {business.status === "rejected" && (
-          <Alert tone="danger" title="Blocked">
-            {business.reviewNote ?? "This business can't request deliveries. Contact Deliverr."}
-          </Alert>
-        )}
+        {business.status === "rejected" && <Alert tone="danger" title="Blocked">{business.reviewNote ?? "This business can't operate. Contact Deliverr."}</Alert>}
         {business.status === "suspended" && <Alert tone="danger" title="Suspended">Contact Deliverr.</Alert>}
         {business.status === "closed" && <Alert tone="info" title="Closed">This business is closed.</Alert>}
       </>
     );
   }
 
-  if (!canDeliver) {
-    return <Alert tone="info">Deliveries are not switched on for this business. Contact Deliverr.</Alert>;
-  }
+  const [orders, newOrderSummary, deliveries, earnings] = await Promise.all([
+    business.sellsOnMarketplace ? listShopOrders(actor, business.id).catch(() => null) : Promise.resolve(null),
+    business.sellsOnMarketplace ? newShopOrders(actor, business.id).catch(() => null) : Promise.resolve(null),
+    business.usesLogistics ? listOrganizationDeliveries(actor, business.id, 30).catch(() => null) : Promise.resolve(null),
+    getBusinessEarnings(actor, business.id).catch(() => null),
+  ]);
+  const newOrders = orders?.filter((order) => order.stage === "awaiting_shop") ?? [];
+  const preparingOrders = orders?.filter((order) => order.stage === "preparing") ?? [];
+  const movingOrders = orders?.filter((order) => MOVING_ORDERS.includes(order.stage)) ?? [];
+  const base = `/business/${business.slug}`;
 
   return (
-    <>
-      {active.length > 0 && <AutoRefresh seconds={8} />}
-      {pushKey && <PushToggle publicKey={pushKey} variant="banner" reason="Hear straight away when a new order comes in and when your deliveries move along." />}
-      {query.registered && (
-        <Alert tone="success" title="You're all set">
-          Your business is ready. Request your first delivery below.
-        </Alert>
-      )}
-      {business.status === "pending_verification" && (
-        <Alert tone="info" title="Not verified yet">
-          You can request up to {UNVERIFIED_DAILY_LIMIT} deliveries a day. Deliverr will call you to verify your business, which removes the limit.
-        </Alert>
-      )}
-      <Link href={`${base}/deliveries/new` as Route} className={`${buttonClasses("primary", true)} min-h-14 text-base`}>
-        + Request a delivery
-      </Link>
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-1">
+        <p className="text-sm font-semibold text-primary">BUSINESS OVERVIEW</p>
+        <h1 className="text-2xl font-bold">Good to see you</h1>
+        <p className="text-sm text-fg-muted">A current snapshot of your business activity. Your branch permissions still determine which records and actions you can access.</p>
+      </div>
 
-      <Section title="In progress" empty="Nothing on the way right now." items={active} base={base} />
-      {past.length > 0 && <Section title="Earlier" items={past} base={base} />}
-    </>
+      {business.status === "pending_verification" && (
+        <Alert tone="info" title="Verification pending">You can use the available business tools while Deliverr reviews your business.</Alert>
+      )}
+
+      {(newOrderSummary !== null || earnings !== null) && (
+        <section className="grid grid-cols-2 gap-3" aria-label="Business performance">
+          {newOrderSummary !== null && <Metric label="Needs attention" value={newOrderSummary.count.toString()} detail="Paid orders awaiting a branch decision" emphasis={newOrderSummary.count > 0} />}
+          {earnings !== null && <Metric label="Sales this week" value={format(fromDto(earnings.salesThisWeek))} detail="Delivered marketplace orders, after commission" />}
+        </section>
+      )}
+
+      <section className="flex flex-col gap-3" aria-label="Needs attention">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-semibold">Needs attention</h2>
+          {orders !== null && <Link href={`${base}/orders` as Route} className="text-sm font-semibold text-primary">All orders</Link>}
+        </div>
+        {orders === null && deliveries === null ? (
+          <p className="rounded-[var(--radius-lg)] border border-dashed border-border bg-bg p-4 text-sm text-fg-muted">Your role does not include access to order or delivery summaries.</p>
+        ) : (
+          <div className="grid gap-3">
+            {orders !== null && (
+              <Link href={`${base}/orders` as Route} className="block">
+                <Card className="flex flex-row items-center justify-between gap-3">
+                  <span><span className="block font-semibold">New shop orders</span><span className="text-sm text-fg-muted">Orders waiting for a branch decision</span></span>
+                  <span className="rounded-full bg-primary-soft px-3 py-1 font-bold tabular-nums text-primary">{newOrderSummary?.count ?? newOrders.length}</span>
+                </Card>
+              </Link>
+            )}
+            {deliveries !== null && (
+              <Link href={`${base}/deliveries` as Route} className="block">
+                <Card className="flex flex-row items-center justify-between gap-3">
+                  <span><span className="block font-semibold">Delivery requests</span><span className="text-sm text-fg-muted">Unpaid or active business deliveries</span></span>
+                  <span className="text-sm font-semibold text-primary">View</span>
+                </Card>
+              </Link>
+            )}
+          </div>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-3" aria-label="Current orders">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-semibold">Current orders</h2>
+          {orders !== null && <Link href={`${base}/orders` as Route} className="text-sm font-semibold text-primary">Manage orders</Link>}
+        </div>
+        {orders === null ? (
+          <p className="text-sm text-fg-muted">Order summaries are not available for this role.</p>
+        ) : movingOrders.length + preparingOrders.length + newOrders.length === 0 ? (
+          <p className="rounded-[var(--radius-lg)] border border-dashed border-border bg-bg p-4 text-sm text-fg-muted">No active marketplace orders right now.</p>
+        ) : (
+          <div className="flex flex-col divide-y divide-border rounded-[var(--radius-lg)] border border-border bg-bg">
+            {[...newOrders, ...preparingOrders, ...movingOrders].slice(0, 5).map((order) => (
+              <div key={order.reference} className="flex items-center justify-between gap-3 p-3">
+                <div className="min-w-0">
+                  <p className="truncate font-semibold">{order.reference}</p>
+                  <p className="text-xs text-fg-muted">{order.branchName ? `${order.branchName} · ` : ""}{order.fulfillmentMethod === "pickup" ? "Store pickup" : "Delivery"}</p>
+                </div>
+                <span className="shrink-0 text-xs font-semibold capitalize text-primary">{order.stage.replaceAll("_", " ")}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="grid grid-cols-2 gap-3" aria-label="Business tools">
+        <Shortcut href={`${base}/orders` as Route} title="Orders" detail="Accept, prepare and complete" />
+        <Shortcut href={`${base}/products`} title="Products" detail="Manage your shop and availability" />
+        <Shortcut href={`${base}/money`} title="Money" detail="Balances, earnings and payouts" />
+        <Shortcut href={`${base}/branches`} title="Branches" detail="Locations and branch details" />
+      </section>
+    </div>
   );
 }
 
-function Section({ title, items, base, empty }: { title: string; items: Awaited<ReturnType<typeof listOrganizationDeliveries>>; base: string; empty?: string }) {
+function Metric({ label, value, detail, emphasis = false }: { label: string; value: string; detail: string; emphasis?: boolean }) {
   return (
-    <section className="flex flex-col gap-2" aria-label={title}>
-      <h2 className="text-sm font-semibold uppercase tracking-wide text-fg-muted">{title}</h2>
-      {items.length === 0 ? (
-        <p className="rounded-[var(--radius-lg)] border border-dashed border-border bg-bg p-4 text-sm text-fg-muted">{empty}</p>
-      ) : (
-        <ul className="flex flex-col overflow-hidden rounded-[var(--radius-lg)] border border-border bg-bg">
-          {items.map((d) => (
-            <li key={d.reference} className="border-b border-border last:border-b-0">
-              <Link href={`${base}/deliveries/${d.reference}` as Route} className="flex items-center justify-between gap-3 p-4 hover:bg-surface">
-                <span className="flex min-w-0 flex-col">
-                  <span className="truncate font-semibold">{d.recipientName}</span>
-                  <span className="truncate text-sm text-fg-muted">{d.dropoff}</span>
-                </span>
-                <span className="flex shrink-0 flex-col items-end gap-1">
-                  <DeliveryStatusBadge status={d.status} />
-                  <span className="text-xs text-fg-muted">
-                    {when.format(d.createdAt)} · {format(fromDto(d.fee))}
-                  </span>
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+    <Card className={`flex min-h-28 flex-col justify-between gap-2 ${emphasis ? "border-primary/40 bg-primary-soft/30" : ""}`}>
+      <p className="text-xs font-semibold text-fg-muted">{label}</p>
+      <p className="text-2xl font-bold tabular-nums">{value}</p>
+      <p className="text-xs text-fg-muted">{detail}</p>
+    </Card>
+  );
+}
+
+function Shortcut({ href, title, detail }: { href: string; title: string; detail: string }) {
+  return (
+    <Link href={href as Route} className="block">
+      <Card className="h-full">
+        <p className="font-semibold text-primary">{title}</p>
+        <p className="mt-1 text-xs text-fg-muted">{detail}</p>
+      </Card>
+    </Link>
   );
 }
