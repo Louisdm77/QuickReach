@@ -48,7 +48,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
       order = await load();
     }
   }
-  const live = !["delivered", "cancelled"].includes(order.stage);
+  const live = !["delivered", "returned", "cancelled"].includes(order.stage);
   const readyBy = order.acceptedAt && order.prepMinutes !== null ? new Date(order.acceptedAt.getTime() + order.prepMinutes * 60_000) : null;
   // Reviews are optional page data: if this query fails, the order screen still renders.
   const rating = order.stage === "delivered" ? await orderRatingState(actor, reference).catch(() => null) : null;
@@ -59,7 +59,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
     <>
       {live && <AutoRefresh seconds={8} />}
       <PageTitle back={{ href: "/orders", label: "My orders" }} sub={`${order.reference} · from ${order.shopName}`}>
-        {order.stage === "delivered" ? "Delivered" : order.stage === "cancelled" ? "Order cancelled" : "Your order"}
+        {order.stage === "delivered" ? order.fulfillmentMethod === "pickup" ? "Collected" : "Delivered" : order.stage === "returned" ? "Returned to shop" : order.stage === "cancelled" ? "Order cancelled" : "Your order"}
       </PageTitle>
 
       {payment === "paid" && <Alert tone="success">Payment received. {order.shopName} has your order.</Alert>}
@@ -71,10 +71,12 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
           <p className="text-lg font-bold">
             {order.stage === "preparing" && readyBy ? `Ready by about ${time.format(readyBy)}` : <>&nbsp;</>}
           </p>
-          <OrderStageBadge stage={order.stage} />
+          <OrderStageBadge stage={order.stage} fulfillmentMethod={order.fulfillmentMethod} />
         </div>
         <OrderProgress stage={order.stage} fulfillmentMethod={order.fulfillmentMethod} />
-        {order.isGift && <Alert tone="info" title="Gift order">This order is marked as a gift for the recipient.</Alert>}
+        {order.isGift && <Alert tone="info" title="🎁 Gift order">This order is clearly marked as a gift for {order.recipientName ?? "the recipient"}.</Alert>}
+        {order.isGift && order.giftNote && <Card className="flex flex-col gap-2"><h2 className="font-semibold">Your gift message</h2><p className="whitespace-pre-wrap text-sm">{order.giftNote}</p></Card>}
+        {order.stage === "returned" && <Alert tone="warning" title="Returned to the shop">The delivery could not be completed and the package has been returned to the shop.</Alert>}
 
         {order.stage === "awaiting_payment" && (
           <>

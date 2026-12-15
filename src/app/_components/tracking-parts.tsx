@@ -13,10 +13,13 @@ const STEP_OF: Record<string, number> = {
   pending: -1,
   searching_for_driver: 0,
   assigned: 1,
-  at_pickup: 1,
-  picked_up: 2,
-  in_transit: 2,
-  delivered: 3,
+  at_pickup: 2,
+  picked_up: 3,
+  in_transit: 4,
+  failed: 4,
+  returning: 4,
+  returned: 4,
+  delivered: 5,
 };
 
 /** Map on top (edge to edge) with an optional back button over it. */
@@ -62,18 +65,22 @@ export function TrackingHeadline({ kicker, children }: { kicker?: string; childr
 
 /** Paid, rider coming, picked up, delivered. */
 export function TrackingSteps({ status }: { status: string }) {
+  if (["cancelled", "disputed", "dispute_resolved"].includes(status)) return null;
   const at = STEP_OF[status] ?? -1;
-  const labels = ["Paid", "Rider coming", "Picked up", "Delivered"];
-  if (status === "cancelled") return null;
+  const labels = [status === "pending" ? "Awaiting payment" : "Paid", "Rider assigned", "At pickup", "Package collected", "On the way", "Delivered"];
+  const exception = status === "failed" ? "Delivery attempt failed. The rider is waiting for the recipient." : status === "returning" ? "Delivery unsuccessful. The package is returning to the sender." : status === "returned" ? "Package returned to the sender." : null;
   return (
-    <ol className="grid grid-cols-4 gap-1.5" aria-label="Progress">
-      {labels.map((l, i) => (
-        <li key={l} className="flex flex-col gap-1.5" aria-current={i === at ? "step" : undefined}>
-          <span className={`h-1.5 rounded-full ${i <= at ? "bg-primary" : "bg-border"}`} />
-          <span className={`text-[11px] ${i === at ? "font-bold text-fg" : "text-fg-muted"}`}>{l}</span>
-        </li>
-      ))}
-    </ol>
+    <div className="flex flex-col gap-2">
+      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-3" aria-label="Package delivery progress">
+        {labels.map((label, i) => (
+          <li key={label} className="flex flex-col gap-1.5" aria-current={i === at ? "step" : undefined}>
+            <span className={`h-1.5 rounded-full ${i <= at ? "bg-primary" : "bg-border"}`} />
+            <span className={`text-xs ${i === at ? "font-bold text-fg" : "text-fg-muted"}`}>{label}</span>
+          </li>
+        ))}
+      </ol>
+      {exception && <p role="status" className="rounded-[var(--radius-md)] bg-warning/15 p-3 text-sm font-medium text-warning">{exception}</p>}
+    </div>
   );
 }
 
