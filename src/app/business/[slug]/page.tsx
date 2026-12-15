@@ -44,7 +44,7 @@ export default async function BusinessOverviewPage({ params }: PageProps<"/busin
   const newOrders = orders?.filter((order) => order.stage === "awaiting_shop") ?? [];
   const preparingOrders = orders?.filter((order) => order.stage === "preparing") ?? [];
   const movingOrders = orders?.filter((order) => MOVING_ORDERS.includes(order.stage)) ?? [];
-  const base = \`/business/\${business.slug}\`;
+  const base = `/business/${business.slug}`;
   const activeOrders = [...newOrders, ...preparingOrders, ...movingOrders].slice(0, 5);
 
   return (
@@ -81,13 +81,13 @@ export default async function BusinessOverviewPage({ params }: PageProps<"/busin
       )}
 
       <section className="flex flex-col gap-3" aria-label="Needs attention">
-        <SectionHeading title="Needs attention" detail="Items that may need your action" href={orders !== null ? \`\${base}/orders\` as Route : undefined} linkLabel="All orders" />
+        <SectionHeading title="Needs attention" detail="Items that may need your action" href={orders !== null ? `${base}/orders` as Route : undefined} linkLabel="All orders" />
         {orders === null && deliveries === null ? (
           <p className="rounded-2xl border border-dashed border-border bg-bg p-4 text-sm text-fg-muted">Your role does not include access to order or delivery summaries.</p>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
             {orders !== null && (
-              <Link href={\`\${base}/orders\` as Route} className="group block">
+              <Link href={`${base}/orders` as Route} className="group block">
                 <Card className="flex h-full flex-row items-center justify-between gap-3 rounded-2xl border border-border bg-bg shadow-sm transition hover:border-primary/35 hover:shadow-md">
                   <span className="flex min-w-0 items-center gap-3">
                     <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-lg font-extrabold text-primary">↗</span>
@@ -98,7 +98,7 @@ export default async function BusinessOverviewPage({ params }: PageProps<"/busin
               </Link>
             )}
             {deliveries !== null && (
-              <Link href={\`\${base}/deliveries\` as Route} className="group block">
+              <Link href={`${base}/deliveries` as Route} className="group block">
                 <Card className="flex h-full flex-row items-center justify-between gap-3 rounded-2xl border border-border bg-bg shadow-sm transition hover:border-primary/35 hover:shadow-md">
                   <span className="flex min-w-0 items-center gap-3">
                     <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-lg font-extrabold text-accent-fg">⌁</span>
@@ -113,7 +113,7 @@ export default async function BusinessOverviewPage({ params }: PageProps<"/busin
       </section>
 
       <section className="flex flex-col gap-3" aria-label="Current orders">
-        <SectionHeading title="Current orders" detail="A quick look at orders in progress" href={orders !== null ? \`\${base}/orders\` as Route : undefined} linkLabel="Manage orders" />
+        <SectionHeading title="Current orders" detail="A quick look at orders in progress" href={orders !== null ? `${base}/orders` as Route : undefined} linkLabel="Manage orders" />
         {orders === null ? (
           <p className="text-sm text-fg-muted">Order summaries are not available for this role.</p>
         ) : activeOrders.length === 0 ? (
@@ -125,7 +125,7 @@ export default async function BusinessOverviewPage({ params }: PageProps<"/busin
                 <div key={order.reference} className="flex items-center justify-between gap-3 p-3.5">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-bold">{order.reference}</p>
-                    <p className="mt-1 truncate text-xs text-fg-muted">{order.branchName ? \`\${order.branchName} · \` : ""}{order.fulfillmentMethod === "pickup" ? "Store pickup" : "Delivery"}</p>
+                    <p className="mt-1 truncate text-xs text-fg-muted">{order.branchName ? `${order.branchName} · ` : ""}{order.fulfillmentMethod === "pickup" ? "Store pickup" : "Delivery"}</p>
                   </div>
                   <span className="shrink-0 rounded-full bg-primary-soft px-2.5 py-1 text-[11px] font-bold capitalize text-primary">{order.stage.replaceAll("_", " ")}</span>
                 </div>
@@ -138,10 +138,10 @@ export default async function BusinessOverviewPage({ params }: PageProps<"/busin
       <section className="flex flex-col gap-3" aria-label="Business tools">
         <div><h2 className="text-lg font-extrabold tracking-tight">Manage your business</h2><p className="mt-1 text-xs text-fg-muted">Everything you need to run your Deliverr shop.</p></div>
         <div className="grid grid-cols-2 gap-3">
-          <Shortcut href={\`\${base}/orders\` as Route} title="Orders" detail="Accept, prepare and complete" symbol="▤" />
-          <Shortcut href={\`\${base}/products\` as Route} title="Products" detail="Manage products and availability" symbol="▦" />
-          <Shortcut href={\`\${base}/money\` as Route} title="Money" detail="Balances and withdrawals" symbol="₦" />
-          <Shortcut href={\`\${base}/branches\` as Route} title="Branches" detail="Locations and branch details" symbol="⌖" />
+          <Shortcut href={`${base}/orders` as Route} title="Orders" detail="Accept, prepare and complete" symbol="▤" />
+          <Shortcut href={`${base}/products` as Route} title="Products" detail="Manage products and availability" symbol="▦" />
+          <Shortcut href={`${base}/money` as Route} title="Money" detail="Balances and withdrawals" symbol="₦" />
+          <Shortcut href={`${base}/branches` as Route} title="Branches" detail="Locations and branch details" symbol="⌖" />
         </div>
       </section>
     </div>
@@ -159,7 +159,7 @@ function SectionHeading({ title, detail, href, linkLabel }: { title: string; det
 
 function Metric({ label, value, detail, symbol, emphasis = false }: { label: string; value: string; detail: string; symbol: string; emphasis?: boolean }) {
   return (
-    <Card className={\`flex min-h-32 flex-col justify-between gap-3 rounded-2xl border shadow-sm \${emphasis ? "border-primary/35 bg-primary-soft/45" : "border-border bg-bg"}\`}>
+    <Card className={`flex min-h-32 flex-col justify-between gap-3 rounded-2xl border shadow-sm ${emphasis ? "border-primary/35 bg-primary-soft/45" : "border-border bg-bg"}`}>
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-bold text-fg-muted">{label}</p>
         <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary-soft text-sm font-extrabold text-primary">{symbol}</span>
