@@ -38,6 +38,18 @@ function secret(): string {
   return parsePaymentsEnv(process.env).PAYSTACK_SECRET_KEY;
 }
 
+/** True with Paystack test keys: no real money moves. */
+export function paystackTestMode(): boolean {
+  return paystackConfigured() && secret().startsWith("sk_test_");
+}
+
+/**
+ * Paystack's test bank. In test mode Paystack checks only 3 real bank
+ * accounts a day; accounts at this bank code don't count, so testing can
+ * go on. Offered only with test keys, never in live mode.
+ */
+export const PAYSTACK_TEST_BANK: Bank = { name: "Paystack test bank (test mode only)", code: "001" };
+
 /** The path for logs and errors: bank account numbers keep only their last 4 digits. */
 export function redactPath(path: string): string {
   return path.replace(/(account_number=)(\d*)(\d{4})/g, (_m, key: string, head: string, last4: string) => `${key}${"*".repeat(head.length)}${last4}`);
@@ -114,11 +126,16 @@ let bankCache: { at: number; banks: Bank[] } | null = null;
 
 /** Nigerian banks Paystack can send money to (cached for 12 hours). */
 export async function listBanks(): Promise<Bank[]> {
-  if (bankCache && Date.now() - bankCache.at < 12 * 60 * 60 * 1000) return bankCache.banks;
+  if (bankCache && Date.now() - bankCache.at < 12 * 60 * 60 * 1000) return withTestBank(bankCache.banks);
   const data = await call<{ name: string; code: string; active: boolean; is_deleted?: boolean }[]>("GET", "/bank?country=nigeria&currency=NGN&perPage=200");
   const banks = data.filter((b) => b.active && !b.is_deleted).map((b) => ({ name: b.name, code: b.code }));
   bankCache = { at: Date.now(), banks };
-  return banks;
+  return withTestBank(banks);
+}
+
+function withTestBank(banks: Bank[]): Bank[] {
+  if (!paystackTestMode() || banks.some((b) => b.code === PAYSTACK_TEST_BANK.code)) return banks;
+  return [PAYSTACK_TEST_BANK, ...banks];
 }
 
 /** The name on a bank account, from the bank (so money never goes to a mistyped account). */
