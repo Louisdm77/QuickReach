@@ -285,7 +285,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     const shop = (await catalog.getShop(slug))!;
     expect(shop.openNow).toBe(false);
     expect(shop.opensNext).toMatch(/at 9:00am$/);
-    const listed = (await catalog.listShops(null, null)).find((x) => x.slug === slug)!;
+    const listed = (await catalog.listShops(null, null)).shops.find((x) => x.slug === slug)!;
     expect(listed.openNow).toBe(false);
     await expect(orders.quoteOrder(customer, checkout(1), "req")).rejects.toThrow(/closed right now/);
 
