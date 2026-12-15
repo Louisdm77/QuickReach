@@ -332,7 +332,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     const rider = await makeRider();
     await logistics.setRiderOnline(rider, true, "req");
     await logistics.acceptJob(rider, deliveryReference, "req");
-    expect((await orders.getMyOrder(customer, reference)).stage).toBe("rider_to_shop");
+    expect((await orders.getMyOrder(customer, reference)).stage).toBe("rider_assigned");
     const detail = await logistics.getOrganizationDelivery(owner, orgId, deliveryReference);
     await logistics.arriveAtPickup(rider, deliveryReference, "req");
     await logistics.confirmPickup(rider, deliveryReference, detail.pickupCode!, "req");
