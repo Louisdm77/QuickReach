@@ -221,23 +221,27 @@ export async function saveShopHours(actor: Actor, organizationId: string, hours:
   });
 }
 
-/** Whether this shop offers printed gift messages. */
-export async function getGiftNotesEnabled(actor: Actor, organizationId: string): Promise<boolean> {
-  authorizeCatalogView(actor, organizationId);
+/** Whether this branch offers printed gift messages. */
+export async function getGiftNotesEnabled(actor: Actor, organizationId: string, branchId: string): Promise<boolean> {
+  const membership = actor.memberships.find((m) => m.organizationId === organizationId);
+  authorize(actor, "catalog.view", { organizationId, branchId });
+  if (membership?.branchIds !== null && membership?.branchIds && !membership.branchIds.includes(branchId)) throw NotFoundError("branch");
   const [row] = await db()<{ enabled: boolean }[]>`
-    select supports_gift_notes as enabled from org.vendors where organization_id = ${organizationId}`;
-  return row?.enabled ?? false;
+    select supports_gift_notes as enabled from org.vendor_branches
+    where organization_id = ${organizationId} and id = ${branchId} and is_active`;
+  if (!row) throw NotFoundError("branch");
+  return row.enabled;
 }
 
-/** Toggle printed gift messages for the whole shop. */
-export async function setGiftNotesEnabled(actor: Actor, organizationId: string, enabled: boolean, requestId: string): Promise<void> {
-  authorize(actor, "catalog.manage", { organizationId });
+/** Toggle printed gift messages for one branch only. */
+export async function setGiftNotesEnabled(actor: Actor, organizationId: string, branchId: string, enabled: boolean, requestId: string): Promise<void> {
+  authorize(actor, "catalog.manage", { organizationId, branchId });
   await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
-    const [vendor] = await tx<{ id: string }[]>`
-      update org.vendors set supports_gift_notes = ${enabled}
-      where organization_id = ${organizationId} returning id`;
-    if (!vendor) throw NotFoundError("vendor");
-    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "shop.gift_notes_updated", resourceType: "organization", resourceId: organizationId, after: { supportsGiftNotes: enabled } });
+    const [branch] = await tx<{ id: string }[]>`
+      update org.vendor_branches set supports_gift_notes = ${enabled}
+      where organization_id = ${organizationId} and id = ${branchId} and is_active returning id`;
+    if (!branch) throw NotFoundError("branch");
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "branch.gift_notes_updated", resourceType: "branch", resourceId: branchId, after: { supportsGiftNotes: enabled } });
   });
 }
 
@@ -330,16 +334,15 @@ export type Shop = {
   /** "Mon to Sat, 8:00am to 8:00pm". */
   hoursText: string;
   /** Open branches the customer can order from (a choice is needed when there's more than one). */
-  branches: { id: string; name: string; area: string | null; line1: string; landmark: string | null; latitude: number; longitude: number }[];
+  branches: { id: string; name: string; area: string | null; line1: string; landmark: string | null; latitude: number; longitude: number; supportsGiftNotes: boolean }[];
   products: Product[];
-  supportsGiftNotes: boolean;
 };
 
 export async function getShop(slug: string): Promise<Shop | null> {
   const sql = db();
-  const [o] = await sql<{ id: string; slug: string; name: string; kind: string; branch_id: string; area: string | null; city: string; city_id: string; lat: number; lng: number; open: boolean; supports_gift_notes: boolean }[]>`
+  const [o] = await sql<{ id: string; slug: string; name: string; kind: string; branch_id: string; area: string | null; city: string; city_id: string; lat: number; lng: number; open: boolean }[]>`
     select o.id, o.slug::text as slug, o.display_name as name, t.name as kind, b.id as branch_id, a.area, c.name as city, c.id as city_id,
-           extensions.st_y(b.point) as lat, extensions.st_x(b.point) as lng, v.supports_gift_notes,
+           extensions.st_y(b.point) as lat, extensions.st_x(b.point) as lng,
            (v.sells_on_marketplace and o.status = 'active' and c.status in ('pilot', 'live')) as open
     from org.organizations o
     join org.vendors v on v.organization_id = o.id
@@ -358,7 +361,7 @@ export async function getShop(slug: string): Promise<Shop | null> {
   const options = await optionsFor(products.map((r) => r.id));
   const hours = (await readHours(sql, [o.id])).get(o.id) ?? [];
   const branches = await sql<Shop["branches"]>`
-    select b.id, b.name, a.area, a.line1, a.landmark, extensions.st_y(b.point) as latitude, extensions.st_x(b.point) as longitude
+    select b.id, b.name, a.area, a.line1, a.landmark, b.supports_gift_notes as "supportsGiftNotes", extensions.st_y(b.point) as latitude, extensions.st_x(b.point) as longitude
     from org.vendor_branches b join geo.addresses a on a.id = b.address_id
     where b.organization_id = ${o.id} and b.is_active order by b.created_at`;
   const now = new Date();
@@ -376,7 +379,6 @@ export async function getShop(slug: string): Promise<Shop | null> {
     openNow: o.open && isOpenAt(hours, now),
     opensNext: nextOpening(hours, now),
     hoursText: hoursSummary(hours),
-    supportsGiftNotes: o.supports_gift_notes,
     branches: [...branches],
     products: products.map((r) => toProduct(r, options.get(r.id))),
   };
