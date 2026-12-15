@@ -221,6 +221,26 @@ export async function saveShopHours(actor: Actor, organizationId: string, hours:
   });
 }
 
+/** Whether this shop offers printed gift messages. */
+export async function getGiftNotesEnabled(actor: Actor, organizationId: string): Promise<boolean> {
+  authorizeCatalogView(actor, organizationId);
+  const [row] = await db()<{ enabled: boolean }[]>`
+    select supports_gift_notes as enabled from org.vendors where organization_id = ${organizationId}`;
+  return row?.enabled ?? false;
+}
+
+/** Toggle printed gift messages for the whole shop. */
+export async function setGiftNotesEnabled(actor: Actor, organizationId: string, enabled: boolean, requestId: string): Promise<void> {
+  authorize(actor, "catalog.manage", { organizationId });
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const [vendor] = await tx<{ id: string }[]>`
+      update org.vendors set supports_gift_notes = ${enabled}
+      where organization_id = ${organizationId} returning id`;
+    if (!vendor) throw NotFoundError("vendor");
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "shop.gift_notes_updated", resourceType: "organization", resourceId: organizationId, after: { supportsGiftNotes: enabled } });
+  });
+}
+
 /** Step 1 of a photo upload: a one-time link into the business's folder. */
 export async function startProductImageUpload(actor: Actor, organizationId: string, productId: string, mimeType: string, size: number): Promise<{ uploadUrl: string; path: string }> {
   authorize(actor, "catalog.manage", { organizationId });
@@ -312,13 +332,14 @@ export type Shop = {
   /** Open branches the customer can order from (a choice is needed when there's more than one). */
   branches: { id: string; name: string; area: string | null; line1: string; landmark: string | null; latitude: number; longitude: number }[];
   products: Product[];
+  supportsGiftNotes: boolean;
 };
 
 export async function getShop(slug: string): Promise<Shop | null> {
   const sql = db();
-  const [o] = await sql<{ id: string; slug: string; name: string; kind: string; branch_id: string; area: string | null; city: string; city_id: string; lat: number; lng: number; open: boolean }[]>`
+  const [o] = await sql<{ id: string; slug: string; name: string; kind: string; branch_id: string; area: string | null; city: string; city_id: string; lat: number; lng: number; open: boolean; supports_gift_notes: boolean }[]>`
     select o.id, o.slug::text as slug, o.display_name as name, t.name as kind, b.id as branch_id, a.area, c.name as city, c.id as city_id,
-           extensions.st_y(b.point) as lat, extensions.st_x(b.point) as lng,
+           extensions.st_y(b.point) as lat, extensions.st_x(b.point) as lng, v.supports_gift_notes,
            (v.sells_on_marketplace and o.status = 'active' and c.status in ('pilot', 'live')) as open
     from org.organizations o
     join org.vendors v on v.organization_id = o.id
@@ -355,6 +376,7 @@ export async function getShop(slug: string): Promise<Shop | null> {
     openNow: o.open && isOpenAt(hours, now),
     opensNext: nextOpening(hours, now),
     hoursText: hoursSummary(hours),
+    supportsGiftNotes: o.supports_gift_notes,
     branches: [...branches],
     products: products.map((r) => toProduct(r, options.get(r.id))),
   };
