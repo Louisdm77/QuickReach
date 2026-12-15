@@ -274,7 +274,7 @@ export function ShopOrder({
               <Field label="Area (optional)" name="area" defaultValue={v?.area ?? home?.area ?? ""} error={e?.area} />
               <Field label="Landmark" name="landmark" required hint='For example "yellow gate opposite the church".' defaultValue={v?.landmark ?? home?.landmark ?? ""} error={e?.landmark} />
               <Field label="Instructions for the rider (optional)" name="instructions" defaultValue={v?.instructions} error={e?.instructions} />
-              <LocationPicker search={searchPlacesAction} onLocationChange={setDeliveryLocation} error={e?.latitude ?? e?.longitude} area={area} pickup={pickup} gpsFirst gpsActionLabel="Confirm my location" defaultValue={home ? { latitude: home.latitude, longitude: home.longitude, accuracyM: home.accuracyM } : null} intro="Your saved home address is preselected when available. Confirm your current location or search for a different delivery address, then check the pin is on the right place." gpsHint="Only confirm this if you are at the recipient’s delivery address now." />
+              <LocationPicker search={searchPlacesAction} onLocationChange={setDeliveryLocation} error={e?.latitude ?? e?.longitude} area={area} pickup={pickup} gpsFirst gpsActionLabel="Confirm my location" defaultValue={deliveryLocation} intro="Your saved home address is preselected when available. Confirm your current location or search for a different delivery address, then check the pin is on the right place." gpsHint="Only confirm this if you are at the recipient’s delivery address now." />
               <Field label={`Note for ${shopName} (optional)`} name="note" placeholder="For example: no pepper, please" defaultValue={v?.note} error={e?.note} />
             </section>
           ) : (
