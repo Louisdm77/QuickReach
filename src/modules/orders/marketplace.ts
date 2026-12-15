@@ -574,7 +574,7 @@ export async function getMyOrder(actor: Actor, reference: string): Promise<Order
   return toView(r, items.get(r.id) ?? []);
 }
 
-function authorizeShopOrderAccess(actor: Actor, permission: "orders.view" | "orders.update_status" | "orders.cancel", organizationId: string): string[] | null {
+export function authorizeShopOrderAccess(actor: Actor, permission: "orders.view" | "orders.update_status" | "orders.cancel", organizationId: string): string[] | null {
   const membership = actor.memberships.find((m) => m.organizationId === organizationId);
   if (membership && membership.branchIds !== null) {
     authorize(actor, permission, { organizationId, branchId: membership.branchIds[0] ?? null });

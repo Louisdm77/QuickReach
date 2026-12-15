@@ -769,4 +769,59 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect(collected.isGift).toBe(true);
   });
 
+  it("shows the business home live figures, per branch, only to the people allowed to see them", async () => {
+    const shop = (await catalog.getShop(slug))!;
+    const dugbe = shop.branches.find((b) => b.name === "Dugbe")!.id;
+    const dugbeManager: Actor = { ...owner, userId: crypto.randomUUID(), memberships: [{ organizationId: orgId, role: "branch_manager", branchIds: [dugbe] }] };
+    const dugbeStaff: Actor = { ...dugbeManager, memberships: [{ organizationId: orgId, role: "staff", branchIds: [dugbe] }] };
+    const stranger: Actor = { ...owner, userId: crypto.randomUUID(), memberships: [] };
+
+    const before = await orders.getBusinessDashboard(owner, orgId);
+    const bodijaBefore = await orders.getBusinessDashboard(branchOperator, orgId);
+    const dugbeBefore = await orders.getBusinessDashboard(dugbeManager, orgId);
+    // Matches what the Orders tab counts, for the whole business and for one branch.
+    expect(before.waiting).toBe((await orders.newShopOrders(owner, orgId)).count);
+    expect(dugbeBefore.waiting).toBe((await orders.newShopOrders(dugbeManager, orgId)).count);
+    expect(before.branches.map((b) => b.branchName)).toEqual(["Bodija", "Dugbe"]);
+    expect(dugbeBefore.branchScoped).toBe(true);
+    expect(dugbeBefore.branches).toEqual([]);
+
+    // A pickup order at Dugbe: paid, accepted, collected.
+    const input = checkout(1, { branchId: dugbe, fulfillmentMethod: "pickup", line1: "1 Dugbe Road", area: "Dugbe", landmark: "Collect at the shop", latitude: 7.389, longitude: 3.8915, accuracyM: null });
+    const quote = await orders.quoteOrder(customer, input, "req");
+    const { reference } = await orders.placeOrder(customer, quote.quoteId, input, "req");
+    await pay(reference);
+    const paid = await orders.getBusinessDashboard(owner, orgId);
+    expect(paid.ordersPlacedToday).toBe(before.ordersPlacedToday + 1);
+    expect(paid.waiting).toBe(before.waiting + 1);
+    await orders.acceptOrder(dugbeManager, orgId, reference, 10, "req");
+    expect((await orders.getBusinessDashboard(dugbeManager, orgId)).preparing).toBe(dugbeBefore.preparing + 1);
+    await orders.markOrderReady(dugbeManager, orgId, reference, "req");
+    await orders.markPickupCollected(dugbeManager, orgId, reference, "req");
+
+    // Today's sales grew by exactly what the ledger credited Dugbe for this order.
+    const [credit] = await sql<{ amount: bigint }[]>`
+      select -e.amount_minor as amount from finance.ledger_journals j
+      join finance.ledger_entries e on e.journal_id = j.id join finance.ledger_accounts a on a.id = e.account_id
+      join commerce.orders o on o.id = j.reference_id
+      where j.kind = 'order_fulfilled' and o.reference = ${reference} and a.owner_type = 'branch' and a.owner_id = ${dugbe}`;
+    expect(credit!.amount).toBeGreaterThan(0n);
+    const after = await orders.getBusinessDashboard(owner, orgId);
+    expect(BigInt(after.sales!.today.sales.amount_minor) - BigInt(before.sales!.today.sales.amount_minor)).toBe(BigInt(credit!.amount));
+    expect(after.sales!.today.orders).toBe(before.sales!.today.orders + 1);
+    expect(after.sales!.month.orders).toBe(before.sales!.month.orders + 1);
+    const dugbeLine = after.branches.find((b) => b.branchId === dugbe)!;
+    expect(dugbeLine.today.orders).toBe(before.branches.find((b) => b.branchId === dugbe)!.today.orders + 1);
+    // Bodija's manager sees no change: Dugbe's sale isn't theirs.
+    expect((await orders.getBusinessDashboard(branchOperator, orgId)).sales).toEqual(bodijaBefore.sales);
+    expect((await orders.getBusinessDashboard(dugbeManager, orgId)).sales!.today.orders).toBe(dugbeBefore.sales!.today.orders + 1);
+
+    // Staff see orders and deliveries but no money; strangers see nothing.
+    const staffView = await orders.getBusinessDashboard(dugbeStaff, orgId);
+    expect(staffView.sales).toBeNull();
+    expect(staffView.branches).toEqual([]);
+    expect(staffView.deliveries).not.toBeNull();
+    await expect(orders.getBusinessDashboard(stranger, orgId)).rejects.toThrow();
+  });
+
 });

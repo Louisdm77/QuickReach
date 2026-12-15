@@ -138,7 +138,8 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
       BusinessLayout({ params: Promise.resolve({ slug }), children: overview } as never),
     );
     expect(page).toContain("Screen Test Foods");
-    expect(page).toContain("Business workspace");
+    expect(page).toContain("Verification in progress");
+    expect(page).toContain("Manage your business");
     expect(await render(deliveries)).toContain("Not verified yet");
     expect(await render(deliveries)).toContain("Request a delivery");
     expect(page).toContain("Branches");
@@ -242,7 +243,12 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
 
     const { default: BusinessHome } = await import("./business/[slug]/page");
     const home = await render(BusinessHome({ params: Promise.resolve({ slug }) } as never));
-    expect(home).toContain("Business workspace");
+    expect(home).toContain("Overview");
+    // The new job is looking for a rider: the home counts it as active, and nothing is waiting for payment.
+    const text = home.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(text).toContain("1 Active deliveries");
+    expect(text).toContain("0 Waiting for payment");
+    expect(text).not.toContain("waiting for payment before a rider is sent");
     const { default: BusinessDeliveries } = await import("./business/[slug]/deliveries/page");
     const deliveryList = await render(BusinessDeliveries({ params: Promise.resolve({ slug }), searchParams: Promise.resolve({}) } as never));
     expect(deliveryList).toContain("Request a delivery");
