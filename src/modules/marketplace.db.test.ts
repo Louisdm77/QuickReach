@@ -174,6 +174,15 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect(shop?.products[0]?.price.amount_minor).toBe("250000");
   });
 
+  it("keeps printed gift-note capability on the selected branch", async () => {
+    const branchId = (await catalog.getShop(slug))!.branches[0]!.id;
+    expect((await catalog.getShop(slug))!.branches[0]!.supportsGiftNotes).toBe(false);
+    await catalog.setGiftNotesEnabled(branchOperator, orgId, branchId, true, "req");
+    expect((await catalog.getShop(slug))!.branches[0]!.supportsGiftNotes).toBe(true);
+    await catalog.setGiftNotesEnabled(owner, orgId, branchId, false, "req");
+    expect((await catalog.getShop(slug))!.branches[0]!.supportsGiftNotes).toBe(false);
+  });
+
   it("lets the owner assign and revoke branch staff accounts", async () => {
     const orgs = await import("@/modules/organizations/server");
     const staffUserId = await makeUser("teamstaff");
