@@ -92,7 +92,7 @@ export default async function BusinessOverviewPage({ params }: PageProps<"/busin
               </Link>
             )}
             {deliveries !== null && (
-              <Link href={base} className="block">
+              <Link href={`${base}/deliveries`} className="block">
                 <Card className="flex flex-row items-center justify-between gap-3">
                   <span><span className="block font-semibold">Delivery requests</span><span className="text-sm text-fg-muted">Unpaid or active business deliveries</span></span>
                   <span className="rounded-full bg-primary-soft px-3 py-1 font-bold tabular-nums text-primary">{activeDeliveries.length}</span>
