@@ -32,6 +32,8 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
     throw error;
   });
   const orders = await listShopOrders(actor, business.id);
+  const membership = actor.memberships.find((m) => m.organizationId === business.id);
+  const canOperateBranchOrders = Boolean(membership && membership.branchIds !== null && membership.branchIds.length > 0);
   // With several branches, each order says which branch makes it (the one nearest the customer).
   const multiBranch = business.branches.length > 1;
   const fresh = orders.filter((o) => o.stage === "awaiting_shop");
@@ -64,8 +66,10 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
         {fresh.map((o) => (
           <OrderCard key={o.reference} order={o} showBranch={multiBranch} highlight>
             <div className="grid gap-3 sm:grid-cols-2">
-              <AcceptOrderForm action={accept} reference={o.reference} prepTimes={PREP_TIMES} />
-              <RejectOrderForm action={reject} reference={o.reference} />
+              {canOperateBranchOrders ? <>
+                <AcceptOrderForm action={accept} reference={o.reference} prepTimes={PREP_TIMES} />
+                <RejectOrderForm action={reject} reference={o.reference} />
+              </> : <p className="text-sm text-fg-muted sm:col-span-2">Branch staff handle this order. You can monitor its progress here.</p>}
             </div>
           </OrderCard>
         ))}
@@ -77,8 +81,10 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
             {o.acceptedAt && o.prepMinutes !== null && (
               <p className="text-sm text-fg-muted">You said it would be ready by {time.format(new Date(o.acceptedAt.getTime() + o.prepMinutes * 60_000))}.</p>
             )}
-            <ActionButton action={ready} hidden={{ reference: o.reference }} label={o.fulfillmentMethod === "pickup" ? "Ready for collection" : "Ready for pickup: send a rider"} pendingLabel={o.fulfillmentMethod === "pickup" ? "Updating order..." : "Sending a rider..."} />
-            <RejectOrderForm action={reject} reference={o.reference} />
+            {canOperateBranchOrders ? <>
+              <ActionButton action={ready} hidden={{ reference: o.reference }} label={o.fulfillmentMethod === "pickup" ? "Ready for collection" : "Ready for pickup: send a rider"} pendingLabel={o.fulfillmentMethod === "pickup" ? "Updating order..." : "Sending a rider..."} />
+              <RejectOrderForm action={reject} reference={o.reference} />
+            </> : <p className="text-sm text-fg-muted">Branch staff handle this order. You can monitor its progress here.</p>}
           </OrderCard>
         ))}
       </Section>
@@ -86,7 +92,7 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
       <Section title="With a rider" count={moving.length} empty="No orders with riders.">
         {moving.map((o) => (
           <OrderCard key={o.reference} order={o} showBranch={multiBranch}>
-            {o.stage === "ready_for_pickup" && <ActionButton action={collected} hidden={{ reference: o.reference }} label="Mark as collected" pendingLabel="Completing order..." />}
+            {o.stage === "ready_for_pickup" && (canOperateBranchOrders ? <ActionButton action={collected} hidden={{ reference: o.reference }} label="Mark as collected" pendingLabel="Completing order..." /> : <p className="text-sm text-fg-muted">The assigned branch confirms collection.</p>)}
             {o.deliveryReference && (
               <Link className="text-sm font-semibold text-primary" href={`/business/${business.slug}/deliveries/${o.deliveryReference}`}>
                 See the delivery and the rider →

@@ -84,9 +84,9 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         )}
         {order.stage === "ready_for_pickup" && <Alert tone="success" title="Your order is ready for collection">Collect your order from {order.dropoff}. No rider is coming; please visit the branch.</Alert>}
         {order.fulfillmentMethod === "pickup" && order.stage === "preparing" && <Alert tone="info">You chose pickup. We will let you know when your order is ready at the branch.</Alert>}
-        {order.stage === "rider_to_shop" && order.riderOnWayAt && !order.riderAtPickup && <Alert tone="info">Your rider has confirmed they are on the way to the pickup.</Alert>}
-        {order.riderAtPickup && <Alert tone="success" title="Your rider has arrived at the pickup">They are collecting your order now.</Alert>}
-        {order.stage === "rider_to_shop" && !order.riderAtPickup && order.riderReassignmentAvailable && (
+        {order.stage === "rider_to_shop" && order.riderOnWayAt && <Alert tone="info">Your rider has confirmed they are on the way to the pickup.</Alert>}
+        {order.stage === "rider_arrived" && <Alert tone="success" title="Your rider has arrived at the pickup">They are collecting your order now.</Alert>}
+        {["rider_assigned", "rider_to_shop"].includes(order.stage) && !order.riderAtPickup && order.riderReassignmentAvailable && (
           <div className="flex flex-col gap-2">
             <Alert tone="warning" title="Rider taking too long?">If the rider has not reached the pickup, you can ask us to find someone else. This option is available after 10 minutes and before the package is collected.</Alert>
             <ActionButton action={requestRiderReassignmentAction} hidden={{ reference: order.deliveryReference ?? "" }} label="Find another rider" pendingLabel="Finding another rider..." variant="secondary" />
@@ -104,7 +104,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         )}
         {order.stage === "awaiting_shop" && <p className="text-sm text-fg-muted">We&apos;ve told {order.shopName}. You&apos;ll see here when they accept.</p>}
         {order.deliveryCode && <CodeBox label="Your delivery code" hint="Give it to the rider only once you have your order" code={order.deliveryCode} />}
-        {order.trackingToken && ["rider_to_shop", "on_the_way"].includes(order.stage) && (
+        {order.trackingToken && ["rider_assigned", "rider_to_shop", "rider_arrived", "picked_up", "on_the_way"].includes(order.stage) && (
           <Link href={`/t/${order.trackingToken}`} className={buttonClasses("primary", true)}>
             See the rider on the map
           </Link>
@@ -120,7 +120,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         )}
       </Card>
 
-      {order.deliveryReference && ["rider_to_shop", "on_the_way", "rider_waiting", "returning"].includes(order.stage) && (
+      {order.deliveryReference && ["rider_assigned", "rider_to_shop", "rider_arrived", "picked_up", "on_the_way", "rider_waiting", "returning"].includes(order.stage) && (
         <>
           <DeliveryChat reference={order.deliveryReference} />
           <DeliveryVoiceCall reference={order.deliveryReference} />
