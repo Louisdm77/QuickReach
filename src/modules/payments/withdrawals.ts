@@ -88,10 +88,35 @@ async function balanceOf(sql: ReturnType<typeof db> | Tx, info: OwnerRow, lock: 
         select b.balance_minor as balance from finance.account_balances b join finance.ledger_accounts l on l.id = b.account_id
         where l.owner_type = ${a.ownerType} and l.owner_id = ${a.ownerId} and l.purpose = ${a.purpose} and l.currency = ${info.currency}`;
   const owed = -(rows[0]?.balance ?? 0n); // a liability: what is owed is the opposite of its balance
-  if (a.ownerType === "driver" && a.ownerId && a.purpose === "earnings_payable") {
-    return owed - await pendingRiderEarnings(sql, a.ownerId, info.currency);
+  const available = owed - await settling(sql, info);
+  return available > 0n ? available : 0n;
+}
+
+/**
+ * Earnings still inside their 24-hour settlement period, which can't be
+ * withdrawn yet: a rider's delivery pay, and a business's or branch's
+ * order sales (from when the order was delivered).
+ */
+async function settling(sql: ReturnType<typeof db> | Tx, info: OwnerRow): Promise<bigint> {
+  const a = info.account;
+  if (!a.ownerId) return 0n;
+  if (a.ownerType === "driver" && a.purpose === "earnings_payable") return pendingRiderEarnings(sql, a.ownerId, info.currency);
+  if ((a.ownerType === "organization" || a.ownerType === "branch") && a.purpose === "sales_payable") {
+    const [row] = await sql<{ amount: bigint }[]>`
+      select coalesce(sum(-e.amount_minor), 0)::bigint as amount
+      from finance.ledger_journals j
+      join finance.ledger_entries e on e.journal_id = j.id
+      join finance.ledger_accounts l on l.id = e.account_id
+      where j.kind = 'order_fulfilled'
+        and j.occurred_at > now() - interval '24 hours'
+        and l.owner_type = ${a.ownerType}
+        and l.owner_id = ${a.ownerId}
+        and l.purpose = 'sales_payable'
+        and l.currency = ${info.currency}
+        and e.amount_minor < 0`;
+    return row?.amount ?? 0n;
   }
-  return owed;
+  return 0n;
 }
 
 // ---------------------------------------------------------------- banks
@@ -141,12 +166,38 @@ export async function savePayoutAccount(actor: Actor, owner: PayoutOwner, input:
 
   await withTransaction({ actorId: actor.userId, actorType: owner.kind === "driver" ? "driver" : "user", requestId }, async (tx) => {
     await tx`update finance.payout_accounts set is_default = false where ${ownedBy(tx, owner)} and is_default`;
-    const [saved] = await tx<{ id: string }[]>`
-      insert into finance.payout_accounts (owner_type, organization_id, driver_id, branch_id, provider, provider_recipient_code, bank_name, bank_code, account_last4, account_name, verified_at, is_default)
-      values (${owner.kind}, ${owner.kind === "organization" || owner.kind === "branch" ? owner.organizationId : null}, ${owner.kind === "driver" ? owner.driverId : null}, ${owner.kind === "branch" ? owner.branchId : null}, 'paystack',
-              ${recipient.recipientCode}, ${recipient.bankName || bank.name}, ${bank.code}, ${accountNumber.slice(-4)}, ${accountName}, now(), true)
-      on conflict (provider, provider_recipient_code) do update set is_default = true, verified_at = now()
-      returning id`;
+    // Paystack gives the same recipient code for the same bank account, and
+    // other owners (a branch and its business, say) may share that account.
+    // Only ever reuse this owner's own record; never touch anyone else's.
+    const [mine] = await tx<{ id: string }[]>`
+      select id from finance.payout_accounts
+      where ${ownedBy(tx, owner)} and provider = 'paystack' and provider_recipient_code = ${recipient.recipientCode}
+      for update`;
+    let saved: { id: string } | undefined;
+    if (mine) {
+      [saved] = await tx<{ id: string }[]>`
+        update finance.payout_accounts
+        set is_default = true, verified_at = now(), bank_name = ${recipient.bankName || bank.name}, bank_code = ${bank.code},
+            account_last4 = ${accountNumber.slice(-4)}, account_name = ${accountName}
+        where id = ${mine.id}
+        returning id`;
+    } else {
+      try {
+        [saved] = await tx<{ id: string }[]>`
+          insert into finance.payout_accounts (owner_type, organization_id, driver_id, branch_id, provider, provider_recipient_code, bank_name, bank_code, account_last4, account_name, verified_at, is_default)
+          values (${owner.kind}, ${owner.kind === "organization" || owner.kind === "branch" ? owner.organizationId : null}, ${owner.kind === "driver" ? owner.driverId : null}, ${owner.kind === "branch" ? owner.branchId : null}, 'paystack',
+                  ${recipient.recipientCode}, ${recipient.bankName || bank.name}, ${bank.code}, ${accountNumber.slice(-4)}, ${accountName}, now(), true)
+          returning id`;
+      } catch (error) {
+        // A database without migration 20261215220000 still has the old
+        // uniqueness rules (one owner per bank account; branches counted as the
+        // business). Say so plainly instead of failing with a generic error.
+        if ((error as { code?: string }).code === "23505") {
+          throw ConflictError("payout.account_conflict", "We couldn't save this bank account just now. Please try again in a few minutes.");
+        }
+        throw error;
+      }
+    }
     await recordAudit(tx, {
       actorId: actor.userId,
       organizationId: owner.kind === "organization" || owner.kind === "branch" ? owner.organizationId : null,
@@ -161,15 +212,33 @@ export async function savePayoutAccount(actor: Actor, owner: PayoutOwner, input:
 
 // ---------------------------------------------------------- withdrawals
 
-export type WithdrawalView = { id: string; at: Date; amount: MoneyDto; status: "processing" | "paid" | "failed" | "reversed"; to: string | null; note: string | null };
+export type WithdrawalView = {
+  id: string;
+  at: Date;
+  amount: MoneyDto;
+  status: "processing" | "paid" | "failed" | "reversed";
+  to: string | null;
+  note: string | null;
+  /** The branch it was withdrawn for, on the business-wide history only. */
+  branchName: string | null;
+};
 
+/**
+ * Withdrawal history. A branch sees only its own; the business-wide view
+ * (owner) lists every withdrawal of the business, each marked with its branch.
+ */
 export async function listWithdrawals(actor: Actor, owner: PayoutOwner, limit = 20): Promise<WithdrawalView[]> {
   authorizeOwner(actor, owner, "payments.view");
   const sql = db();
-  const rows = await sql<{ id: string; at: Date; amount: bigint; currency: string; status: string; bank: string | null; last4: string | null; note: string | null; provider: string }[]>`
-    select p.id, coalesce(p.completed_at, p.created_at) as at, p.amount_minor as amount, p.currency, p.status, a.bank_name as bank, a.account_last4 as last4, p.note, p.provider
-    from finance.payouts p left join finance.payout_accounts a on a.id = p.payout_account_id
-    where ${owner.kind === "driver" ? sql`p.driver_id = ${owner.driverId}` : sql`p.organization_id = ${owner.organizationId}`}
+  const rows = await sql<{ id: string; at: Date; amount: bigint; currency: string; status: string; bank: string | null; last4: string | null; note: string | null; provider: string; branch_name: string | null }[]>`
+    select p.id, coalesce(p.completed_at, p.created_at) as at, p.amount_minor as amount, p.currency, p.status, a.bank_name as bank, a.account_last4 as last4, p.note, p.provider,
+           b.name as branch_name
+    from finance.payouts p
+    left join finance.payout_accounts a on a.id = p.payout_account_id
+    left join org.vendor_branches b on b.id = p.branch_id
+    where ${owner.kind === "driver" ? sql`p.driver_id = ${owner.driverId}`
+      : owner.kind === "branch" ? sql`p.branch_id = ${owner.branchId} and p.organization_id = ${owner.organizationId}`
+        : sql`p.organization_id = ${owner.organizationId}`}
     order by p.created_at desc limit ${limit}`;
   return rows.map((r) => ({
     id: r.id,
@@ -178,6 +247,7 @@ export async function listWithdrawals(actor: Actor, owner: PayoutOwner, limit = 
     status: r.status === "pending" ? "processing" : (r.status as WithdrawalView["status"]),
     to: r.bank ? `${r.bank} ••••${r.last4}` : null,
     note: r.provider === "manual" ? r.note : null,
+    branchName: owner.kind === "organization" ? r.branch_name : null,
   }));
 }
 
@@ -189,7 +259,7 @@ export async function payoutSummary(actor: Actor, owner: PayoutOwner): Promise<{
   const [available, [pending], pendingSettlement] = await Promise.all([
     balanceOf(sql, info, false),
     sql<{ total: bigint }[]> `select coalesce(sum(amount_minor), 0)::bigint as total from finance.payouts where ${ownedBy(sql, owner)} and status in ('pending', 'processing')`,
-    owner.kind === "driver" ? pendingRiderEarnings(sql, owner.driverId, info.currency) : Promise.resolve(0n),
+    settling(sql, info),
   ]);
   return {
     available: toDto(money(available, info.currency)),

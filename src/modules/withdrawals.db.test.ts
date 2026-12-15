@@ -21,7 +21,8 @@ const fakeFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit
   if (u.includes("/bank?")) return json([{ name: "Test Bank", code: "058", active: true }, { name: "Closed Bank", code: "999", active: false }]);
   if (u.endsWith("/transferrecipient")) {
     const body = JSON.parse(String(init?.body)) as { account_number: string };
-    return json({ recipient_code: `RCP_${body.account_number}_${Math.floor(Math.random() * 1e6)}`, details: { bank_name: "Test Bank" } });
+    // Like Paystack: the same bank account always gets the same recipient code.
+    return json({ recipient_code: `RCP_${body.account_number}`, details: { bank_name: "Test Bank" } });
   }
   if (u.endsWith("/transfer")) {
     if (paystack.transferHangs) {
@@ -192,5 +193,130 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     await expect(payments.payoutSummary(staff, biz)).rejects.toThrow();
     await expect(payments.savePayoutAccount(staff, biz, { bankCode: "058", accountNumber: "0123456780" }, "req")).rejects.toThrow();
     await expect(payments.withdraw(rider, biz, 100_000n, "258369", "req")).rejects.toThrow();
+  });
+
+  describe("businesses with branches", () => {
+    let orgId: string;
+    let owner: Actor;
+    let branchA: string;
+    let branchB: string;
+    let managerA: Actor;
+    let managerB: Actor;
+    const ORDERS_HELD = { ownerType: "platform" as const, ownerId: null, purpose: "customer_orders_held", kind: "liability" as const };
+
+    /** A person with a real account, managing one branch. */
+    const branchManager = async (branchId: string): Promise<Actor> => {
+      const userId = crypto.randomUUID();
+      await sql`insert into auth.users (id, email, email_confirmed_at) values (${userId}, ${`bm-${userId.slice(0, 8)}@example.com`}, now())`;
+      return { userId, platformRoles: [], memberships: [{ organizationId: orgId, role: "branch_manager", branchIds: [branchId] }], driverId: null, customerId: null, mfaVerifiedAt: null };
+    };
+    /** Order sales credited to a branch, delivered `hoursAgo` hours ago. */
+    const branchSale = async (branchId: string, amountMinor: bigint, hoursAgo: number) => {
+      const { withTransaction } = await import("@/platform/db");
+      const { money } = await import("@/platform/money");
+      const { postJournal } = await import("@/modules/payments/ledger");
+      const orderId = crypto.randomUUID();
+      await withTransaction({ actorId: null, actorType: "system", requestId: "req" }, (tx) =>
+        postJournal(tx, {
+          kind: "order_fulfilled",
+          referenceType: "order",
+          referenceId: orderId,
+          idempotencyKey: `order_fulfilled:${orderId}`,
+          occurredAt: new Date(Date.now() - hoursAgo * 60 * 60 * 1000),
+          entries: [
+            { account: ORDERS_HELD, amount: money(amountMinor, "NGN") },
+            { account: payments.branchSalesAccount(branchId), amount: money(-amountMinor, "NGN") },
+          ],
+        }));
+    };
+
+    beforeAll(async () => {
+      // A fresh business with two branches, so runs never see each other's money.
+      const orgs = await import("@/modules/organizations/server");
+      const [city] = await sql<{ id: string }[]>`select id from geo.cities where slug = 'ibadan'`;
+      const ownerId = crypto.randomUUID();
+      await sql`insert into auth.users (id, email, email_confirmed_at) values (${ownerId}, ${`bo-${ownerId.slice(0, 8)}@example.com`}, now())`;
+      const { slug } = await orgs.registerBusiness(
+        ownerId,
+        { businessName: `Branch Pay ${ownerId.slice(0, 6)}`, vendorType: "restaurant", sellsOnMarketplace: true, usesLogistics: true, branchName: "Bodija", cityId: city!.id, line1: "2 Bodija Estate", area: "Bodija", landmark: "Near the gate", phone: "+2348031230010", latitude: 7.4353, longitude: 3.9153, accuracyM: null },
+        "req",
+      );
+      const [org] = await sql<{ id: string; branch: string }[]>`
+        select o.id, (select id from org.vendor_branches b where b.organization_id = o.id limit 1) as branch from org.organizations o where o.slug = ${slug}`;
+      orgId = org!.id;
+      branchA = org!.branch;
+      const [second] = await sql<{ id: string }[]>`
+        insert into org.vendor_branches (organization_id, vendor_id, name, code, address_id, point, city_id, phone_e164)
+        select organization_id, vendor_id, 'Dugbe', 'dugbe', address_id, point, city_id, phone_e164 from org.vendor_branches where id = ${branchA}
+        returning id`;
+      branchB = second!.id;
+      owner = { userId: ownerId, platformRoles: [], memberships: [{ organizationId: orgId, role: "owner", branchIds: null }], driverId: null, customerId: null, mfaVerifiedAt: null };
+      managerA = await branchManager(branchA);
+      managerB = await branchManager(branchB);
+      await payments.saveWithdrawalPin(managerA, "135791", null, "req_pin_a");
+      await payments.saveWithdrawalPin(managerB, "246802", null, "req_pin_b");
+    });
+
+    it("saves a bank account that a rider, the business and a branch all share, each as its own record", async () => {
+      const shared = `01${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
+      // Paystack gives all three the same recipient code for the same account.
+      await payments.savePayoutAccount(rider, me(), { bankCode: "058", accountNumber: shared }, "req");
+      await payments.savePayoutAccount(owner, { kind: "organization", organizationId: orgId }, { bankCode: "058", accountNumber: shared }, "req");
+      await payments.savePayoutAccount(managerA, { kind: "branch", organizationId: orgId, branchId: branchA }, { bankCode: "058", accountNumber: shared }, "req");
+
+      const rows = await sql<{ owner_type: string; driver_id: string | null; branch_id: string | null }[]>`
+        select owner_type, driver_id, branch_id from finance.payout_accounts where provider_recipient_code = ${`RCP_${shared}`} order by owner_type`;
+      expect(rows.map((r) => r.owner_type)).toEqual(["branch", "driver", "organization"]);
+      expect(rows.find((r) => r.owner_type === "driver")!.driver_id).toBe(rider.driverId);
+      expect(rows.find((r) => r.owner_type === "branch")!.branch_id).toBe(branchA);
+      // Each owner sees its own saved account after a fresh read (a refresh).
+      expect((await payments.getPayoutAccount(owner, { kind: "organization", organizationId: orgId }))?.last4).toBe(shared.slice(-4));
+      expect((await payments.getPayoutAccount(managerA, { kind: "branch", organizationId: orgId, branchId: branchA }))?.last4).toBe(shared.slice(-4));
+      expect((await payments.getPayoutAccount(rider, me()))?.last4).toBe(shared.slice(-4));
+      // Saving it again reuses the owner's own record instead of adding another.
+      await payments.savePayoutAccount(managerA, { kind: "branch", organizationId: orgId, branchId: branchA }, { bankCode: "058", accountNumber: shared }, "req");
+      const [mine] = await sql<{ n: number }[]>`select count(*)::int as n from finance.payout_accounts where branch_id = ${branchA}`;
+      expect(mine?.n).toBe(1);
+    });
+
+    it("keeps branch sales from the last 24 hours out of the withdrawable balance", async () => {
+      await branchSale(branchA, 300_000n, 25); // settled
+      await branchSale(branchA, 200_000n, 1); // still settling
+      const summary = await payments.payoutSummary(managerA, { kind: "branch", organizationId: orgId, branchId: branchA });
+      expect(summary.available.amount_minor).toBe("300000");
+      expect(summary.pendingSettlement.amount_minor).toBe("200000");
+      await expect(payments.withdraw(managerA, { kind: "branch", organizationId: orgId, branchId: branchA }, 400_000n, "135791", "req"))
+        .rejects.toMatchObject({ code: "payout.more_than_balance" });
+    });
+
+    it("lets each branch manager withdraw only for their branch, shows each branch only its own history, and keeps the owner from withdrawing branch money", async () => {
+      const a = { kind: "branch" as const, organizationId: orgId, branchId: branchA };
+      const b = { kind: "branch" as const, organizationId: orgId, branchId: branchB };
+      await branchSale(branchB, 150_000n, 30);
+      await payments.savePayoutAccount(managerB, b, { bankCode: "058", accountNumber: "0123456722" }, "req");
+
+      // The owner can see a branch's balance but cannot withdraw it.
+      expect((await payments.payoutSummary(owner, a)).available.amount_minor).toBe("300000");
+      await expect(payments.withdraw(owner, a, 100_000n, "135791", "req")).rejects.toThrow();
+      // A manager cannot reach another branch.
+      await expect(payments.withdraw(managerA, b, 100_000n, "135791", "req")).rejects.toThrow();
+      await expect(payments.listWithdrawals(managerA, b)).rejects.toThrow();
+
+      expect(await payments.withdraw(managerA, a, 300_000n, "135791", "req")).toBe("processing");
+      expect(await payments.withdraw(managerB, b, 150_000n, "246802", "req")).toBe("processing");
+
+      const historyA = await payments.listWithdrawals(managerA, a);
+      expect(historyA.map((w) => w.amount.amount_minor)).toEqual(["300000"]);
+      expect(historyA[0]!.branchName).toBeNull();
+      const historyB = await payments.listWithdrawals(managerB, b);
+      expect(historyB.map((w) => w.amount.amount_minor)).toEqual(["150000"]);
+      // The owner sees every withdrawal of the business, marked with its branch.
+      const all = await payments.listWithdrawals(owner, { kind: "organization", organizationId: orgId });
+      expect(all.filter((w) => w.branchName !== null).map((w) => w.amount.amount_minor).sort()).toEqual(["150000", "300000"]);
+      // The audit trail records who started each withdrawal.
+      const started = await sql<{ actor_id: string }[]>`
+        select actor_id from platform.audit_log where action = 'payout.withdrawal_started' and actor_id in (${managerA.userId}, ${managerB.userId})`;
+      expect(started).toHaveLength(2);
+    });
   });
 });

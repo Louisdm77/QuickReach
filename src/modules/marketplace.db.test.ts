@@ -424,6 +424,22 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
 
     await payments.saveWithdrawalPin(managerActor, "258369", null, "req_pin");
     await payments.savePayoutAccount(managerActor, branchOwner, { bankCode: "044", accountNumber: "1234567890" }, "req_bank");
+
+    // Just delivered: the sale is settling for 24 hours and can't be withdrawn yet.
+    const settlingNow = await payments.payoutSummary(managerActor, branchOwner);
+    expect(settlingNow).toMatchObject({ available: { amount_minor: "0" }, pendingSettlement: { amount_minor: "500000" } });
+    await expect(payments.withdraw(managerActor, branchOwner, 100_000n, "258369", "req_settling")).rejects.toThrow(/24-hour settlement/);
+    // A day passes (test only: the ledger is append-only, so step around that rule here).
+    await sql.begin(async (tx) => {
+      await tx`set local session_replication_role = replica`;
+      await tx`
+        update finance.ledger_journals j set occurred_at = j.occurred_at - interval '25 hours'
+        where j.kind = 'order_fulfilled' and exists (
+          select 1 from finance.ledger_entries e join finance.ledger_accounts a on a.id = e.account_id
+          where e.journal_id = j.id and a.owner_type = 'branch' and a.owner_id = ${branch!.id})`;
+    });
+    expect((await payments.payoutSummary(managerActor, branchOwner)).available.amount_minor).toBe("500000");
+
     await expect(payments.withdraw(owner, branchOwner, 100_000n, "258369", "req_owner_branch_withdraw")).rejects.toThrow();
 
     // Staff cannot withdraw until the owner explicitly grants that permission.
