@@ -343,12 +343,19 @@ export async function listShops(
 
   const rows = await sql<{
     id: string; slug: string; name: string; kind: string; area: string | null;
-    city: string; city_id: string; n: number; image: string | null; distance_m: number | null;
+    city: string; city_id: string; n: number; image: string | null; open_now: boolean; distance_m: number | null;
   }[]>`
     select o.id, o.slug::text as slug, o.display_name as name, t.name as kind, a.area, c.name as city, c.id as city_id,
            (select count(*)::int from catalog.products p where p.organization_id = o.id and p.status = 'active') as n,
            (select i.storage_path from catalog.product_images i join catalog.products p on p.id = i.product_id
              where p.organization_id = o.id and p.status = 'active' order by p.created_at limit 1) as image,
+           exists (
+             select 1 from org.shop_hours h
+             where h.organization_id = o.id
+               and h.weekday = extract(dow from timezone('Africa/Lagos', now()))::int
+               and timezone('Africa/Lagos', now())::time >= h.opens_at
+               and timezone('Africa/Lagos', now())::time < h.closes_at
+           ) as open_now,
            case when ${hasLocation}
              then extensions.st_distance(
                b.point::extensions.geography,
@@ -386,7 +393,7 @@ export async function listShops(
              where p.organization_id = o.id and p.status = 'active' and p.name ilike ${q}
            ))
       and exists (select 1 from catalog.products p where p.organization_id = o.id and p.status = 'active')
-    order by distance_m nulls last, o.display_name, o.id
+    order by open_now desc, distance_m nulls last, o.display_name, o.id
     limit ${pageSize} offset ${offset}`;
   const hours = await readHours(sql, rows.map((r) => r.id));
   const now = new Date();
@@ -395,7 +402,7 @@ export async function listShops(
     return {
       id: r.id, slug: r.slug, name: r.name, kind: r.kind, area: r.area, city: r.city, cityId: r.city_id,
       productCount: r.n, imageUrl: productImageUrl(r.image),
-      openNow: isOpenAt(h, now), opensNext: nextOpening(h, now),
+      openNow: r.open_now, opensNext: nextOpening(h, now),
       distanceKm: r.distance_m === null ? null : Math.round((r.distance_m / 1000) * 10) / 10,
     };
   });
