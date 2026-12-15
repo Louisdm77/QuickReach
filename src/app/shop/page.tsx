@@ -21,18 +21,38 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
   const wanted = typeof query.city === "string" ? query.city : "";
   const city = cities.find((c) => c.id === wanted) ?? cities[0] ?? null;
   const search = typeof query.q === "string" ? query.q.slice(0, 60) : "";
-  const [shops, profile, home, pushKey] = await Promise.all([
-    city ? listShops(city.id, search || null) : Promise.resolve([]),
+  const [profile, home, pushKey] = await Promise.all([
     getProfile(actor.userId),
     getMyAddress(actor),
     pushPublicKey().catch(() => null),
   ]);
+  const rawPage = typeof query.page === "string" ? Number(query.page) : 1;
+  const requestedPage = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+  const directory = city
+    ? await listShops(city.id, search || null, {
+        page: requestedPage,
+        ...(home && home.city === city.name
+          ? { latitude: home.latitude, longitude: home.longitude }
+          : {}),
+      })
+    : { shops: [], total: 0, page: 1, pageSize: 24 };
+  const shops = directory.shops;
   const firstName = profile?.displayName.split(" ")[0] ?? "";
   const kinds = [...new Set(shops.map((s) => s.kind))].slice(0, 8);
   const openShops = shops.filter((s) => s.openNow);
   const closedShops = shops.filter((s) => !s.openNow);
   const cityParam = city ? `city=${encodeURIComponent(city.id)}` : "";
   const categoryHref = (kind: string): Route => `/shop?${cityParam}${cityParam ? "&" : ""}q=${encodeURIComponent(kind)}` as Route;
+  const pageHref = (page: number): Route => {
+    const params = new URLSearchParams();
+    if (city) params.set("city", city.id);
+    if (search) params.set("q", search);
+    params.set("page", String(page));
+    return `/shop?${params.toString()}` as Route;
+  };
+  const firstResult = directory.total === 0 ? 0 : (directory.page - 1) * directory.pageSize + 1;
+  const lastResult = Math.min(directory.page * directory.pageSize, directory.total);
+  const totalPages = Math.max(1, Math.ceil(directory.total / directory.pageSize));
 
   return (
     <>
@@ -124,7 +144,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.14em] text-primary">{city?.name ?? "Your area"}</p>
             <h2 className="text-2xl font-extrabold">{search ? `Results for “${search}”` : "Discover stores"}</h2>
-            <p className="mt-1 text-sm text-fg-muted">Verified local businesses and products</p>
+            <p className="mt-1 text-sm text-fg-muted">Showing ${firstResult}–${lastResult} of ${directory.total} stores{home && city?.name === home.city ? " · Nearest first" : ""}</p>
           </div>
           {search && <Link href={`/shop${cityParam ? `?${cityParam}` : ""}` as Route} className="text-sm font-bold text-primary">Clear search</Link>}
         </div>
@@ -153,6 +173,17 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
             </ul>
           </div>
         )}
+        {totalPages > 1 && (
+          <nav aria-label="Store pages" className="flex items-center justify-between gap-3 border-t border-border pt-4">
+            {directory.page > 1
+              ? <Link href={pageHref(directory.page - 1)} className="min-h-11 rounded-full border border-border px-4 py-2 text-sm font-bold">← Previous</Link>
+              : <span />}
+            <span className="text-sm text-fg-muted">Page {directory.page} of {totalPages}</span>
+            {directory.page < totalPages
+              ? <Link href={pageHref(directory.page + 1)} className="min-h-11 rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-fg">Next →</Link>
+              : <span />}
+          </nav>
+        )}
       </section>
     </>
   );
@@ -179,7 +210,7 @@ function ShopCard({ shop, index }: { shop: Awaited<ReturnType<typeof listShops>>
           <span className="text-base font-bold">{shop.name}</span>
           <span className="text-sm text-fg-muted">{shop.kind}{shop.area ? ` · ${shop.area}` : ""}</span>
           <div className="mt-1 flex items-center justify-between gap-2 border-t border-border pt-2 text-xs text-fg-muted">
-            <span>{shop.productCount} {shop.productCount === 1 ? "product" : "products"}</span>
+            <span>{shop.productCount} {shop.productCount === 1 ? "product" : "products"}{shop.distanceKm !== null ? ` · ${shop.distanceKm} km away` : ""}</span>
             <span className={shop.openNow ? "font-semibold text-success" : "font-semibold"}>{shop.openNow ? "Order now" : shop.opensNext ? `Opens ${shop.opensNext}` : "View store"}</span>
           </div>
         </div>
