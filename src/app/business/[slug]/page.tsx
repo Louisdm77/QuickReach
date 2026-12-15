@@ -14,10 +14,6 @@ export const metadata: Metadata = { title: "Business overview" };
 
 const MOVING_ORDERS = ["ready_for_pickup", "finding_rider", "rider_assigned", "rider_to_shop", "rider_arrived", "picked_up", "on_the_way", "rider_waiting", "returning"];
 
-function lagosDate(value: Date): string {
-  return value.toLocaleDateString("en-CA", { timeZone: "Africa/Lagos" });
-}
-
 /** A read-only operating snapshot. All counts and figures come from existing authorised services. */
 export default async function BusinessOverviewPage({ params }: PageProps<"/business/[slug]">) {
   const { slug } = await params;
