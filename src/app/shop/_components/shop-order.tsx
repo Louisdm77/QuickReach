@@ -138,7 +138,7 @@ export function ShopOrder({
     quoted.values?.items === items &&
     quoted.values?.fulfillmentMethod === fulfillmentMethod &&
     quoted.values?.isGift === (isGift ? "true" : "") &&
-    quoted.values?.giftNote === (giftNote ?? v?.giftNote ?? "") &&
+    (!isGift || quoted.values?.giftNote === (giftNote ?? v?.giftNote ?? "")) &&
     quoted.values?.latitude === currentLatitude &&
     quoted.values?.longitude === currentLongitude &&
     !branchChanged
