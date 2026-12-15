@@ -291,3 +291,125 @@ export async function getRiderJob(actor: Actor, reference: string): Promise<Ride
     rating: review[0] ? { stars: review[0].rating, comment: review[0].comment } : null,
   };
 }
+
+/** One week (Monday to Sunday, Lagos time) of a rider's money, read from the ledger. */
+export type RiderStatement = {
+  currency: string;
+  /** Monday of the week, as YYYY-MM-DD. */
+  week: string;
+  weekStart: Date;
+  weekEnd: Date;
+  /** The Monday before and after, or null when there is nothing to go to (before joining, or the future). */
+  previousWeek: string | null;
+  nextWeek: string | null;
+  isCurrentWeek: boolean;
+  /** What Deliverr owed the rider at the start and end of the week (or now, for the current week). Includes pay still settling. */
+  openingBalance: MoneyDto;
+  closingBalance: MoneyDto;
+  earned: MoneyDto;
+  paidJobs: number;
+  withdrawn: MoneyDto;
+  /** Withdrawals that failed or were reversed, put back on the balance this week. */
+  returned: MoneyDto;
+  /** Anything else on the account (for example a correction by Deliverr), plus or minus. */
+  other: MoneyDto;
+  days: { day: Date; pay: MoneyDto; jobs: number }[];
+  withdrawals: { at: Date; amount: MoneyDto; status: "processing" | "paid" | "failed" | "reversed"; to: string | null }[];
+};
+
+const MONDAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * A rider's statement for the week containing `week` (any YYYY-MM-DD; it is
+ * moved to that week's Monday). Defaults to this week. Opening balance plus
+ * the week's movements always equals the closing balance.
+ */
+export async function getRiderStatement(actor: Actor, week?: string): Promise<RiderStatement> {
+  authorize(actor, "driver.earnings.view");
+  const driverId = actor.driverId;
+  if (!driverId) throw ForbiddenError("rider.not_a_rider");
+  const sql = db();
+  const asked = week && MONDAY.test(week) && !Number.isNaN(Date.parse(`${week}T00:00:00Z`)) ? week : null;
+
+  const [w] = await sql<{ week: string; start: Date; end: Date; now_week: string; joined_week: string; currency: string }[]>`
+    with t as (
+      select date_trunc('week', coalesce(${asked}::date, (now() at time zone 'Africa/Lagos')::date))::date as monday,
+             date_trunc('week', (now() at time zone 'Africa/Lagos')::date)::date as now_monday
+    )
+    select to_char(least(t.monday, t.now_monday), 'YYYY-MM-DD') as week,
+           (least(t.monday, t.now_monday)::timestamp at time zone 'Africa/Lagos') as start,
+           ((least(t.monday, t.now_monday) + 7)::timestamp at time zone 'Africa/Lagos') as end,
+           to_char(t.now_monday, 'YYYY-MM-DD') as now_week,
+           to_char(date_trunc('week', (d.created_at at time zone 'Africa/Lagos')::date)::date, 'YYYY-MM-DD') as joined_week,
+           co.currency_code as currency
+    from t, fleet.drivers d
+    join geo.cities c on c.id = d.home_city_id join geo.regions r on r.id = c.region_id join geo.countries co on co.code = r.country_code
+    where d.id = ${driverId}`;
+  if (!w) throw NotFoundError("rider");
+  const currency = w.currency as CurrencyCode;
+  const m = (minor: bigint | null | undefined) => toDto(money(minor ?? 0n, currency));
+  const isCurrentWeek = w.week === w.now_week;
+  // The ledger stores the rider's balance as a credit (negative amount) on their earnings account.
+  const account = sql`(select a.id from finance.ledger_accounts a where a.owner_type = 'driver' and a.owner_id = ${driverId} and a.purpose = 'earnings_payable')`;
+
+  const [sums, days, payouts] = await Promise.all([
+    sql<{ opening: bigint; earned: bigint; jobs: number; withdrawn: bigint; returned: bigint; other: bigint; closing: bigint }[]>`
+      select coalesce(sum(-e.amount_minor) filter (where j.occurred_at < ${w.start}), 0)::bigint as opening,
+             coalesce(sum(-e.amount_minor) filter (where j.occurred_at >= ${w.start} and j.occurred_at < ${w.end} and j.kind = 'rider_earning'), 0)::bigint as earned,
+             count(*) filter (where j.occurred_at >= ${w.start} and j.occurred_at < ${w.end} and j.kind = 'rider_earning' and e.amount_minor < 0)::int as jobs,
+             coalesce(sum(e.amount_minor) filter (where j.occurred_at >= ${w.start} and j.occurred_at < ${w.end} and j.kind = 'rider_payout'), 0)::bigint as withdrawn,
+             coalesce(sum(-e.amount_minor) filter (where j.occurred_at >= ${w.start} and j.occurred_at < ${w.end} and j.kind = 'payout_reversal'), 0)::bigint as returned,
+             coalesce(sum(-e.amount_minor) filter (where j.occurred_at >= ${w.start} and j.occurred_at < ${w.end} and j.kind not in ('rider_earning', 'rider_payout', 'payout_reversal')), 0)::bigint as other,
+             coalesce(sum(-e.amount_minor) filter (where j.occurred_at < ${w.end}), 0)::bigint as closing
+      from finance.ledger_entries e
+      join finance.ledger_journals j on j.id = e.journal_id
+      where e.account_id in ${account}`,
+    sql<{ day: Date; pay: bigint; jobs: number }[]>`
+      with days as (
+        select (d::date::timestamp at time zone 'Africa/Lagos') as day
+        from generate_series(${w.week}::date, ${w.week}::date + 6, interval '1 day') d
+      )
+      select days.day, coalesce(sum(-e.amount_minor), 0)::bigint as pay, count(e.id)::int as jobs
+      from days
+      left join finance.ledger_journals j on j.kind = 'rider_earning' and j.occurred_at >= days.day and j.occurred_at < days.day + interval '1 day'
+      left join finance.ledger_entries e on e.journal_id = j.id and e.amount_minor < 0 and e.account_id in ${account}
+      group by days.day order by days.day`,
+    sql<{ at: Date; amount: bigint; status: string; bank: string | null; last4: string | null }[]>`
+      select p.created_at as at, p.amount_minor as amount, p.status, a.bank_name as bank, a.account_last4 as last4
+      from finance.payouts p
+      left join finance.payout_accounts a on a.id = p.payout_account_id
+      where p.driver_id = ${driverId} and p.created_at >= ${w.start} and p.created_at < ${w.end}
+      order by p.created_at`,
+  ]);
+
+  const s = sums[0];
+  const shift = (monday: string, by: number) => {
+    const d = new Date(`${monday}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + by);
+    return d.toISOString().slice(0, 10);
+  };
+  const previous = shift(w.week, -7);
+  return {
+    currency,
+    week: w.week,
+    weekStart: w.start,
+    weekEnd: w.end,
+    previousWeek: previous >= w.joined_week ? previous : null,
+    nextWeek: isCurrentWeek ? null : shift(w.week, 7),
+    isCurrentWeek,
+    openingBalance: m(s?.opening),
+    closingBalance: m(s?.closing),
+    earned: m(s?.earned),
+    paidJobs: s?.jobs ?? 0,
+    withdrawn: m(s?.withdrawn),
+    returned: m(s?.returned),
+    other: m(s?.other),
+    days: days.map((d) => ({ day: d.day, pay: m(d.pay), jobs: d.jobs })),
+    withdrawals: payouts.map((p) => ({
+      at: p.at,
+      amount: m(p.amount),
+      status: p.status === "pending" ? "processing" : (p.status as "paid" | "failed" | "reversed"),
+      to: p.bank ? `${p.bank} ••••${p.last4}` : null,
+    })),
+  };
+}

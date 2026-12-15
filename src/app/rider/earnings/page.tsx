@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getActor, requireSession } from "@/modules/identity/server";
 import { getRiderStats, listRiderJobPay } from "@/modules/logistics/server";
@@ -33,6 +34,10 @@ export default async function RiderEarningsPage() {
         <Period label="This week" pay={stats.week.pay} jobs={stats.week.jobs} />
         <Period label="This month" pay={stats.month.pay} jobs={stats.month.jobs} />
       </div>
+      <Link href="/rider/statement" className="flex items-center justify-between rounded-[var(--radius-lg)] border border-border bg-bg px-4 py-3 text-sm font-bold">
+        <span>Weekly statement</span>
+        <span className="text-primary" aria-hidden>→</span>
+      </Link>
 
       <section aria-labelledby="week-h" className="flex flex-col gap-2 rounded-[var(--radius-lg)] border border-border bg-bg p-4">
         <h2 id="week-h" className="text-sm font-semibold">Last 7 days</h2>

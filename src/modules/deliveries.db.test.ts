@@ -521,6 +521,25 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     expect(after.payouts).toHaveLength(0);
     await expect(payments.getRiderEarnings(owner)).rejects.toThrow();
 
+    // A day passes (test only: the ledger is append-only, so step around that rule here), then the rider is paid out.
+    await sql.begin(async (tx) => {
+      await tx`set local session_replication_role = replica`;
+      await tx`
+        update finance.ledger_journals j set occurred_at = j.occurred_at - interval '25 hours'
+        where j.kind = 'rider_earning' and exists (
+          select 1 from finance.ledger_entries e join finance.ledger_accounts a on a.id = e.account_id
+          where e.journal_id = j.id and a.owner_type = 'driver' and a.owner_id = ${rider.driverId!})`;
+    });
+    await payments.recordManualRiderPayout(admin, rider.driverId!, row!.pay, "GTB transfer", "req");
+    // The weekly statement adds up: start + earned - withdrawn + put back + corrections = end, and the withdrawal is listed.
+    const week = await logistics.getRiderStatement(rider);
+    const n = (m: { amount_minor: string }) => BigInt(m.amount_minor);
+    expect(n(week.openingBalance) + n(week.earned) - n(week.withdrawn) + n(week.returned) + n(week.other)).toBe(n(week.closingBalance));
+    expect(n(week.withdrawn)).toBe(row!.pay);
+    expect(week.closingBalance.amount_minor).toBe("0");
+    expect(week.withdrawals).toHaveLength(1);
+    expect(week.withdrawals[0]).toMatchObject({ status: "paid" });
+
     // Every journal balances (the database would refuse otherwise), and the rider's account nets to zero.
     const [ledger] = await sql<{ n: number }[]>`
       select count(*)::int as n from finance.ledger_journals where reference_id in (
@@ -625,6 +644,27 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     expect(jobs[0]!.outcome).toBe("delivered");
     await expect(logistics.getRiderStats(owner)).rejects.toThrow();
     await expect(logistics.listRiderJobPay(owner)).rejects.toThrow();
+
+    // This week's statement: one paid job, nothing before it, nothing withdrawn.
+    const statement = await logistics.getRiderStatement(rider);
+    expect(statement.isCurrentWeek).toBe(true);
+    expect(statement.earned).toEqual(history[1]!.pay);
+    expect(statement.paidJobs).toBe(1);
+    expect(statement.openingBalance.amount_minor).toBe("0");
+    expect(statement.closingBalance).toEqual(history[1]!.pay);
+    expect(statement.withdrawals).toEqual([]);
+    expect(statement.days).toHaveLength(7);
+    expect(statement.days.reduce((n, d) => n + d.jobs, 0)).toBe(1);
+    expect(statement.previousWeek).toBeNull(); // joined this week
+    expect(statement.nextWeek).toBeNull();
+    // Odd or future weeks fall back to this week.
+    expect((await logistics.getRiderStatement(rider, "not-a-date")).week).toBe(statement.week);
+    expect((await logistics.getRiderStatement(rider, "2999-01-04")).week).toBe(statement.week);
+    const lastWeek = await logistics.getRiderStatement(rider, new Date(Date.parse(`${statement.week}T00:00:00Z`) - 3 * 86_400_000).toISOString().slice(0, 10));
+    expect(lastWeek.isCurrentWeek).toBe(false);
+    expect(lastWeek.nextWeek).toBe(statement.week);
+    expect(lastWeek.paidJobs).toBe(0);
+    await expect(logistics.getRiderStatement(owner)).rejects.toThrow();
 
     // One job's details: route, what happened in order, and the fee split.
     const detail = await logistics.getRiderJob(rider, kept);
