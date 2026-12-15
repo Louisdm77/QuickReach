@@ -102,6 +102,9 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     for (const n of ["0000000429", "0000000500", "0000000999"]) {
       await expect(payments.savePayoutAccount(rider, me(), { bankCode: "058", accountNumber: n }, "req")).rejects.toThrow(/couldn't check this account with the bank just now/);
     }
+    // Paystack's own error (which is logged) never carries the full account number.
+    const { resolveAccount } = await import("@/platform/paystack");
+    await expect(resolveAccount("0000000429", "058")).rejects.toThrow(/account_number=\*{6}0429/);
     const saved = await payments.savePayoutAccount(rider, me(), { bankCode: "058", accountNumber: "0123456789" }, "req");
     expect(saved).toEqual({ bankName: "Test Bank", last4: "6789", accountName: "ADE RIDER OKONKWO" });
     const stored = await sql`select 1 from finance.payout_accounts where account_last4 = '6789' and provider_recipient_code like 'RCP_%'`;
