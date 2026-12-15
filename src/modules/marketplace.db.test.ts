@@ -182,7 +182,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect(byArea.shops.map((s) => s.slug)).toContain(slug);
 
     const outOfRange = await catalog.listShops(ibadanId, null, { page: 999 });
-    expect(outOfRange.page).toBe(1);
+    expect(outOfRange.page).toBe(Math.max(1, Math.ceil(outOfRange.total / outOfRange.pageSize)));
     const shop = await catalog.getShop(slug);
     expect(shop?.open).toBe(true);
     expect(shop?.products[0]?.price.amount_minor).toBe("250000");
