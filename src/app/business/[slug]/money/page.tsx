@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { decide } from "@/modules/access";
 import { getActor } from "@/modules/identity/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
 import { getBusinessEarnings } from "@/modules/payments/server";
@@ -34,6 +35,7 @@ export default async function BusinessMoneyPage({ params }: PageProps<"/business
   let panel: Awaited<ReturnType<typeof loadPayoutPanel>> | null = null;
   let panelWho: { kind: "organization"; organizationId: string; slug: string } | { kind: "branch"; organizationId: string; branchId: string; slug: string } | null = null;
   let canManageBranchBank = false;
+  let canWithdrawBranchFunds = false;
   const membership = actor.memberships.find((m) => m.organizationId === business.id);
   try {
     money = await getBusinessEarnings(actor, business.id);
@@ -42,6 +44,7 @@ export default async function BusinessMoneyPage({ params }: PageProps<"/business
       panel = await loadPayoutPanel(actor, { kind: "branch", organizationId: business.id, branchId });
       panelWho = { kind: "branch", organizationId: business.id, branchId, slug: business.slug };
       canManageBranchBank = membership.role === "branch_manager";
+      canWithdrawBranchFunds = decide(actor, "settlements.withdraw", { organizationId: business.id, branchId }).allowed;
     } else if (membership?.role === "owner") {
       panel = await loadPayoutPanel(actor, { kind: "organization", organizationId: business.id });
       panelWho = { kind: "organization", organizationId: business.id, slug: business.slug };
@@ -62,7 +65,7 @@ export default async function BusinessMoneyPage({ params }: PageProps<"/business
         </p>
       </div>
 
-      {panel && panelWho && <PayoutPanel data={panel} who={panelWho} canManageBank={canManageBranchBank || panelWho.kind === "organization"} canWithdrawFunds={canManageBranchBank || panelWho.kind === "organization"} />}
+      {panel && panelWho && <PayoutPanel data={panel} who={panelWho} canManageBank={canManageBranchBank || panelWho.kind === "organization"} canWithdrawFunds={canWithdrawBranchFunds || panelWho.kind === "organization"} />}
 
       <section className="flex flex-col gap-2" aria-labelledby="outlet-balances-h">
         <h2 id="outlet-balances-h" className="font-semibold">Outlet balances</h2>
