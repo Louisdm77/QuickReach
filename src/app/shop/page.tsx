@@ -3,7 +3,6 @@ import type { Route } from "next";
 import Link from "next/link";
 import { listShops } from "@/modules/catalog/server";
 import { listCities } from "@/modules/geo/server";
-import { getProfile } from "@/modules/identity/server";
 import { pushPublicKey } from "@/modules/notifications/server";
 import { getMyAddress } from "@/modules/orders/server";
 import { customerOrGate } from "../_components/customer-gate";
@@ -20,8 +19,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
   const cities = (await listCities()).filter((c) => c.status === "pilot" || c.status === "live");
   const wanted = typeof query.city === "string" ? query.city : "";
   const search = typeof query.q === "string" ? query.q.slice(0, 60) : "";
-  const [profile, home, pushKey] = await Promise.all([
-    getProfile(actor.userId),
+  const [home, pushKey] = await Promise.all([
     getMyAddress(actor),
     pushPublicKey().catch(() => null),
   ]);
