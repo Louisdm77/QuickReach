@@ -17,6 +17,7 @@ const ICONS = {
   products: "M4 8 12 4l8 4v8l-8 4-8-4ZM4 8l8 4 8-4M12 12v8",
   branches: "M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21ZM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5",
   account: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0",
+  stats: "M4 20V11M10 20V5M16 20v-6M2 20h20",
 } as const;
 export type TabIcon = keyof typeof ICONS;
 

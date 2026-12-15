@@ -13,5 +13,6 @@ export const RIDER_TABS: Tab[] = [
   { href: "/rider", label: "Jobs", exact: true, icon: "jobs" },
   { href: "/rider/history", label: "History", icon: "history" },
   { href: "/rider/earnings", label: "Earnings", icon: "wallet" },
+  { href: "/rider/stats", label: "Stats", icon: "stats" },
   { href: "/account", label: "Account", icon: "account" },
 ];
