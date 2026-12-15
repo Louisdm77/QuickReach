@@ -626,6 +626,24 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await expect(logistics.getRiderStats(owner)).rejects.toThrow();
     await expect(logistics.listRiderJobPay(owner)).rejects.toThrow();
 
+    // One job's details: route, what happened in order, and the fee split.
+    const detail = await logistics.getRiderJob(rider, kept);
+    expect(detail.outcome).toBe("delivered");
+    expect(detail.pay).toEqual({ fee: jobs[0]!.fee, pay: jobs[0]!.pay, deliverr: jobs[0]!.deliverr });
+    const labels = detail.timeline.map((t) => t.label);
+    expect(labels.slice(0, 2)).toEqual(["Job offered to you", "You accepted"]);
+    expect(labels).toEqual(expect.arrayContaining(["Arrived at the pickup", "Picked up the package", "Delivered"]));
+    expect(labels.indexOf("Picked up the package")).toBeLessThan(labels.indexOf("Delivered"));
+    expect(detail.timeline.map((t) => t.at.getTime())).toEqual([...detail.timeline.map((t) => t.at.getTime())].sort((a, b) => a - b));
+    expect(detail.pickup.line1).not.toBe("");
+    const back = await logistics.getRiderJob(rider, handedBack);
+    expect(back).toMatchObject({ outcome: "handed_back", releaseReason: "Problem with my motorcycle", pay: null });
+    // A job the rider only declined, or another rider's job, can't be opened.
+    await expect(logistics.getRiderJob(rider, skipped)).rejects.toThrow();
+    const stranger = await makeRider();
+    await expect(logistics.getRiderJob(stranger, kept)).rejects.toThrow();
+    await expect(logistics.getRiderJob(owner, kept)).rejects.toThrow();
+
     const payments = await import("@/modules/payments/server");
     const report = await payments.getMoneyReport(admin);
     const today = report.days[0]!;
@@ -801,6 +819,14 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     // The rider's earnings count the returned trip too, marked as returned.
     expect((await logistics.getRiderStats(rider)).today.jobs).toBe(1);
     expect((await logistics.listRiderJobPay(rider)).map((j) => [j.reference, j.outcome])).toEqual([[reference, "returned"]]);
+    // History and the job's page say it was brought back (not "delivered"), and paid.
+    const [returnedItem] = await logistics.getRiderHistory(rider);
+    expect(returnedItem).toMatchObject({ reference, outcome: "returned" });
+    expect(returnedItem!.pay).not.toBeNull();
+    const returnedJob = await logistics.getRiderJob(rider, reference);
+    expect(returnedJob.outcome).toBe("returned");
+    expect(returnedJob.pay).not.toBeNull();
+    expect(returnedJob.timeline.map((t) => t.label)).toContain("Returned to the sender");
     expect((await logistics.getRiderDashboard(rider)).activeJob).toBeNull(); // free for the next job
     await logistics.setRiderOnline(rider, false, "req");
   });

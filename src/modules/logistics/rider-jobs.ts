@@ -754,6 +754,18 @@ export const RELEASE_REASONS = {
 } as const;
 export type ReleaseReason = keyof typeof RELEASE_REASONS;
 
+/** Why a job left the rider, in plain words: their own reason, or what Deliverr or the customer did. */
+const SYSTEM_RELEASES: Record<string, string> = {
+  arrival_timeout: "Didn't reach the pickup in time, so it went to another rider",
+  customer_reassignment: "The customer asked for another rider",
+  released_by_admin: "Moved to another rider by Deliverr",
+};
+export function releaseReasonLabel(reason: string | null): string | null {
+  if (!reason) return null;
+  if (reason in RELEASE_REASONS) return RELEASE_REASONS[reason as ReleaseReason];
+  return SYSTEM_RELEASES[reason] ?? null;
+}
+
 /** Hand a job back before pickup, so another rider can take it. */
 export async function releaseJob(actor: Actor, reference: string, reason: ReleaseReason, requestId: string): Promise<void> {
   const driverId = requireRiderId(actor);
@@ -813,13 +825,13 @@ export type RiderHistoryItem = {
   businessName: string;
   pickupArea: string;
   dropoffArea: string;
-  outcome: "delivered" | "in_progress" | "handed_back" | "cancelled";
+  outcome: "delivered" | "returned" | "in_progress" | "handed_back" | "cancelled";
   releaseReason: string | null;
   pay: MoneyDto | null;
 };
 
 /** Every job this rider took (not the ones they skipped), newest first. */
-export async function getRiderHistory(actor: Actor, limit = 100): Promise<RiderHistoryItem[]> {
+export async function getRiderHistory(actor: Actor, limit = 200): Promise<RiderHistoryItem[]> {
   authorize(actor, "driver.jobs.view");
   const driverId = requireRiderId(actor);
   const rows = await db()<{
@@ -848,7 +860,8 @@ export async function getRiderHistory(actor: Actor, limit = 100): Promise<RiderH
     limit ${limit}`;
   return rows.map((r) => {
     const outcome: RiderHistoryItem["outcome"] =
-      r.assignment_status === "completed" ? "delivered" : r.assignment_status === "released" ? "handed_back" : r.assignment_status === "cancelled" ? "cancelled" : "in_progress";
+      r.assignment_status === "completed" ? (r.delivery_status === "returned" ? "returned" : "delivered")
+        : r.assignment_status === "released" ? "handed_back" : r.assignment_status === "cancelled" ? "cancelled" : "in_progress";
     return {
       reference: r.reference,
       takenAt: r.taken_at,
@@ -857,8 +870,9 @@ export async function getRiderHistory(actor: Actor, limit = 100): Promise<RiderH
       pickupArea: r.pickup_area,
       dropoffArea: r.dropoff_area,
       outcome,
-      releaseReason: r.release_reason && r.release_reason in RELEASE_REASONS ? RELEASE_REASONS[r.release_reason as ReleaseReason] : r.release_reason,
-      pay: outcome === "delivered" && r.pay !== null ? { amount_minor: r.pay.toString(), currency: r.currency as CurrencyCode } : null,
+      releaseReason: releaseReasonLabel(r.release_reason),
+      // Riders are paid for delivered jobs and for packages they bring back.
+      pay: (outcome === "delivered" || outcome === "returned") && r.pay !== null ? { amount_minor: r.pay.toString(), currency: r.currency as CurrencyCode } : null,
     };
   });
 }
