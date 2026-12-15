@@ -19,13 +19,13 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
   const query = await searchParams;
   const cities = (await listCities()).filter((c) => c.status === "pilot" || c.status === "live");
   const wanted = typeof query.city === "string" ? query.city : "";
-  const city = cities.find((c) => c.id === wanted) ?? cities[0] ?? null;
   const search = typeof query.q === "string" ? query.q.slice(0, 60) : "";
   const [profile, home, pushKey] = await Promise.all([
     getProfile(actor.userId),
     getMyAddress(actor),
     pushPublicKey().catch(() => null),
   ]);
+  const city = cities.find((c) => c.id === wanted) ?? cities.find((c) => c.name === home?.city) ?? cities[0] ?? null;
   const rawPage = typeof query.page === "string" ? Number(query.page) : 1;
   const requestedPage = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
   const directory = city
