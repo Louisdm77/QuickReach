@@ -189,7 +189,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
   );
 }
 
-function ShopCard({ shop, index }: { shop: Awaited<ReturnType<typeof listShops>>[number]; index: number }) {
+function ShopCard({ shop, index }: { shop: Awaited<ReturnType<typeof listShops>>["shops"][number]; index: number }) {
   const tints = ["bg-primary-soft text-primary", "bg-accent-soft text-accent-fg", "bg-surface text-fg"];
   return (
     <li>
