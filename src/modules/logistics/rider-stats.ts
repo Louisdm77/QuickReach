@@ -3,6 +3,7 @@ import { type Actor, authorize } from "@/modules/access";
 import { db } from "@/platform/db";
 import { ForbiddenError, NotFoundError } from "@/platform/errors";
 import { type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money";
+import { releaseReasonLabel } from "./rider-jobs";
 
 /**
  * A rider's own numbers, read live from the database (nothing estimated):
@@ -179,4 +180,114 @@ export async function listRiderJobPay(actor: Actor, limit = 30): Promise<RiderJo
       deliverr: toDto(money(fee > pay ? fee - pay : 0n, c)),
     };
   });
+}
+
+// ------------------------------------------------------------ one past job
+
+export type RiderJobDetail = {
+  reference: string;
+  businessName: string;
+  outcome: "delivered" | "returned" | "in_progress" | "handed_back" | "cancelled";
+  /** Why it left the rider, when it did. */
+  releaseReason: string | null;
+  pickup: { area: string | null; line1: string; landmark: string | null };
+  dropoff: { area: string | null; line1: string; landmark: string | null };
+  distanceKm: number | null;
+  /** What happened while the job was the rider's, in order. */
+  timeline: { at: Date; label: string }[];
+  /** Fee split, only for jobs the rider was paid for. */
+  pay: { fee: MoneyDto; pay: MoneyDto; deliverr: MoneyDto } | null;
+  proofPhotoTaken: boolean;
+  /** The customer's rating of the rider for this job, if they left one. */
+  rating: { stars: number; comment: string | null } | null;
+};
+
+const STATUS_STEP: Record<string, string> = {
+  at_pickup: "Arrived at the pickup",
+  picked_up: "Picked up the package",
+  in_transit: "On the way to the drop-off",
+  delivered: "Delivered",
+  failed: "Couldn't deliver",
+  returning: "Bringing the package back",
+  returned: "Returned to the sender",
+  cancelled: "Cancelled",
+};
+
+/**
+ * One job the rider took: route, what happened and when, and the pay. Only
+ * jobs this rider accepted can be opened; any other reference is "not found".
+ * No phone numbers or names of senders and receivers are included.
+ */
+export async function getRiderJob(actor: Actor, reference: string): Promise<RiderJobDetail> {
+  authorize(actor, "driver.jobs.view");
+  const driverId = actor.driverId;
+  if (!driverId) throw ForbiddenError("rider.not_a_rider");
+  const sql = db();
+  const [job] = await sql<{
+    delivery_id: string; reference: string; business: string; delivery_status: string; currency: string;
+    fee: bigint; pay: bigint; distance_m: number | null;
+    a_status: string; release_reason: string | null; offered_at: Date; accepted_at: Date; on_way_at: Date | null; ended_at: Date | null;
+  }[]>`
+    select d.id as delivery_id, d.reference, case when o.slug = 'personal-sends' then 'Personal send' else o.display_name end as business,
+           d.status as delivery_status, d.currency, coalesce(d.fee_minor, 0) as fee, coalesce(d.rider_pay_minor, 0) as pay, q.distance_m,
+           a.status as a_status, a.release_reason, a.offered_at, a.accepted_at, a.on_way_at, a.ended_at
+    from logistics.delivery_assignments a
+    join logistics.deliveries d on d.id = a.delivery_id
+    join org.organizations o on o.id = d.organization_id
+    left join pricing.price_quotes q on q.id = d.price_quote_id
+    where a.driver_id = ${driverId} and d.reference = ${reference} and a.accepted_at is not null
+    order by a.accepted_at desc limit 1`;
+  if (!job) throw NotFoundError("delivery");
+  // The job's end and its last status are written together, the status a moment later.
+  const until = job.ended_at ?? new Date();
+
+  const [stops, steps, proof, review] = await Promise.all([
+    sql<{ kind: string; area: string | null; line1: string; landmark: string | null }[]>`
+      select kind, area, line1, landmark from logistics.delivery_stops where delivery_id = ${job.delivery_id} and kind in ('pickup', 'dropoff')`,
+    sql<{ to_status: string; at: Date }[]>`
+      select to_status, occurred_at as at from logistics.delivery_status_history
+      where delivery_id = ${job.delivery_id} and occurred_at >= ${job.accepted_at} and occurred_at <= ${until}::timestamptz + interval '5 seconds'
+      order by occurred_at`,
+    sql<{ n: number }[]>`select count(*)::int as n from logistics.proof_of_delivery where delivery_id = ${job.delivery_id} and captured_by_driver_id = ${driverId}`,
+    sql<{ rating: number; comment: string | null }[]>`
+      select rating, comment from engagement.reviews
+      where delivery_id = ${job.delivery_id} and target = 'driver' and driver_id = ${driverId} and status = 'published' limit 1`,
+  ]);
+
+  const outcome: RiderJobDetail["outcome"] =
+    job.a_status === "completed" ? (job.delivery_status === "returned" ? "returned" : "delivered")
+      : job.a_status === "released" ? "handed_back" : job.a_status === "cancelled" ? "cancelled" : "in_progress";
+  const timeline: { at: Date; label: string }[] = [
+    { at: job.offered_at, label: "Job offered to you" },
+    { at: job.accepted_at, label: "You accepted" },
+  ];
+  if (job.on_way_at) timeline.push({ at: job.on_way_at, label: "On your way to the pickup" });
+  for (const s of steps) {
+    const label = STATUS_STEP[s.to_status];
+    if (label) timeline.push({ at: s.at, label });
+  }
+  if (outcome === "handed_back" && job.ended_at) timeline.push({ at: job.ended_at, label: "The job left you" });
+  timeline.sort((a, b) => a.at.getTime() - b.at.getTime());
+
+  const c = job.currency as CurrencyCode;
+  const fee = BigInt(job.fee);
+  const pay = BigInt(job.pay);
+  const paid = outcome === "delivered" || outcome === "returned";
+  const stop = (kind: string) => {
+    const s = stops.find((x) => x.kind === kind);
+    return { area: s?.area ?? null, line1: s?.line1 ?? "", landmark: s?.landmark ?? null };
+  };
+  return {
+    reference: job.reference,
+    businessName: job.business,
+    outcome,
+    releaseReason: outcome === "handed_back" ? releaseReasonLabel(job.release_reason) : null,
+    pickup: stop("pickup"),
+    dropoff: stop("dropoff"),
+    distanceKm: job.distance_m === null ? null : Math.round(job.distance_m / 100) / 10,
+    timeline,
+    pay: paid ? { fee: toDto(money(fee, c)), pay: toDto(money(pay, c)), deliverr: toDto(money(fee > pay ? fee - pay : 0n, c)) } : null,
+    proofPhotoTaken: (proof[0]?.n ?? 0) > 0,
+    rating: review[0] ? { stars: review[0].rating, comment: review[0].comment } : null,
+  };
 }

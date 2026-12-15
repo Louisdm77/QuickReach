@@ -13,6 +13,7 @@ import { formatPhoneNational } from "@/platform/phone";
 import { Alert, buttonClasses, Card } from "@/ui";
 import { AutoRefresh } from "../_components/action-button";
 import { DocumentUpload } from "./_components/document-upload";
+import { documentsSummary } from "./_components/documents-summary";
 import { RiderWork } from "./_components/rider-work";
 import { PushToggle } from "../_components/push-toggle";
 import { sendTextsSoon } from "../_lib/send-texts";
@@ -116,12 +117,18 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
       )}
       {dashboard && <RiderWork dashboard={dashboard} photoReady={Boolean(profile.photoUrl)} />}
 
-      {profile.status === "active" && (
-        <details className="rounded-[var(--radius-lg)] border border-border bg-bg p-4">
-          <summary className="cursor-pointer font-semibold">Your documents</summary>
-          <div className="mt-3">{docList}</div>
-        </details>
-      )}
+      {profile.status === "active" && (() => {
+        const docs = documentsSummary(documents.filter((d) => d.kind !== "photo"));
+        return (
+          <Link href="/rider/documents" className={`flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border bg-bg p-4 ${docs.needsAction ? "border-danger/40" : "border-border"}`}>
+            <span className="flex min-w-0 flex-col">
+              <span className="font-semibold">Your documents</span>
+              <span className={`text-sm ${docs.needsAction ? "font-semibold text-danger" : "text-fg-muted"}`}>{docs.title}</span>
+            </span>
+            <span className="shrink-0 text-sm font-bold text-primary">View →</span>
+          </Link>
+        );
+      })()}
 
       {vehicle && (
         <p className="text-center text-xs text-fg-muted">
