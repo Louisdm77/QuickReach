@@ -424,7 +424,7 @@ type OrderRow = {
 };
 
 const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
-  select o.id, o.reference, org.display_name as shop, org.slug::text as slug, o.placed_at, o.status, o.fulfillment_method, o.is_gift, o.gift_note, f.status as fulfillment_status, o.prep_minutes, o.accepted_at,
+  select o.id, o.reference, org.display_name as shop, org.slug::text as slug, o.placed_at, o.status, o.fulfillment_method, o.is_gift, f.status as fulfillment_status, o.prep_minutes, o.accepted_at,
          o.subtotal_minor as subtotal, o.delivery_fee_minor as delivery, o.service_fee_minor as service_fee, o.discount_minor as discount, o.total_minor as total, o.currency,
          (select (q.breakdown ->> 'commissionBps')::int from pricing.price_quotes q where q.id = o.price_quote_id) as commission_bps,
          o.recipient_name, o.recipient_phone_e164 as recipient_phone, a.line1, a.area, o.customer_note as note, o.gift_note, o.cancel_reason,

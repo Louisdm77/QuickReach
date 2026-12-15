@@ -53,6 +53,7 @@ export function ShopOrder({
   const [deliveryLocation, setDeliveryLocation] = useState<{ latitude: number; longitude: number; accuracyM: number | null } | null>(home ? { latitude: home.latitude, longitude: home.longitude, accuracyM: home.accuracyM } : null);
   const [fulfillmentMethod, setFulfillmentMethod] = useState<"delivery" | "pickup">("delivery");
   const [isGift, setIsGift] = useState(false);
+  const [giftNote, setGiftNote] = useState<string | null>(null);
   const selectedBranch = branches.find((item) => item.id === branch) ?? branches[0] ?? null;
   const [quoted, quoteAction, quoting] = useActionState(
     quoteOrderAction.bind(null, slug),
@@ -137,6 +138,7 @@ export function ShopOrder({
     quoted.values?.items === items &&
     quoted.values?.fulfillmentMethod === fulfillmentMethod &&
     quoted.values?.isGift === (isGift ? "true" : "") &&
+    quoted.values?.giftNote === (giftNote ?? v?.giftNote ?? "") &&
     quoted.values?.latitude === currentLatitude &&
     quoted.values?.longitude === currentLongitude &&
     !branchChanged
@@ -256,7 +258,7 @@ export function ShopOrder({
               <span className="flex flex-col gap-1"><strong className="text-base">🎁 Send this order as a gift</strong><span className="text-sm text-fg-muted">We’ll identify it clearly as a gift for the store and recipient.</span></span>
             </label>
             {isGift && (supportsGiftNotes ? (
-              <label className="flex flex-col gap-1.5 text-sm font-semibold">Message to print and attach to the gift<textarea name="giftNote" maxLength={240} rows={3} defaultValue={v?.giftNote ?? ""} placeholder="Write a short personal message..." className="w-full rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 font-normal" /><span className="text-xs font-normal text-fg-muted">The store will print this message and attach it to your gift.</span></label>
+              <label className="flex flex-col gap-1.5 text-sm font-semibold">Message to print and attach to the gift<textarea name="giftNote" maxLength={240} rows={3} value={giftNote ?? v?.giftNote ?? ""} onChange={(event) => setGiftNote(event.target.value)} placeholder="Write a short personal message..." className="w-full rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 font-normal" /><span className="text-xs font-normal text-fg-muted">The store will print this message and attach it to your gift.</span></label>
             ) : <p className="text-sm text-fg-muted">This store hasn’t enabled printed gift messages. Your order will still be clearly marked as a gift.</p>)}
           </section>
 
