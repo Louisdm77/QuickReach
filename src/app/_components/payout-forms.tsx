@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useState } from "react";
 import { Alert, Button, Field, SelectField } from "@/ui";
 import type { FormState } from "../_lib/form-state";
 
@@ -8,11 +8,12 @@ type Action = (prev: FormState, form: FormData) => Promise<FormState>;
 
 /** Choose the bank and type the account number; the bank tells us the name on it. */
 export function BankAccountForm({ action, banks, hasAccount }: { action: Action; banks: { name: string; code: string }[]; hasAccount: boolean }) {
-  const [state, formAction, pending] = useActionState(action, {} as FormState);
   const [open, setOpen] = useState(!hasAccount);
-  useEffect(() => {
-    if (state.ok) setOpen(false);
-  }, [state.ok]);
+  const [state, formAction, pending] = useActionState(async (previous: FormState, form: FormData) => {
+    const next = await action(previous, form);
+    if (next.ok) setOpen(false);
+    return next;
+  }, {} as FormState);
 
   return (
     <section className="flex flex-col gap-2 rounded-2xl border border-border bg-bg p-3">
@@ -66,11 +67,12 @@ export function BankAccountForm({ action, banks, hasAccount }: { action: Action;
 
 /** Withdraw some or all of the balance to the saved bank account. */
 export function WithdrawForm({ action, available }: { action: Action; available: string }) {
-  const [state, formAction, pending] = useActionState(action, {} as FormState);
   const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (state.ok) setOpen(false);
-  }, [state.ok]);
+  const [state, formAction, pending] = useActionState(async (previous: FormState, form: FormData) => {
+    const next = await action(previous, form);
+    if (next.ok) setOpen(false);
+    return next;
+  }, {} as FormState);
 
   return (
     <section className="flex flex-col gap-2">
@@ -100,11 +102,12 @@ export function WithdrawForm({ action, available }: { action: Action; available:
 
 /** A private PIN belongs to the person, not to the branch. */
 export function WithdrawalPinForm({ action, hasPin }: { action: Action; hasPin: boolean }) {
-  const [state, formAction, pending] = useActionState(action, {} as FormState);
   const [open, setOpen] = useState(!hasPin);
-  useEffect(() => {
-    if (state.ok) setOpen(false);
-  }, [state.ok]);
+  const [state, formAction, pending] = useActionState(async (previous: FormState, form: FormData) => {
+    const next = await action(previous, form);
+    if (next.ok) setOpen(false);
+    return next;
+  }, {} as FormState);
 
   return (
     <section className="flex flex-col gap-2 rounded-2xl border border-border bg-bg p-3">
