@@ -107,8 +107,8 @@ async function priceItems(tx: Tx, organizationId: string, items: CheckoutInput["
   return { lines, subtotal: lines.reduce((s, l) => s + l.line, 0n), sizeClass: SIZE_RANK[Math.min(biggest, SIZE_RANK.length - 1)]! };
 }
 
-function fingerprint(customerId: string, input: CheckoutInput): string {
-  const facts = {
+function checkoutFingerprintFacts(customerId: string, input: CheckoutInput) {
+  return {
     customerId,
     fulfillmentMethod: input.fulfillmentMethod,
     isGift: input.isGift,
@@ -119,7 +119,20 @@ function fingerprint(customerId: string, input: CheckoutInput): string {
     lat: input.latitude.toFixed(6),
     lng: input.longitude.toFixed(6),
   };
-  return createHash("sha256").update(canonicalJson(facts)).digest("hex");
+}
+
+function fingerprint(customerId: string, input: CheckoutInput): string {
+  return createHash("sha256").update(canonicalJson(checkoutFingerprintFacts(customerId, input))).digest("hex");
+}
+
+/** Per-field one-way hashes let us diagnose quote mismatches without logging cart contents or locations. */
+function fingerprintFieldHashes(customerId: string, input: CheckoutInput): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(checkoutFingerprintFacts(customerId, input)).map(([key, value]) => [
+      key,
+      createHash("sha256").update(canonicalJson(value)).digest("hex"),
+    ]),
+  );
 }
 
 export type OrderQuote = {
@@ -191,6 +204,8 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
       // Deliverr's commission on the items, fixed at the rate in force now (taken from the shop's money when the order is delivered).
       commissionBps: await shopCommissionBps(tx),
       sizeClass,
+      // Hashes only: never persist raw cart, recipient or coordinate data for diagnostics.
+      checkoutInputHashes: fingerprintFieldHashes(customerId, input),
     };
     const [q] = await tx<{ id: string; expires_at: Date }[]>`
       insert into pricing.price_quotes
@@ -222,8 +237,9 @@ export async function placeOrder(actor: Actor, quoteId: string, input: CheckoutI
 
   const prepared = await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const [quote] = await tx<{ id: string; expired: boolean; consumed_at: Date | null; fingerprint: string | null; subtotal: bigint; delivery_fee: bigint; service_fee: bigint; total: bigint; currency: string; branch_id: string; organization_id: string }[]>`
-      select id, expires_at <= now() as expired, consumed_at, input_fingerprint as fingerprint, subtotal_minor as subtotal, delivery_fee_minor as delivery_fee,
-             service_fee_minor as service_fee, total_minor as total, currency, pickup_branch_id as branch_id, organization_id
+      select id, expires_at <= now() as expired, consumed_at, input_fingerprint as fingerprint, breakdown,
+             subtotal_minor as subtotal, delivery_fee_minor as delivery_fee, service_fee_minor as service_fee, total_minor as total,
+             currency, pickup_branch_id as branch_id, organization_id
       from pricing.price_quotes where id = ${quoteId} and customer_id = ${customerId} and purpose = 'order_checkout' for update`;
     if (!quote) throw NotFoundError("quote");
     if (quote.consumed_at) {
@@ -234,7 +250,20 @@ export async function placeOrder(actor: Actor, quoteId: string, input: CheckoutI
       }
     }
     if (quote.expired) throw ConflictError("order.quote_expired", "Prices have been updated. Check your total and pay again.");
-    if (quote.fingerprint !== fingerprint(customerId, input)) throw ConflictError("order.quote_mismatch", "Your cart or delivery location changed after the quote. Please get an updated total before paying.");
+    if (quote.fingerprint !== fingerprint(customerId, input)) {
+      const storedHashes = quote.breakdown && typeof quote.breakdown === "object" && !Array.isArray(quote.breakdown)
+        ? (quote.breakdown as Record<string, unknown>).checkoutInputHashes
+        : null;
+      const currentHashes = fingerprintFieldHashes(customerId, input);
+      const changedFields = storedHashes && typeof storedHashes === "object" && !Array.isArray(storedHashes)
+        ? Object.keys(currentHashes).filter((key) => (storedHashes as Record<string, unknown>)[key] !== currentHashes[key])
+        : ["diagnostics_unavailable_for_quote"];
+      logger.warn(
+        { module: "orders", operation: "quote_fingerprint_mismatch", requestId, quoteId, changedFields },
+        "Checkout quote no longer matches submitted input",
+      );
+      throw ConflictError("order.quote_mismatch", "Your cart or delivery location changed after the quote. Please get an updated total before paying.");
+    }
     const shop = await loadShop(tx, input.shopSlug);
     if (shop.id !== quote.organization_id) throw ForbiddenError("order.shop_mismatch");
     const { lines, subtotal } = await priceItems(tx, shop.id, input.items);
