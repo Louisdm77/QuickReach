@@ -166,9 +166,23 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     vi.unstubAllEnvs();
   });
 
-  it("lists verified, open shops with their products", async () => {
-    const shops = await catalog.listShops(ibadanId, "jollof");
-    expect(shops.map((s) => s.slug)).toContain(slug);
+  it("lists verified shops in pages and ranks them by the customer's saved location", async () => {
+    const directory = await catalog.listShops(ibadanId, "jollof", {
+      page: 1,
+      latitude: DUGBE.latitude,
+      longitude: DUGBE.longitude,
+    });
+    expect(directory.shops.map((s) => s.slug)).toContain(slug);
+    expect(directory.total).toBeGreaterThanOrEqual(1);
+    expect(directory.page).toBe(1);
+    expect(directory.pageSize).toBe(24);
+    expect(directory.shops.find((s) => s.slug === slug)?.distanceKm).toEqual(expect.any(Number));
+
+    const byArea = await catalog.listShops(ibadanId, "Bodija");
+    expect(byArea.shops.map((s) => s.slug)).toContain(slug);
+
+    const outOfRange = await catalog.listShops(ibadanId, null, { page: 999 });
+    expect(outOfRange.page).toBe(1);
     const shop = await catalog.getShop(slug);
     expect(shop?.open).toBe(true);
     expect(shop?.products[0]?.price.amount_minor).toBe("250000");
