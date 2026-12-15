@@ -189,7 +189,7 @@ export async function savePayoutAccount(actor: Actor, owner: PayoutOwner, input:
                   ${recipient.recipientCode}, ${recipient.bankName || bank.name}, ${bank.code}, ${accountNumber.slice(-4)}, ${accountName}, now(), true)
           returning id`;
       } catch (error) {
-        // A database without migration 20261215220000 still has the old
+        // A database without migration 20261215210019 still has the old
         // uniqueness rules (one owner per bank account; branches counted as the
         // business). Say so plainly instead of failing with a generic error.
         if ((error as { code?: string }).code === "23505") {
