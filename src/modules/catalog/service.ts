@@ -280,41 +280,133 @@ export type ShopSummary = {
   openNow: boolean;
   /** For a closed shop: "tomorrow at 8:00am". */
   opensNext: string | null;
-  slug: string; name: string; kind: string; area: string | null; city: string; cityId: string; productCount: number; imageUrl: string | null };
+  slug: string; name: string; kind: string; area: string | null; city: string; cityId: string; productCount: number; imageUrl: string | null; distanceKm: number | null };
 
-/** Verified businesses with an open shop and at least one product, in cities taking deliveries. */
-export async function listShops(cityId: string | null, search: string | null): Promise<ShopSummary[]> {
+/** A page of verified marketplace stores. */
+export type ShopDirectory = {
+  shops: ShopSummary[];
+  total: number;
+  page: number;
+  pageSize: number;
+};
+
+/**
+ * Verified marketplace stores, paginated and optionally ordered by distance
+ * from the customer's saved pin. Search is backed by trigram indexes added
+ * with the marketplace discovery migration.
+ */
+export async function listShops(
+  cityId: string | null,
+  search: string | null,
+  options: { page?: number; latitude?: number; longitude?: number } = {},
+): Promise<ShopDirectory> {
   const sql = db();
   const q = search?.trim() ? `%${search.trim().slice(0, 60)}%` : null;
-  const rows = await sql<{ id: string; slug: string; name: string; kind: string; area: string | null; city: string; city_id: string; n: number; image: string | null }[]>`
-    select o.id, o.slug::text as slug, o.display_name as name, t.name as kind, a.area, c.name as city, c.id as city_id,
-           (select count(*)::int from catalog.products p where p.organization_id = o.id and p.status = 'active') as n,
-           (select i.storage_path from catalog.product_images i join catalog.products p on p.id = i.product_id
-             where p.organization_id = o.id and p.status = 'active' order by p.created_at limit 1) as image
+  const hasLocation =
+    Number.isFinite(options.latitude) &&
+    Number.isFinite(options.longitude) &&
+    Math.abs(options.latitude!) <= 90 &&
+    Math.abs(options.longitude!) <= 180;
+  const latitude = hasLocation ? options.latitude! : null;
+  const longitude = hasLocation ? options.longitude! : null;
+  const pageSize = 24;
+  const requestedPage = Number.isInteger(options.page) ? Math.max(1, Math.min(options.page!, 5000)) : 1;
+
+  const [count] = await sql<{ total: number }[]>`
+    select count(*)::int as total
     from org.organizations o
     join org.vendors v on v.organization_id = o.id and v.sells_on_marketplace
     join org.vendor_types t on t.code = v.vendor_type_code
-    join lateral (select * from org.vendor_branches b where b.organization_id = o.id and b.is_active order by b.created_at limit 1) b on true
+    join lateral (
+      select vb.id, vb.address_id, vb.city_id
+      from org.vendor_branches vb
+      where vb.organization_id = o.id and vb.is_active
+        and (${cityId}::uuid is null or vb.city_id = ${cityId}::uuid)
+      order by vb.created_at
+      limit 1
+    ) b on true
     join geo.addresses a on a.id = b.address_id
     join geo.cities c on c.id = b.city_id and c.status in ('pilot', 'live')
     where o.status = 'active'
       and (${cityId}::uuid is null or c.id = ${cityId}::uuid)
       and (${q}::text is null or o.display_name ilike ${q} or t.name ilike ${q}
-           or exists (select 1 from catalog.products p where p.organization_id = o.id and p.status = 'active' and p.name ilike ${q}))
+           or (coalesce(a.area, '') || ' ' || a.line1) ilike ${q}
+           or exists (
+             select 1 from catalog.products p
+             where p.organization_id = o.id and p.status = 'active' and p.name ilike ${q}
+           ))
+      and exists (select 1 from catalog.products p where p.organization_id = o.id and p.status = 'active')`;
+  const total = count?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(requestedPage, pageCount);
+  const offset = (page - 1) * pageSize;
+
+  const rows = await sql<{
+    id: string; slug: string; name: string; kind: string; area: string | null;
+    city: string; city_id: string; n: number; image: string | null; open_now: boolean; distance_m: number | null;
+  }[]>`
+    select o.id, o.slug::text as slug, o.display_name as name, t.name as kind, a.area, c.name as city, c.id as city_id,
+           (select count(*)::int from catalog.products p where p.organization_id = o.id and p.status = 'active') as n,
+           (select i.storage_path from catalog.product_images i join catalog.products p on p.id = i.product_id
+             where p.organization_id = o.id and p.status = 'active' order by p.created_at limit 1) as image,
+           exists (
+             select 1 from org.shop_hours h
+             where h.organization_id = o.id
+               and h.weekday = extract(dow from timezone('Africa/Lagos', now()))::int
+               and timezone('Africa/Lagos', now())::time >= h.opens_at
+               and timezone('Africa/Lagos', now())::time < h.closes_at
+           ) as open_now,
+           case when ${hasLocation}
+             then extensions.st_distance(
+               b.point::extensions.geography,
+               extensions.st_setsrid(extensions.st_makepoint(${longitude}, ${latitude}), 4326)::extensions.geography
+             )
+             else null
+           end as distance_m
+    from org.organizations o
+    join org.vendors v on v.organization_id = o.id and v.sells_on_marketplace
+    join org.vendor_types t on t.code = v.vendor_type_code
+    join lateral (
+      select vb.*
+      from org.vendor_branches vb
+      where vb.organization_id = o.id and vb.is_active
+        and (${cityId}::uuid is null or vb.city_id = ${cityId}::uuid)
+      order by
+        case when ${hasLocation}
+          then extensions.st_distance(
+            vb.point::extensions.geography,
+            extensions.st_setsrid(extensions.st_makepoint(${longitude}, ${latitude}), 4326)::extensions.geography
+          )
+          else null
+        end nulls last,
+        vb.created_at
+      limit 1
+    ) b on true
+    join geo.addresses a on a.id = b.address_id
+    join geo.cities c on c.id = b.city_id and c.status in ('pilot', 'live')
+    where o.status = 'active'
+      and (${cityId}::uuid is null or c.id = ${cityId}::uuid)
+      and (${q}::text is null or o.display_name ilike ${q} or t.name ilike ${q}
+           or (coalesce(a.area, '') || ' ' || a.line1) ilike ${q}
+           or exists (
+             select 1 from catalog.products p
+             where p.organization_id = o.id and p.status = 'active' and p.name ilike ${q}
+           ))
       and exists (select 1 from catalog.products p where p.organization_id = o.id and p.status = 'active')
-    order by o.display_name
-    limit 100`;
+    order by open_now desc, distance_m nulls last, o.display_name, o.id
+    limit ${pageSize} offset ${offset}`;
   const hours = await readHours(sql, rows.map((r) => r.id));
   const now = new Date();
   const shops = rows.map((r) => {
     const h = hours.get(r.id) ?? [];
     return {
-      id: r.id, slug: r.slug, name: r.name, kind: r.kind, area: r.area, city: r.city, cityId: r.city_id, productCount: r.n, imageUrl: productImageUrl(r.image),
-      openNow: isOpenAt(h, now), opensNext: nextOpening(h, now),
+      id: r.id, slug: r.slug, name: r.name, kind: r.kind, area: r.area, city: r.city, cityId: r.city_id,
+      productCount: r.n, imageUrl: productImageUrl(r.image),
+      openNow: r.open_now, opensNext: nextOpening(h, now),
+      distanceKm: r.distance_m === null ? null : Math.round((r.distance_m / 1000) * 10) / 10,
     };
   });
-  // Open shops first (the sort keeps the name order within each group).
-  return shops.sort((a, b) => Number(b.openNow) - Number(a.openNow));
+  return { shops, total, page, pageSize };
 }
 
 export type Shop = {
