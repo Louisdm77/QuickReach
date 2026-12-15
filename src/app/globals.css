@@ -1,35 +1,32 @@
 @import "tailwindcss";
 
 /*
- * Deliverr design tokens. Components use these tokens, never raw colours.
- * The app is always light (the owner's choice). Look: rich green, taxi yellow, warm
- * cream page; white cards ("bg") on a cream page ("surface"); very round corners.
+ * Deliverr visual system: warm ivory, clean white, charcoal and refined violet.
+ * Shared semantic tokens keep customer, rider, business and admin surfaces consistent.
  */
 :root {
   --qr-bg: #ffffff;
-  --qr-surface: #fbf8f1;
-  --qr-fg: #14201a;
-  --qr-fg-muted: #56635b;
-  --qr-border: #ebe4d6;
-  --qr-primary: #0f6b4a;
+  --qr-surface: #f7f5f1;
+  --qr-fg: #28252f;
+  --qr-fg-muted: #716c79;
+  --qr-border: #e9e4ed;
+  --qr-primary: #6941b8;
   --qr-primary-fg: #ffffff;
-  --qr-primary-soft: #e3f1ea;
-  --qr-accent: #ffc940;
-  --qr-accent-fg: #14201a;
-  --qr-accent-soft: #fff4d1;
-  --qr-success: #1a7f4b;
-  --qr-warning: #b26a00;
-  --qr-danger: #c0362c;
-  --qr-info: #1f5fbf;
-  /* Chart marks (validated for chroma, lightness and contrast on each surface). */
-  --qr-chart-1: #138a5c;
+  --qr-primary-soft: #f0eafb;
+  --qr-accent: #e9e1f7;
+  --qr-accent-fg: #432b70;
+  --qr-accent-soft: #f6f2fc;
+  --qr-success: #247a50;
+  --qr-warning: #986000;
+  --qr-danger: #bd3f42;
+  --qr-info: #6040a3;
+  --qr-chart-1: #7953c7;
   --radius-sm: 10px;
   --radius-md: 16px;
   --radius-lg: 22px;
 }
 
 :root {
-  /* Deliverr is always light, whatever the phone is set to. */
   color-scheme: light;
 }
 
@@ -55,10 +52,7 @@
 }
 
 /*
- * No "bounce" when pulling past the top or bottom of a page. On phones (above
- * all iPhones) the bounce stretches the whole page and drags the top bar and
- * the bottom tab bar with it; without it they stay put. Scrolling itself is
- * unchanged.
+ * Prevent overscroll bounce from moving fixed app navigation. Scrolling is unchanged.
  */
 html,
 body {
@@ -70,13 +64,13 @@ body {
   font-feature-settings: "tnum" 1;
 }
 
-/* Chunky, friendly headings. */
 h1,
 h2,
 .font-display {
   font-family: var(--font-display-face), var(--font-body), system-ui, sans-serif;
   letter-spacing: -0.01em;
 }
+
 h1 {
   font-weight: 800;
 }
@@ -86,10 +80,10 @@ h1 {
   outline-offset: 2px;
 }
 
-/* Every tap shows: buttons and links dim for a moment while pressed. */
 :is(a, button, summary):active {
   opacity: 0.7;
 }
+
 :is(a, button) {
   -webkit-tap-highlight-color: transparent;
   transition-property: opacity, background-color, border-color, color, transform;
