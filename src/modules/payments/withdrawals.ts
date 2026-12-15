@@ -159,8 +159,16 @@ export async function savePayoutAccount(actor: Actor, owner: PayoutOwner, input:
   let accountName: string;
   try {
     ({ accountName } = await resolveAccount(accountNumber, bank.code));
-  } catch {
-    throw ValidationError("payout.account_not_found", "The bank couldn't find that account. Check the number and the bank.", [{ field: "accountNumber", issue: "Not found at this bank." }]);
+  } catch (error) {
+    // Keep Paystack's own reason in the logs (never the full account number).
+    const status = error instanceof PaystackError ? error.status : 0;
+    log.warn({ err: error, status, bankCode: bank.code, last4: accountNumber.slice(-4) }, "bank account lookup failed");
+    // Only a clear "no such account" answer means the details are wrong.
+    // Rate limits, Paystack errors and timeouts are not the customer's fault.
+    if (status === 400 || status === 404 || status === 422) {
+      throw ValidationError("payout.account_not_found", "The bank couldn't find that account. Check the number and the bank.", [{ field: "accountNumber", issue: "Not found at this bank." }]);
+    }
+    throw new AppError("payment_provider", "payout.lookup_unavailable", "We couldn't check this account with the bank just now. Your details may be correct. Please try again in a few minutes.");
   }
   const recipient = await createTransferRecipient({ name: accountName, accountNumber, bankCode: bank.code, currency: info.currency });
 

@@ -16,6 +16,9 @@ const fakeFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit
   if (u.includes("/bank/resolve")) {
     const n = new URL(u).searchParams.get("account_number");
     if (n === "0000000000") return new Response(JSON.stringify({ status: false, message: "Could not resolve account name" }), { status: 422 });
+    if (n === "0000000429") return new Response(JSON.stringify({ status: false, message: "Rate limit exceeded!" }), { status: 429 });
+    if (n === "0000000500") return new Response(JSON.stringify({ status: false, message: "An error occurred" }), { status: 500 });
+    if (n === "0000000999") throw new Error("The operation was aborted due to timeout");
     return json({ account_name: "ADE RIDER OKONKWO", account_number: n });
   }
   if (u.includes("/bank?")) return json([{ name: "Test Bank", code: "058", active: true }, { name: "Closed Bank", code: "999", active: false }]);
@@ -95,6 +98,10 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     await expect(payments.savePayoutAccount(rider, me(), { bankCode: "999", accountNumber: "0123456789" }, "req")).rejects.toThrow(/Choose your bank/);
     await expect(payments.savePayoutAccount(rider, me(), { bankCode: "058", accountNumber: "12345" }, "req")).rejects.toThrow(/10-digit/);
     await expect(payments.savePayoutAccount(rider, me(), { bankCode: "058", accountNumber: "0000000000" }, "req")).rejects.toThrow(/couldn't find that account/);
+    // Paystack busy, broken or unreachable: not the customer's mistake, so don't say the account doesn't exist.
+    for (const n of ["0000000429", "0000000500", "0000000999"]) {
+      await expect(payments.savePayoutAccount(rider, me(), { bankCode: "058", accountNumber: n }, "req")).rejects.toThrow(/couldn't check this account with the bank just now/);
+    }
     const saved = await payments.savePayoutAccount(rider, me(), { bankCode: "058", accountNumber: "0123456789" }, "req");
     expect(saved).toEqual({ bankName: "Test Bank", last4: "6789", accountName: "ADE RIDER OKONKWO" });
     const stored = await sql`select 1 from finance.payout_accounts where account_last4 = '6789' and provider_recipient_code like 'RCP_%'`;
