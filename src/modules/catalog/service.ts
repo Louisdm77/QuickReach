@@ -330,6 +330,7 @@ export async function listShops(
     where o.status = 'active'
       and (${cityId}::uuid is null or c.id = ${cityId}::uuid)
       and (${q}::text is null or o.display_name ilike ${q} or t.name ilike ${q}
+           or (coalesce(a.area, '') || ' ' || a.line1) ilike ${q}
            or exists (
              select 1 from catalog.products p
              where p.organization_id = o.id and p.status = 'active' and p.name ilike ${q}
@@ -379,7 +380,7 @@ export async function listShops(
     where o.status = 'active'
       and (${cityId}::uuid is null or c.id = ${cityId}::uuid)
       and (${q}::text is null or o.display_name ilike ${q} or t.name ilike ${q}
-           or a.area ilike ${q} or a.line1 ilike ${q}
+           or (coalesce(a.area, '') || ' ' || a.line1) ilike ${q}
            or exists (
              select 1 from catalog.products p
              where p.organization_id = o.id and p.status = 'active' and p.name ilike ${q}
