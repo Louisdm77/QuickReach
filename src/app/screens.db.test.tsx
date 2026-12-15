@@ -419,15 +419,10 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
       const { default: ShopOrders } = await import("./business/[slug]/orders/page");
       const fresh = await render(ShopOrders({ params: Promise.resolve({ slug }) } as never));
       expect(fresh).toContain("New order");
-      expect(fresh).toContain("Accept order");
+      expect(fresh).not.toContain("Accept order");
       expect(fresh).toContain("Screen Buyer");
-      await orders.acceptOrder(who.actor!, orgId, orderRef, 20, "req_screens");
-      expect(await render(ShopOrders({ params: Promise.resolve({ slug }) } as never))).toContain("Ready for pickup");
-      const { default: BusinessMoney } = await import("./business/[slug]/money/page");
-      const money = await render(BusinessMoney({ params: Promise.resolve({ slug }) } as never));
-      expect(money).toContain("Legacy business balance");
-      expect(money).toContain("Add your bank account"); // Paystack keys are set here
-      expect(money).toContain(orderRef);
+      expect(fresh).toContain("Branch staff handle this order");
+      await expect(orders.acceptOrder(who.actor!, orgId, orderRef, 20, "req_screens")).rejects.toThrow();
 
       await as(adminId);
       const { default: OpsMoney } = await import("./ops/money/page");
