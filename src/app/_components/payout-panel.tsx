@@ -86,15 +86,25 @@ export function PayoutPanel({
 
             {canWithdrawFunds && <WithdrawalPinForm action={saveWithdrawalPinAction.bind(null, who)} hasPin={hasPin} />}
 
-            {eligible ? (
-              <WithdrawForm action={withdrawAction.bind(null, who, available.currency)} available={toMajorString(available).replace(/\.00$/, "")} />
+            {canWithdrawFunds ? (
+              <>
+                <WithdrawForm
+                  action={withdrawAction.bind(null, who, available.currency)}
+                  available={toMajorString(available).replace(/\.00$/, "")}
+                  disabled={!eligible}
+                />
+                {!eligible && (
+                  <div className="rounded-xl border border-border bg-bg p-3 text-sm text-fg-muted">
+                    {!account ? "Add a verified bank account to unlock withdrawals." :
+                      !hasPin ? "Set your personal six-digit withdrawal PIN to continue." :
+                      onTheWay.amountMinor > 0n ? "You can make another withdrawal after the current transfer is completed." :
+                      "Withdrawals start at " + format(minimum, "en-NG", { hideZeroMinor: true }) + ". Your available balance must reach this amount."}
+                  </div>
+                )}
+              </>
             ) : (
               <div className="rounded-xl border border-border bg-bg p-3 text-sm text-fg-muted">
-                {!canWithdrawFunds ? "Your role can view this balance but cannot withdraw it." :
-                  !account ? "Add a verified bank account to unlock withdrawals." :
-                  !hasPin ? "Set your personal six-digit withdrawal PIN to continue." :
-                  onTheWay.amountMinor > 0n ? "You can make another withdrawal after the current transfer is completed." :
-                  "Withdrawals start at " + format(minimum, "en-NG", { hideZeroMinor: true }) + ". Your available balance must reach this amount."}
+                Your role can view this balance but cannot withdraw it.
               </div>
             )}
           </div>
