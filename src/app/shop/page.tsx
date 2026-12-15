@@ -71,7 +71,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
           <p className="mt-2 max-w-lg text-sm leading-relaxed text-fg-muted sm:text-base">
             Discover trusted local stores, find what you need and get it delivered.
           </p>
-          <form className="mt-5 flex flex-col gap-2 sm:flex-row" role="search" id="shops">
+          <form className="mt-5 flex flex-col gap-2 sm:flex-row" role="search">
             {cities.length > 1 ? (
               <select name="city" defaultValue={city?.id} aria-label="City" className="min-h-12 rounded-full border border-border bg-bg px-4 font-semibold text-fg">
                 {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -123,7 +123,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.14em] text-primary">{city?.name ?? "Your area"}</p>
             <h2 className="text-2xl font-extrabold">{search ? `Results for “${search}”` : "Discover stores"}</h2>
-            <p className="mt-1 text-sm text-fg-muted">{shops.length} {shops.length === 1 ? "store" : "stores"} found</p>
+            <p className="mt-1 text-sm text-fg-muted">Verified local businesses and products</p>
           </div>
           {search && <Link href={`/shop${cityParam ? `?${cityParam}` : ""}`} className="text-sm font-bold text-primary">Clear search</Link>}
         </div>
