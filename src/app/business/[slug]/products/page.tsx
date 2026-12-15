@@ -29,11 +29,12 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
   const membership = actor.memberships.find((m) => m.organizationId === business.id);
   const canManageCatalog = membership?.branchIds === null
     && decide(actor, "catalog.manage", { organizationId: business.id }).allowed;
-  const [products, hours, ratings, giftNotesEnabled] = await Promise.all([
+  const giftBranches = business.branches.filter((branch) => membership?.branchIds === null || membership?.branchIds?.includes(branch.id));
+  const giftSettings = await Promise.all(giftBranches.map(async (branch) => ({ branch, enabled: await getGiftNotesEnabled(actor, business.id, branch.id) })));
+  const [products, hours, ratings] = await Promise.all([
     listProducts(actor, business.id),
     getShopHours(actor, business.id),
     shopReviewSummary(business.id, 5).catch(() => null),
-    getGiftNotesEnabled(actor, business.id),
   ]);
   const listed = business.sellsOnMarketplace && hours.length > 0;
   const now = new Date();
@@ -67,10 +68,15 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
         )}
       </Card>
 
-      <Card className="flex flex-col gap-2">
-        <div><h2 className="font-semibold">Gift presentation</h2><p className="text-sm text-fg-muted">Choose whether customers can add a personal message that your team will print and attach to gift orders.</p></div>
-        <p className="text-sm font-semibold">{giftNotesEnabled ? "Printed gift messages are available" : "Printed gift messages are not offered"}</p>
-        {canManageCatalog && <ActionButton action={setGiftNotesAction.bind(null, business.id, business.slug)} hidden={{ enabled: giftNotesEnabled ? "0" : "1" }} label={giftNotesEnabled ? "Turn off printed gift notes" : "Offer printed gift notes"} pendingLabel="Saving..." variant="secondary" />}
+      <Card className="flex flex-col gap-3">
+        <div><h2 className="font-semibold">Gift presentation</h2><p className="text-sm text-fg-muted">Each branch controls this separately. Enable it only where your team can print and attach gift messages.</p></div>
+        {giftSettings.map(({ branch, enabled }) => (
+          <div key={branch.id} className="flex items-center justify-between gap-3 border-t border-border pt-3">
+            <div><p className="font-semibold">{branch.name}</p><p className="text-sm text-fg-muted">{enabled ? "Printed gift messages are offered" : "Printed gift messages are off"}</p></div>
+            <ActionButton action={setGiftNotesAction.bind(null, business.id, business.slug, branch.id)} hidden={{ enabled: enabled ? "0" : "1" }} label={enabled ? "Turn off" : "Enable"} pendingLabel="Saving..." variant="secondary" />
+          </div>
+        ))}
+        {giftSettings.length === 0 && <p className="text-sm text-fg-muted">No branch is assigned to this account.</p>}
       </Card>
 
       {ratings && (

@@ -172,6 +172,8 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
     const shop = await loadShop(tx, input.shopSlug);
     const { lines, subtotal, sizeClass } = await priceItems(tx, shop.id, input.items);
     const branch = await chosenBranch(tx, shop.id, input.branchId ?? null);
+    const [giftSupport] = await tx<{ enabled: boolean }[]>`select supports_gift_notes as enabled from org.vendor_branches where id = ${branch.id} and organization_id = ${shop.id}`;
+    if (input.isGift && input.giftNote?.trim() && !giftSupport?.enabled) throw ValidationError("order.gift_notes_unavailable", "This branch does not offer printed gift messages. You can still send the order as a gift without a printed note.");
     if (routeBranch && branch.id !== routeBranch.id) {
       throw ConflictError("order.branch_changed", "The selected branch changed. Please refresh checkout and try again.");
     }
@@ -251,7 +253,9 @@ export async function placeOrder(actor: Actor, quoteId: string, input: CheckoutI
         values (${address!.id}, extensions.st_setsrid(extensions.st_makepoint(${input.longitude}, ${input.latitude}), 4326),
                 ${input.accuracyM !== null ? "gps" : "map_pin"}, ${input.accuracyM}, ${actor.userId})`;
     }
-    const giftNote: string | null = input.isGift ? input.giftNote ?? null : null;
+    const [giftSupport] = await tx<{ enabled: boolean }[]>`select supports_gift_notes as enabled from org.vendor_branches where id = ${quote.branch_id} and organization_id = ${shop.id}`;
+    if (input.isGift && input.giftNote?.trim() && !giftSupport?.enabled) throw ValidationError("order.gift_notes_unavailable", "This branch does not offer printed gift messages. You can still send the order as a gift without a printed note.");
+    const giftNote: string | null = input.isGift && giftSupport?.enabled ? input.giftNote ?? null : null;
     const reference = referenceCode("QR");
     const [order] = await tx<{ id: string }[]>`
       insert into commerce.orders
