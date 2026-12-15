@@ -303,7 +303,9 @@ describe.skipIf(!url)("withdrawals (database)", () => {
       const a = { kind: "branch" as const, organizationId: orgId, branchId: branchA };
       const b = { kind: "branch" as const, organizationId: orgId, branchId: branchB };
       await branchSale(branchB, 150_000n, 30);
-      await payments.savePayoutAccount(managerB, b, { bankCode: "058", accountNumber: "0123456722" }, "req");
+      // With test keys, Paystack's test bank (001) is offered and can be saved.
+      expect((await payments.bankList())[0]).toEqual({ name: "Paystack test bank (test mode only)", code: "001" });
+      await payments.savePayoutAccount(managerB, b, { bankCode: "001", accountNumber: "0123456722" }, "req");
 
       // The owner can see a branch's balance but cannot withdraw it.
       expect((await payments.payoutSummary(owner, a)).available.amount_minor).toBe("300000");
