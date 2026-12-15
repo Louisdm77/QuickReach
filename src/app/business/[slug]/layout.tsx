@@ -25,7 +25,7 @@ export default async function BusinessLayout({ children, params }: LayoutProps<"
   const assignedBranch = branchIds?.length === 1
     ? business.branches.find((branch) => branch.id === branchIds[0])
     : undefined;
-  const roleLabel: Record<typeof membership.role, string> = {
+  const roleLabel: Record<string, string> = {
     owner: "Owner",
     manager: "Business manager",
     branch_manager: "Branch manager",
