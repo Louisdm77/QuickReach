@@ -144,7 +144,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.14em] text-primary">{city?.name ?? "Your area"}</p>
             <h2 className="text-2xl font-extrabold">{search ? `Results for “${search}”` : "Discover stores"}</h2>
-            <p className="mt-1 text-sm text-fg-muted">Showing ${firstResult}–${lastResult} of ${directory.total} stores{home && city?.name === home.city ? " · Nearest first" : ""}</p>
+            <p className="mt-1 text-sm text-fg-muted">Showing {firstResult}–{lastResult} of {directory.total} stores{home && city?.name === home.city ? " · Nearest first" : ""}</p>
           </div>
           {search && <Link href={`/shop${cityParam ? `?${cityParam}` : ""}` as Route} className="text-sm font-bold text-primary">Clear search</Link>}
         </div>
