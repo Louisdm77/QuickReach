@@ -235,7 +235,9 @@ export async function getGiftNotesEnabled(actor: Actor, organizationId: string, 
 
 /** Toggle printed gift messages for one branch only. */
 export async function setGiftNotesEnabled(actor: Actor, organizationId: string, branchId: string, enabled: boolean, requestId: string): Promise<void> {
-  authorize(actor, "catalog.manage", { organizationId, branchId });
+  const membership = actor.memberships.find((m) => m.organizationId === organizationId);
+  if (!membership || !["owner", "manager", "branch_manager"].includes(membership.role) || (membership.branchIds !== null && !membership.branchIds.includes(branchId))) throw NotFoundError("branch");
+  authorize(actor, "branches.view", { organizationId, branchId });
   await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const [branch] = await tx<{ id: string }[]>`
       update org.vendor_branches set supports_gift_notes = ${enabled}
