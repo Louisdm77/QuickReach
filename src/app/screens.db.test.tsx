@@ -340,6 +340,9 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const orders = await import("@/modules/orders/server");
     await orders.becomeCustomer(buyerId, "req_screens");
     const buyer = await as(buyerId);
+    // A removed business membership must return a dual-role customer to shopping, not a 404.
+    const { default: BusinessLayout } = await import("./business/[slug]/layout");
+    expect(await redirectOf(BusinessLayout({ params: Promise.resolve({ slug }), children: null } as never))).toBe("/shop");
     const { default: Home } = await import("./home/page");
     expect(await redirectOf(Home())).toBe("/shop");
     expect(await render(Shops({ searchParams: Promise.resolve({ q: "amala" }) } as never))).toContain("Screen Test Foods");

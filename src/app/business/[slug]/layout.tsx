@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getActor, requireSession } from "@/modules/identity/server";
 import { countDeliveriesAwaitingPayment } from "@/modules/logistics/server";
 import { newShopOrders } from "@/modules/orders/server";
@@ -16,7 +16,7 @@ export default async function BusinessLayout({ children, params }: LayoutProps<"
   const actor = await getActor();
   if (!actor) notFound();
   const business = await getBusinessOverview(actor, slug).catch((error: unknown) => {
-    if (isAppError(error) && error.kind === "not_found") notFound();
+    if (isAppError(error) && error.kind === "not_found") redirect(actor.customerId ? "/shop" : "/home");
     throw error;
   });
   const base = `/business/${business.slug}`;
