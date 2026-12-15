@@ -12,8 +12,7 @@ create index if not exists products_marketplace_name_trgm_idx
   where status = 'active';
 
 create index if not exists addresses_marketplace_search_trgm_idx
-  on geo.addresses using gin ((coalesce(area, '') || ' ' || line1) extensions.gin_trgm_ops)
-  where archived_at is null;
+  on geo.addresses using gin ((coalesce(area, '') || ' ' || line1) extensions.gin_trgm_ops);
 
 -- The listing resolves one active branch per organization, constrained to the
 -- selected city. This composite index supports that lookup without changing
