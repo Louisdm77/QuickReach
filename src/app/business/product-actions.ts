@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { productSchema } from "@/modules/catalog";
-import { archiveProduct, finishProductImageUpload, saveProduct, saveShopHours, setProductSoldOut, startProductImageUpload } from "@/modules/catalog/server";
+import { archiveProduct, finishProductImageUpload, saveProduct, saveShopHours, setGiftNotesEnabled, setProductSoldOut, startProductImageUpload } from "@/modules/catalog/server";
 import { getActor } from "@/modules/identity/server";
 import { isAppError } from "@/platform/errors";
 import { currentRequestId } from "@/platform/request";
@@ -65,6 +65,21 @@ export async function saveHoursAction(organizationId: string, slug: string, _pre
   }
   revalidatePath(`/business/${slug}`, "layout");
   return { ok: true, message: "Opening hours saved." };
+}
+
+/** Let customers know this shop can print and attach a message to gift orders. */
+export async function setGiftNotesAction(organizationId: string, slug: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await getActor();
+  if (!actor) return { error: "Please sign in again." };
+  const enabled = formText(form, "enabled") === "1";
+  try {
+    await setGiftNotesEnabled(actor, organizationId, enabled, await currentRequestId());
+  } catch (error) {
+    return errorToFormState(error, { operation: "set_gift_notes" });
+  }
+  revalidatePath(`/business/${slug}/products`);
+  revalidatePath(`/shop/${slug}`);
+  return { ok: true, message: enabled ? "Printed gift notes are now available." : "Printed gift notes are turned off." };
 }
 
 type Result<T> = ({ ok: true } & T) | { ok: false; error: string };

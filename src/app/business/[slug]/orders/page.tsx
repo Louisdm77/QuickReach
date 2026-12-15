@@ -38,8 +38,8 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
   const multiBranch = business.branches.length > 1;
   const fresh = orders.filter((o) => o.stage === "awaiting_shop");
   const preparing = orders.filter((o) => o.stage === "preparing");
-  const moving = orders.filter((o) => ["ready_for_pickup", "finding_rider", "rider_to_shop", "picked_up", "on_the_way", "rider_waiting", "returning"].includes(o.stage));
-  const done = orders.filter((o) => o.stage === "delivered" || o.stage === "cancelled");
+  const moving = orders.filter((o) => ["ready_for_pickup", "finding_rider", "rider_assigned", "rider_to_shop", "rider_arrived", "picked_up", "on_the_way", "rider_waiting", "returning"].includes(o.stage));
+  const done = orders.filter((o) => o.stage === "delivered" || o.stage === "returned" || o.stage === "cancelled");
   const accept = acceptOrderAction.bind(null, business.id, business.slug);
   const reject = rejectOrderAction.bind(null, business.id, business.slug);
   const ready = orderReadyAction.bind(null, business.id, business.slug);
@@ -114,14 +114,14 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
                   </span>
                   <span className="text-fg-muted">
                     {day.format(o.placedAt)} · {o.fulfillmentMethod === "pickup" ? "Store pickup" : "Delivery"}
-                    {o.stage === "delivered" ? o.fulfillmentMethod === "pickup" ? " · Collected by customer" : " · Delivered to recipient" : " · Cancelled"}
+                    {o.stage === "delivered" ? o.fulfillmentMethod === "pickup" ? " · Collected by customer" : " · Delivered to recipient" : o.stage === "returned" ? " · Returned to shop" : " · Cancelled"}
                     {o.cancelReason ? ` · ${o.cancelReason}` : ""}
                   </span>
                   {o.branchName && <span className="text-xs text-fg-muted">Branch: {o.branchName}</span>}
                   {o.deliveryReference && <span className="text-xs text-fg-muted">Delivery ref: {o.deliveryReference}</span>}
                 </span>
                 <span className="flex flex-col items-end gap-1">
-                  <OrderStageBadge stage={o.stage} who="business" />
+                  <OrderStageBadge stage={o.stage} who="business" fulfillmentMethod={o.fulfillmentMethod} />
                   <span className="tabular-nums">{format(fromDto(o.shopReceives))}</span>
                 </span>
               </li>
@@ -157,9 +157,9 @@ function OrderCard({ order: o, highlight = false, showBranch = false, children }
             {o.recipientPhone ? ` · ${formatPhoneNational(o.recipientPhone)}` : ""} · {o.dropoff}
           </p>
           {showBranch && o.branchName && <p className="text-sm font-bold text-primary">Branch: {o.branchName}</p>}
-          {o.isGift && <p className="text-sm font-semibold text-primary">Gift order</p>}
+          {o.isGift && <div className="rounded-[var(--radius-md)] border-2 border-primary bg-primary-soft/30 p-3"><p className="font-extrabold text-primary">🎁 GIFT ORDER</p><p className="text-xs text-fg-muted">Prepare and hand over as a gift.</p>{o.giftNote && <div className="mt-2 rounded border border-border bg-bg p-3"><p className="text-xs font-bold uppercase tracking-wide text-primary">Print and attach this message</p><p className="mt-1 whitespace-pre-wrap text-sm">{o.giftNote}</p></div>}</div>}
         </div>
-        <OrderStageBadge stage={o.stage} who="business" />
+        <OrderStageBadge stage={o.stage} who="business" fulfillmentMethod={o.fulfillmentMethod} />
       </div>
       <ul className="flex flex-col gap-1 rounded-[var(--radius-md)] bg-surface p-3 text-sm">
         {o.items.map((i) => (

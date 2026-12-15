@@ -14,6 +14,7 @@ const CUSTOMER: Record<OrderStage, string> = {
   on_the_way: "On the way to you",
   rider_waiting: "Your rider is at your address",
   returning: "Going back to the shop",
+  returned: "Returned to the shop",
   delivered: "Delivered",
   cancelled: "Cancelled",
 };
@@ -31,6 +32,7 @@ const BUSINESS: Record<OrderStage, string> = {
   on_the_way: "With the rider",
   rider_waiting: "Rider can't reach the customer",
   returning: "Coming back to you",
+  returned: "Returned to the shop",
   delivered: "Delivered",
   cancelled: "Cancelled",
 };
@@ -48,14 +50,18 @@ const TONE: Record<OrderStage, string> = {
   on_the_way: "bg-primary/10 text-primary",
   rider_waiting: "bg-warning/15 text-warning",
   returning: "bg-warning/15 text-warning",
+  returned: "bg-warning/15 text-warning",
   delivered: "bg-success/15 text-success",
   cancelled: "bg-danger/15 text-danger",
 };
 
-export const orderStageLabel = (stage: OrderStage, who: "customer" | "business" = "customer") => (who === "customer" ? CUSTOMER : BUSINESS)[stage];
+export const orderStageLabel = (stage: OrderStage, who: "customer" | "business" = "customer", fulfillmentMethod?: "delivery" | "pickup") => {
+  if (stage === "delivered" && fulfillmentMethod === "pickup") return who === "customer" ? "Picked up by you" : "Collected by customer";
+  return (who === "customer" ? CUSTOMER : BUSINESS)[stage];
+};
 
-export function OrderStageBadge({ stage, who = "customer" }: { stage: OrderStage; who?: "customer" | "business" }) {
-  return <span className={`inline-flex shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${TONE[stage]}`}>{orderStageLabel(stage, who)}</span>;
+export function OrderStageBadge({ stage, who = "customer", fulfillmentMethod }: { stage: OrderStage; who?: "customer" | "business"; fulfillmentMethod?: "delivery" | "pickup" }) {
+  return <span className={`inline-flex shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${TONE[stage]}`}>{orderStageLabel(stage, who, fulfillmentMethod)}</span>;
 }
 
 /** Customer progress reflects confirmed payment and actual order/delivery transitions. */
@@ -85,7 +91,7 @@ const DELIVERY_ORDER: OrderStage[] = ["awaiting_payment", "awaiting_shop", "prep
 const PICKUP_ORDER: OrderStage[] = ["awaiting_payment", "awaiting_shop", "preparing", "ready_for_pickup", "delivered"];
 
 export function OrderProgress({ stage, fulfillmentMethod = "delivery" }: { stage: OrderStage; fulfillmentMethod?: "delivery" | "pickup" }) {
-  if (stage === "cancelled" || stage === "returning") return null;
+  if (stage === "cancelled" || stage === "returning" || stage === "returned") return null;
   const pickup = fulfillmentMethod === "pickup";
   const steps = pickup ? PICKUP_STEPS : DELIVERY_STEPS;
   const order = pickup ? PICKUP_ORDER : DELIVERY_ORDER;

@@ -11,6 +11,8 @@ export {
   saveProduct,
   setProductSoldOut,
   getShopHours,
+  getGiftNotesEnabled,
+  setGiftNotesEnabled,
   readHours,
   saveShopHours,
   type Shop,

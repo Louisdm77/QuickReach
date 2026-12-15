@@ -84,10 +84,8 @@ export function NewOrderWatcher({ organizationId, slug, count, newestAt }: { org
           setAlert(result.newest);
           ding();
         }
-        if (result.count !== shown.current) {
-          shown.current = result.count;
-          router.refresh();
-        }
+        if (result.count !== shown.current) shown.current = result.count;
+        router.refresh();
       } catch {
         // offline or the server is busy: try again next time
       } finally {

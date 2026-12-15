@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { Alert, Button, Field, SelectField } from "@/ui";
 import type { FormState } from "../../_lib/form-state";
 
@@ -9,6 +10,8 @@ type Action = (prev: FormState, form: FormData) => Promise<FormState>;
 /** Accept a new order and say how long it will take to get ready. */
 export function AcceptOrderForm({ action, reference, prepTimes }: { action: Action; reference: string; prepTimes: readonly number[] }) {
   const [state, formAction, pending] = useActionState(action, {} as FormState);
+  const router = useRouter();
+  useEffect(() => { if (state.ok) router.refresh(); }, [state, router]);
   return (
     <form action={formAction} className="flex flex-col gap-3">
       <input type="hidden" name="reference" value={reference} />
@@ -29,6 +32,8 @@ export function AcceptOrderForm({ action, reference, prepTimes }: { action: Acti
 /** Turn an order down. The customer gets all their money back. */
 export function RejectOrderForm({ action, reference }: { action: Action; reference: string }) {
   const [state, formAction, pending] = useActionState(action, {} as FormState);
+  const router = useRouter();
+  useEffect(() => { if (state.ok) router.refresh(); }, [state, router]);
   return (
     <details className="rounded-[var(--radius-md)] border border-border p-3">
       <summary className="cursor-pointer text-sm font-semibold text-danger">Can&apos;t do this order</summary>
