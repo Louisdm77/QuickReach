@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { Route } from "next";
 import Link from "next/link";
 import { listShops } from "@/modules/catalog/server";
 import { listCities } from "@/modules/geo/server";
@@ -31,7 +32,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
   const openShops = shops.filter((s) => s.openNow);
   const closedShops = shops.filter((s) => !s.openNow);
   const cityParam = city ? `city=${encodeURIComponent(city.id)}` : "";
-  const categoryHref = (kind: string) => `/shop?${cityParam}${cityParam ? "&" : ""}q=${encodeURIComponent(kind)}`;
+  const categoryHref = (kind: string): Route => `/shop?${cityParam}${cityParam ? "&" : ""}q=${encodeURIComponent(kind)}` as Route;
 
   return (
     <>
@@ -110,7 +111,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
             <span className="text-xs text-fg-muted">Browse by store type</span>
           </div>
           <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
-            <Link href={`/shop${cityParam ? `?${cityParam}` : ""}`} className={`whitespace-nowrap rounded-full border px-4 py-2.5 text-sm font-bold ${search ? "border-border bg-bg text-fg" : "border-primary bg-primary text-primary-fg"}`}>All stores</Link>
+            <Link href={`/shop${cityParam ? `?${cityParam}` : ""}` as Route} className={`whitespace-nowrap rounded-full border px-4 py-2.5 text-sm font-bold ${search ? "border-border bg-bg text-fg" : "border-primary bg-primary text-primary-fg"}`}>All stores</Link>
             {kinds.map((kind) => (
               <Link key={kind} href={categoryHref(kind)} className={`whitespace-nowrap rounded-full border px-4 py-2.5 text-sm font-bold ${search === kind ? "border-primary bg-primary text-primary-fg" : "border-border bg-bg text-fg"}`}>{kind}</Link>
             ))}
