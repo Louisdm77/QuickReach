@@ -31,7 +31,7 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
     && decide(actor, "catalog.manage", { organizationId: business.id }).allowed;
   const giftBranches = business.branches.filter((branch) => membership?.branchIds === null || membership?.branchIds?.includes(branch.id));
   const giftSettings = await Promise.all(giftBranches.map(async (branch) => ({ branch, enabled: await getGiftNotesEnabled(actor, business.id, branch.id) })));
-  const [products, hours, ratings, giftNotesEnabled] = await Promise.all([
+  const [products, hours, ratings] = await Promise.all([
     listProducts(actor, business.id),
     getShopHours(actor, business.id),
     shopReviewSummary(business.id, 5).catch(() => null),
