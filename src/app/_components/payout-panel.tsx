@@ -54,10 +54,12 @@ export function PayoutPanel({
           </h2>
           <p className="mt-1 text-3xl font-extrabold tabular-nums">{format(available)}</p>
           <p className="mt-1 text-xs text-fg-muted">Only cleared earnings are available for withdrawal.</p>
-          {who.kind === "driver" && pendingSettlement.amountMinor > 0n && (
+          {pendingSettlement.amountMinor > 0n && (
             <div className="mt-3 rounded-xl bg-surface p-3 text-sm">
               <p className="font-semibold">Pending settlement · {format(pendingSettlement)}</p>
-              <p className="mt-1 text-fg-muted">Available to withdraw 24 hours after each delivery is completed.</p>
+              <p className="mt-1 text-fg-muted">
+                {who.kind === "driver" ? "Available to withdraw 24 hours after each delivery is completed." : "Available to withdraw 24 hours after each order is delivered."}
+              </p>
             </div>
           )}
           {onTheWay.amountMinor > 0n && <p className="mt-2 text-sm font-medium text-warning">{format(onTheWay)} is already on its way to your bank.</p>}
@@ -108,6 +110,7 @@ export function PayoutPanel({
                 <span className="flex flex-col">
                   <span className="font-medium">{day.format(w.at)}</span>
                   <span className={STATUS[w.status]?.[1] ?? "text-fg-muted"}>{STATUS[w.status]?.[0] ?? w.status}</span>
+                  {w.branchName && <span className="text-fg-muted">Branch: {w.branchName}</span>}
                   {w.to && <span className="text-fg-muted">To {w.to}</span>}
                   {w.note && <span className="text-fg-muted">Bank transfer by Deliverr: {w.note}</span>}
                 </span>

@@ -8,6 +8,20 @@ not) is in [STATUS.md](STATUS.md); the rules are in
 
 Last updated: 25 November 2026.
 
+## 15 December 2026: bank accounts and business withdrawals
+
+Live evidence (audit log, Supabase): three "payout_account.saved" events today
+created no business account. Two causes: (1) Paystack returns the same
+recipient code for the same bank account, and savePayoutAccount upserted on
+(provider, recipient code), so a business saving a rider's bank account
+updated the rider's row; (2) payout_accounts_one_default_org counted branch
+rows, so no branch could save an account once the business had one. Fixed in
+payments/withdrawals.ts (owner-scoped save) and migration 20261215220000.
+Deploy order matters: the old code fails against the new index (its ON
+CONFLICT has no matching constraint), so ship the code first, then apply the
+migration. Business/branch sales now wait 24 hours (order_fulfilled journal
+time) before withdrawal, like rider pay.
+
 ## 28 November 2026
 
 Cancel alerts: when a job is cancelled (business cancelDelivery, sender
