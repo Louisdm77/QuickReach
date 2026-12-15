@@ -302,7 +302,7 @@ export function ShopOrder({
                     name="branchId"
                     value={b.id}
                     checked={branch === b.id}
-                    onChange={() => { setBranch(b.id); setGiftNote(null); }}
+                    onChange={() => { setBranch(b.id); setGiftNote(""); }}
                     className="mt-1 h-5 w-5 accent-[var(--color-primary)]"
                   />
                   <span className="flex flex-col">
