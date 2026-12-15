@@ -4,10 +4,11 @@ import { redirect } from "next/navigation";
 import { VEHICLE_LABELS, type VehicleType } from "@/modules/fleet";
 import { getMyRiderProfile, myDocuments } from "@/modules/fleet/server";
 import { getActor, requireSession } from "@/modules/identity/server";
-import { getRiderDashboard, HANDED_BACK_HIDDEN_MIN } from "@/modules/logistics/server";
+import { getRiderDashboard, getRiderStats, HANDED_BACK_HIDDEN_MIN, type RiderStats } from "@/modules/logistics/server";
 import { pushPublicKey } from "@/modules/notifications/server";
 import { getRiderEarnings } from "@/modules/payments/server";
-import { format, fromDto } from "@/platform/money";
+import { getMyRiderReviews } from "@/modules/reviews/server";
+import { format, fromDto, type MoneyDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, buttonClasses, Card } from "@/ui";
 import { AutoRefresh } from "../_components/action-button";
@@ -24,7 +25,15 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
   const [profile, query] = await Promise.all([getMyRiderProfile(session.userId), searchParams]);
   if (!profile || profile.status === "offboarded") redirect("/rider/apply");
   const actor = profile.status === "active" ? await getActor() : null;
-  const [dashboard, earnings] = actor ? await Promise.all([getRiderDashboard(actor), getRiderEarnings(actor)]) : [null, null];
+  const [dashboard, earnings, stats, reviews] = actor
+    ? await Promise.all([
+        getRiderDashboard(actor),
+        getRiderEarnings(actor),
+        // The summary is extra: if it can't load, the Jobs screen still works.
+        getRiderStats(actor).catch(() => null),
+        getMyRiderReviews(actor).catch(() => null),
+      ])
+    : [null, null, null, null];
   const pushKey = actor ? await pushPublicKey().catch(() => null) : null;
   const justDelivered = typeof query.delivered === "string" ? earnings?.completed.find((c) => c.reference === query.delivered) : undefined;
   const vehicle = profile.vehicle;
@@ -94,7 +103,9 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
           </p>
         </Card>
       )}
-      {earnings && (
+      {stats ? (
+        <RiderSummary stats={stats} rating={reviews ? { average: reviews.average, count: reviews.count } : null} />
+      ) : earnings && (
         <Link href="/rider/earnings" className="flex items-center justify-between rounded-[var(--radius-lg)] border border-border bg-bg p-4">
           <span className="flex flex-col">
             <span className="text-sm text-fg-muted">Earned today</span>
@@ -128,5 +139,33 @@ function Step({ n, children }: { n: number; children: React.ReactNode }) {
       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface text-xs font-bold">{n}</span>
       <span>{children}</span>
     </li>
+  );
+}
+
+const naira = (m: MoneyDto) => format(fromDto(m), "en-NG", { hideZeroMinor: true });
+
+/** Today at a glance: pay, the week, rating and acceptance. Each links to its page. */
+function RiderSummary({ stats, rating }: { stats: RiderStats; rating: { average: number | null; count: number } | null }) {
+  return (
+    <section aria-label="Your day" className="grid grid-cols-2 gap-2">
+      <Link href="/rider/earnings" className="col-span-2 flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-primary/30 bg-primary-soft p-4">
+        <span className="flex flex-col">
+          <span className="text-xs font-semibold text-fg-muted">Earned today</span>
+          <span className="text-2xl font-extrabold tabular-nums">{naira(stats.today.pay)}</span>
+          <span className="text-xs text-fg-muted">{stats.today.jobs} {stats.today.jobs === 1 ? "job" : "jobs"} · this week {naira(stats.week.pay)}</span>
+        </span>
+        <span className="text-sm font-bold text-primary">Earnings →</span>
+      </Link>
+      <Link href="/rider/stats" className="flex flex-col gap-0.5 rounded-[var(--radius-lg)] border border-border bg-bg p-3">
+        <span className="text-xs font-semibold text-fg-muted">Rating</span>
+        <span className="text-lg font-extrabold tabular-nums">{rating?.average != null ? `★ ${rating.average.toFixed(1)}` : "New"}</span>
+        <span className="text-xs text-fg-muted">{rating ? `${rating.count} ${rating.count === 1 ? "rating" : "ratings"}` : "No ratings yet"}</span>
+      </Link>
+      <Link href="/rider/stats" className="flex flex-col gap-0.5 rounded-[var(--radius-lg)] border border-border bg-bg p-3">
+        <span className="text-xs font-semibold text-fg-muted">Acceptance</span>
+        <span className="text-lg font-extrabold tabular-nums">{stats.offers.acceptanceRate === null ? "–" : `${stats.offers.acceptanceRate}%`}</span>
+        <span className="text-xs text-fg-muted">Last 30 days</span>
+      </Link>
+    </section>
   );
 }

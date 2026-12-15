@@ -81,3 +81,4 @@ export {
 
 export { getDeliveryChat, markDeliveryChatRead, updateDeliveryChatPresence, sendDeliveryChatMessage, type DeliveryChatMessage } from "./delivery-chat";
 export { getDeliveryVoiceCall, startDeliveryVoiceCall, acceptDeliveryVoiceCall, declineDeliveryVoiceCall, endDeliveryVoiceCall, getDeliveryVoiceToken } from "./voice-calls";
+export { type EarningsPeriod, getRiderStats, listRiderJobPay, type RiderJobPay, type RiderStats, STATS_WINDOW_DAYS } from "./rider-stats";

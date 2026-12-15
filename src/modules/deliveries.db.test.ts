@@ -605,6 +605,27 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     expect(history[0]?.releaseReason).toBe("Problem with my motorcycle");
     expect(history[1]?.pay).not.toBeNull();
 
+    // The rider's dashboard numbers follow from exactly these three jobs.
+    const stats = await logistics.getRiderStats(rider);
+    expect(stats.today).toEqual({ pay: history[1]!.pay, jobs: 1 });
+    expect(stats.week.jobs).toBe(1);
+    expect(stats.month.jobs).toBe(1);
+    expect(stats.lifetimeJobs).toBe(1);
+    expect(stats.offers).toEqual({ accepted: 2, declined: 1, missed: 0, acceptanceRate: 67 });
+    expect(stats.jobs).toEqual({ completed: 1, handedBack: 1, lateToPickup: 0, completionRate: 50 });
+    expect(stats.lastSevenDays).toHaveLength(7);
+    expect(stats.lastSevenDays.at(-1)).toMatchObject({ pay: history[1]!.pay, jobs: 1 });
+    expect(stats.lastSevenDays.slice(0, 6).every((d) => d.jobs === 0)).toBe(true);
+    expect(stats.riderShareBps).toBeGreaterThan(0);
+    // Each paid job shows how its fee was split; the parts add up.
+    const jobs = await logistics.listRiderJobPay(rider);
+    expect(jobs.map((j) => j.reference)).toEqual([kept]);
+    expect(jobs[0]!.pay).toEqual(history[1]!.pay);
+    expect(BigInt(jobs[0]!.pay.amount_minor) + BigInt(jobs[0]!.deliverr.amount_minor)).toBe(BigInt(jobs[0]!.fee.amount_minor));
+    expect(jobs[0]!.outcome).toBe("delivered");
+    await expect(logistics.getRiderStats(owner)).rejects.toThrow();
+    await expect(logistics.listRiderJobPay(owner)).rejects.toThrow();
+
     const payments = await import("@/modules/payments/server");
     const report = await payments.getMoneyReport(admin);
     const today = report.days[0]!;
@@ -777,6 +798,9 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     const [earned] = await sql<{ n: number }[]>`
       select count(*)::int as n from finance.ledger_journals j where j.reference_type = 'delivery' and j.reference_id = ${back.id} and j.kind = 'rider_earning'`;
     expect(earned?.n).toBe(1); // paid for the trip
+    // The rider's earnings count the returned trip too, marked as returned.
+    expect((await logistics.getRiderStats(rider)).today.jobs).toBe(1);
+    expect((await logistics.listRiderJobPay(rider)).map((j) => [j.reference, j.outcome])).toEqual([[reference, "returned"]]);
     expect((await logistics.getRiderDashboard(rider)).activeJob).toBeNull(); // free for the next job
     await logistics.setRiderOnline(rider, false, "req");
   });

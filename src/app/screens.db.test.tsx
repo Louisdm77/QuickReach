@@ -324,6 +324,17 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     expect(earnings).toContain("Bank withdrawals are not enabled yet"); // no Paystack keys in this test
     expect(earnings).toContain("Your balance remains recorded safely in Deliverr.");
     expect(earnings).toContain("Screen Test Foods");
+    expect(earnings).toContain("How your pay works");
+    expect(earnings).toContain("Last 7 days");
+    const doneText = done.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(doneText).toContain("Earned today");
+    expect(doneText).toMatch(/1 job · this week/);
+    const { default: Stats } = await import("./rider/stats/page");
+    const statsText = (await render(Stats())).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(statsText).toContain("Your stats");
+    expect(statsText).toContain("Acceptance");
+    expect(statsText).toMatch(/1 accepted · 0 declined · 0 missed/);
+    expect(statsText).toContain("Deliveries done");
 
     await as(adminId);
     const { default: Money } = await import("./ops/money/page");
