@@ -375,7 +375,9 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
       await logistics.handlePaystackWebhook(paid, createHmac("sha512", secret).update(paid).digest("hex"), "req_screens");
 
       const { default: MyOrders } = await import("./orders/page");
-      expect(await render(MyOrders())).toContain("Paid · waiting for the shop to accept");
+      const myOrders = await render(MyOrders());
+      expect(myOrders).toContain("Paid · waiting for the shop to accept");
+      expect(myOrders).toContain("Home delivery · Delivery in progress");
       const { default: OrderPage } = await import("./orders/[reference]/page");
       const detail = await render(OrderPage({ params: Promise.resolve({ reference: orderRef }), searchParams: Promise.resolve({}) } as never));
       expect(detail).toContain("2 × Screen Test Amala");
