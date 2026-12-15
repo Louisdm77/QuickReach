@@ -10,8 +10,8 @@ import { getBusinessOverview } from "@/modules/organizations/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
 import { Alert, buttonClasses, DeliveryStatusBadge } from "@/ui";
-import { AutoRefresh } from "../../_components/action-button";
-import { PushToggle } from "../../_components/push-toggle";
+import { AutoRefresh } from "../../../_components/action-button";
+import { PushToggle } from "../../../_components/push-toggle";
 
 export const metadata: Metadata = { title: "Deliveries" };
 
