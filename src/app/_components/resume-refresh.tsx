@@ -21,7 +21,7 @@ export function ResumeRefresh() {
       if (document.visibilityState !== "visible") return;
       const since = hiddenAt.current;
       hiddenAt.current = null;
-      if (since === null || Date.now() - since < 30_000) return;
+      if (since === null || Date.now() - since < 5_000) return;
       if (Date.now() - lastRefreshAt.current < 5_000) return;
       lastRefreshAt.current = Date.now();
       router.refresh();

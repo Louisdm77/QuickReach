@@ -2,6 +2,7 @@ import type { Route } from "next";
 import Link from "next/link";
 import { Logo } from "@/ui";
 import { AccountLink, BottomTabs, HelpLink, type Tab, TabNav } from "./tab-nav";
+import { ResumeRefresh } from "./resume-refresh";
 
 export { Logo } from "@/ui";
 
@@ -48,6 +49,7 @@ export function AppShell({
   const bottomBar = Boolean(tabs && tabs.length <= BOTTOM_BAR_MAX && tabs.every((t) => t.icon));
   return (
     <div className="flex min-h-full flex-1 flex-col bg-surface">
+      <ResumeRefresh />
       <header className="sticky top-0 z-10 border-b border-border bg-bg/95 backdrop-blur">
         <div className={`mx-auto flex w-full ${width} items-center justify-between gap-3 px-4 py-2.5`}>
           <div className="flex min-w-0 items-center gap-2.5">

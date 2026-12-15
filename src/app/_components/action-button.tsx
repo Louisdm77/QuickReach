@@ -25,6 +25,8 @@ export function ActionButton({
   fullWidth?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(action, {} as FormState);
+  const router = useRouter();
+  useEffect(() => { if (state.ok) router.refresh(); }, [state, router]);
   return (
     <form action={formAction} className="flex flex-col gap-2">
       {Object.entries(hidden).map(([k, v]) => (
