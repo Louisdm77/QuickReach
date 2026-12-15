@@ -113,9 +113,12 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
                     {o.reference} · {o.recipientName}
                   </span>
                   <span className="text-fg-muted">
-                    {day.format(o.placedAt)}
+                    {day.format(o.placedAt)} · {o.fulfillmentMethod === "pickup" ? "Store pickup" : "Delivery"}
+                    {o.stage === "delivered" ? o.fulfillmentMethod === "pickup" ? " · Collected by customer" : " · Delivered to recipient" : " · Cancelled"}
                     {o.cancelReason ? ` · ${o.cancelReason}` : ""}
                   </span>
+                  {o.branchName && <span className="text-xs text-fg-muted">Branch: {o.branchName}</span>}
+                  {o.deliveryReference && <span className="text-xs text-fg-muted">Delivery ref: {o.deliveryReference}</span>}
                 </span>
                 <span className="flex flex-col items-end gap-1">
                   <OrderStageBadge stage={o.stage} who="business" />
