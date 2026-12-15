@@ -42,6 +42,11 @@ export default async function MyOrdersPage() {
                   <p className="text-xs text-fg-muted">
                     {when.format(o.placedAt)} · {o.reference}
                   </p>
+                  <p className="text-xs font-medium text-fg-muted">
+                    {o.fulfillmentMethod === "pickup" ? "Store pickup" : "Home delivery"} · {o.stage === "cancelled" ? "Cancelled" : o.fulfillmentMethod === "pickup" ? o.stage === "delivered" ? "Picked up by customer" : o.stage === "ready_for_pickup" ? "Ready for collection" : "Awaiting collection" : o.stage === "delivered" ? "Delivered to recipient" : ["picked_up", "on_the_way", "rider_waiting", "returning"].includes(o.stage) ? "Collected by rider" : "Delivery in progress"}
+                  </p>
+                  {o.branchName && <p className="text-xs text-fg-muted">Branch: {o.branchName}</p>}
+                  {o.deliveryReference && <p className="text-xs text-fg-muted">Delivery reference: {o.deliveryReference}</p>}
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   <OrderStageBadge stage={o.stage} />
