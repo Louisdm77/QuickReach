@@ -62,7 +62,7 @@ export function ShopOrder({
     placeOrderAction.bind(null, slug),
     {} as CheckoutState,
   );
-  const latest = (placed.at ?? 0) > (quoted.at ?? 0) ? placed : quoted;
+  const latest = placed.at !== undefined && placed.at >= (quoted.at ?? 0) ? placed : quoted;
   const v = latest.values;
   const e = latest.fieldErrors;
   const checkout = useRef<HTMLFormElement>(null);
@@ -254,7 +254,7 @@ export function ShopOrder({
             </label>
           </fieldset>
 
-          <section className={`flex flex-col gap-3 rounded-[var(--radius-lg)] border-2 ${isGift ? "border-primary bg-primary-soft/30" : "border-border"} p-4`}>
+          <section key={latest.at ?? "initial"} className={`flex flex-col gap-3 rounded-[var(--radius-lg)] border-2 ${isGift ? "border-primary bg-primary-soft/30" : "border-border"} p-4`}>
             <label className="flex cursor-pointer items-start gap-3">
               <input type="checkbox" value="true" checked={isGift} onChange={(event) => setIsGift(event.target.checked)} className="mt-1 h-5 w-5 accent-[var(--color-primary)]" />
               <span className="flex flex-col gap-1"><strong className="text-base">🎁 Send this order as a gift</strong><span className="text-sm text-fg-muted">We’ll identify it clearly as a gift for the store and recipient.</span></span>
@@ -295,7 +295,7 @@ export function ShopOrder({
           )}
 
           {branches.length > 1 && (
-            <fieldset className="flex flex-col gap-2">
+            <fieldset key={latest.at ?? "initial"} className="flex flex-col gap-2">
               <legend className="mb-1 font-semibold">Which branch should make your order?</legend>
               {e?.branchId && <p className="text-sm text-danger">{e.branchId}</p>}
               {branches.map((b) => (
