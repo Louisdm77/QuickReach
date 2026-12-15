@@ -62,7 +62,7 @@ export function ShopOrder({
     placeOrderAction.bind(null, slug),
     {} as CheckoutState,
   );
-  const latest = (placed.at ?? 0) > (quoted.at ?? 0) ? placed : quoted;
+  const latest = placed.at !== undefined && placed.at >= (quoted.at ?? 0) ? placed : quoted;
   const v = latest.values;
   const e = latest.fieldErrors;
   const checkout = useRef<HTMLFormElement>(null);
@@ -136,7 +136,7 @@ export function ShopOrder({
     quoted.quote &&
     quoted.values?.items === items &&
     quoted.values?.fulfillmentMethod === fulfillmentMethod &&
-    quoted.values?.isGift === (isGift ? "true" : "") &&
+    quoted.values?.isGift === (isGift ? "true" : "false") &&
     (!isGift || quoted.values?.giftNote === (giftNote ?? v?.giftNote ?? "")) &&
     quoted.values?.latitude === currentLatitude &&
     quoted.values?.longitude === currentLongitude &&
@@ -229,7 +229,6 @@ export function ShopOrder({
           noValidate
         >
           <h2 className="text-xl font-bold">Checkout</h2>
-          {latest.error && <Alert tone="danger">{latest.error}</Alert>}
           {missingLabels.length > 0 && (
             <Alert tone="danger" title="Please complete the missing information">
               We need: {missingLabels.join(", ")}. We&apos;ve taken you back to the first field that needs attention.
@@ -238,6 +237,10 @@ export function ShopOrder({
           {e?.items && <Alert tone="danger">{e.items}</Alert>}
           <input type="hidden" name="items" value={items} />
           <input type="hidden" name="fulfillmentMethod" value={fulfillmentMethod} />
+          {/* Submit controlled choices explicitly so browser form resets cannot swap them. */}
+          <input type="hidden" name="isGift" value={isGift ? "true" : "false"} />
+          <input type="hidden" name="giftNote" value={isGift && supportsGiftNotes ? (giftNote ?? v?.giftNote ?? "") : ""} />
+          {branches.length > 0 && <input type="hidden" name="branchId" value={branch} />}
 
           <fieldset className="flex flex-col gap-2">
             <legend className="font-semibold">How would you like to receive your order?</legend>
@@ -251,13 +254,13 @@ export function ShopOrder({
             </label>
           </fieldset>
 
-          <section className={`flex flex-col gap-3 rounded-[var(--radius-lg)] border-2 ${isGift ? "border-primary bg-primary-soft/30" : "border-border"} p-4`}>
+          <section key={latest.at ?? "initial"} className={`flex flex-col gap-3 rounded-[var(--radius-lg)] border-2 ${isGift ? "border-primary bg-primary-soft/30" : "border-border"} p-4`}>
             <label className="flex cursor-pointer items-start gap-3">
-              <input type="checkbox" name="isGift" value="true" checked={isGift} onChange={(event) => setIsGift(event.target.checked)} className="mt-1 h-5 w-5 accent-[var(--color-primary)]" />
+              <input type="checkbox" value="true" checked={isGift} onChange={(event) => setIsGift(event.target.checked)} className="mt-1 h-5 w-5 accent-[var(--color-primary)]" />
               <span className="flex flex-col gap-1"><strong className="text-base">🎁 Send this order as a gift</strong><span className="text-sm text-fg-muted">We’ll identify it clearly as a gift for the store and recipient.</span></span>
             </label>
             {isGift && (supportsGiftNotes ? (
-              <label className="flex flex-col gap-1.5 text-sm font-semibold">Message to print and attach to the gift<textarea name="giftNote" maxLength={240} rows={3} value={giftNote ?? v?.giftNote ?? ""} onChange={(event) => setGiftNote(event.target.value)} placeholder="Write a short personal message..." className="w-full rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 font-normal" /><span className="text-xs font-normal text-fg-muted">The store will print this message and attach it to your gift.</span></label>
+              <label className="flex flex-col gap-1.5 text-sm font-semibold">Message to print and attach to the gift<textarea maxLength={240} rows={3} value={giftNote ?? v?.giftNote ?? ""} onChange={(event) => setGiftNote(event.target.value)} placeholder="Write a short personal message..." className="w-full rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 font-normal" /><span className="text-xs font-normal text-fg-muted">The store will print this message and attach it to your gift.</span></label>
             ) : <p className="text-sm text-fg-muted">This store hasn’t enabled printed gift messages. Your order will still be clearly marked as a gift.</p>)}
           </section>
 
@@ -292,14 +295,13 @@ export function ShopOrder({
           )}
 
           {branches.length > 1 && (
-            <fieldset className="flex flex-col gap-2">
+            <fieldset key={latest.at ?? "initial"} className="flex flex-col gap-2">
               <legend className="mb-1 font-semibold">Which branch should make your order?</legend>
               {e?.branchId && <p className="text-sm text-danger">{e.branchId}</p>}
               {branches.map((b) => (
                 <label key={b.id} className="flex cursor-pointer items-start gap-3 rounded-[var(--radius-md)] border border-border bg-bg p-3 has-[:checked]:border-primary has-[:checked]:bg-primary-soft">
                   <input
                     type="radio"
-                    name="branchId"
                     value={b.id}
                     checked={branch === b.id}
                     onChange={() => { setBranch(b.id); setGiftNote(""); }}
@@ -321,9 +323,12 @@ export function ShopOrder({
           )}
 
           {!quote && (
-            <SubmitButton pendingLabel="Working out the total...">
-              See total
-            </SubmitButton>
+            <>
+              {latest.error && <Alert tone="danger">{latest.error}</Alert>}
+              <SubmitButton pendingLabel="Working out the total...">
+                See total
+              </SubmitButton>
+            </>
           )}
 
           {quote && (
@@ -332,6 +337,7 @@ export function ShopOrder({
               aria-live="polite"
             >
               <h3 className="font-semibold">Your order</h3>
+              {latest.error && <Alert tone="danger">{latest.error}</Alert>}
               <p className="text-sm text-fg-muted">
                 From {shopName}
                 {branches.length > 1 ? `, ${quote.branchName} branch` : ""}
