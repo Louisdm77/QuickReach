@@ -177,6 +177,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect(directory.page).toBe(1);
     expect(directory.pageSize).toBe(24);
     expect(directory.shops.find((s) => s.slug === slug)?.distanceKm).toEqual(expect.any(Number));
+    expect(directory.shops.find((s) => s.slug === slug)?.openNow).toBe(true);
 
     const byArea = await catalog.listShops(ibadanId, "Bodija");
     expect(byArea.shops.map((s) => s.slug)).toContain(slug);
