@@ -236,7 +236,7 @@ export async function placeOrder(actor: Actor, quoteId: string, input: CheckoutI
   if (!paymentsRequired()) throw new AppError("conflict", "order.payments_off", "Online payment isn't set up yet, so orders can't be placed. Please try again later.");
 
   const prepared = await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
-    const [quote] = await tx<{ id: string; expired: boolean; consumed_at: Date | null; fingerprint: string | null; subtotal: bigint; delivery_fee: bigint; service_fee: bigint; total: bigint; currency: string; branch_id: string; organization_id: string }[]>`
+    const [quote] = await tx<{ id: string; expired: boolean; consumed_at: Date | null; fingerprint: string | null; breakdown: JSONValue; subtotal: bigint; delivery_fee: bigint; service_fee: bigint; total: bigint; currency: string; branch_id: string; organization_id: string }[]>`
       select id, expires_at <= now() as expired, consumed_at, input_fingerprint as fingerprint, breakdown,
              subtotal_minor as subtotal, delivery_fee_minor as delivery_fee, service_fee_minor as service_fee, total_minor as total,
              currency, pickup_branch_id as branch_id, organization_id
