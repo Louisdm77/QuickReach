@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { decide } from "@/modules/access";
 import { notFound } from "next/navigation";
 import { hoursSummary, isOpenAt, nextOpening } from "@/modules/catalog";
-import { getShopHours, listProducts } from "@/modules/catalog/server";
+import { getGiftNotesEnabled, getShopHours, listProducts } from "@/modules/catalog/server";
 import { getActor } from "@/modules/identity/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
 import { shopReviewSummary } from "@/modules/reviews/server";
@@ -12,7 +12,7 @@ import { Alert, Card } from "@/ui";
 import { ActionButton } from "../../../_components/action-button";
 import { RatingBadge, Stars } from "../../../_components/stars";
 import { ProductForm, ProductPhoto } from "../../_components/product-forms";
-import { archiveProductAction, saveHoursAction, saveProductAction, setSoldOutAction } from "../../product-actions";
+import { archiveProductAction, saveHoursAction, saveProductAction, setGiftNotesAction, setSoldOutAction } from "../../product-actions";
 import { HoursForm } from "../../_components/hours-form";
 
 export const metadata: Metadata = { title: "Products" };
@@ -29,10 +29,11 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
   const membership = actor.memberships.find((m) => m.organizationId === business.id);
   const canManageCatalog = membership?.branchIds === null
     && decide(actor, "catalog.manage", { organizationId: business.id }).allowed;
-  const [products, hours, ratings] = await Promise.all([
+  const [products, hours, ratings, giftNotesEnabled] = await Promise.all([
     listProducts(actor, business.id),
     getShopHours(actor, business.id),
     shopReviewSummary(business.id, 5).catch(() => null),
+    getGiftNotesEnabled(actor, business.id),
   ]);
   const listed = business.sellsOnMarketplace && hours.length > 0;
   const now = new Date();
@@ -64,6 +65,12 @@ export default async function ProductsPage({ params }: PageProps<"/business/[slu
             <div className="mt-3"><HoursForm action={saveHoursAction.bind(null, business.id, business.slug)} initial={hours} /></div>
           </details>
         )}
+      </Card>
+
+      <Card className="flex flex-col gap-2">
+        <div><h2 className="font-semibold">Gift presentation</h2><p className="text-sm text-fg-muted">Choose whether customers can add a personal message that your team will print and attach to gift orders.</p></div>
+        <p className="text-sm font-semibold">{giftNotesEnabled ? "Printed gift messages are available" : "Printed gift messages are not offered"}</p>
+        {canManageCatalog && <ActionButton action={setGiftNotesAction.bind(null, business.id, business.slug)} hidden={{ enabled: giftNotesEnabled ? "0" : "1" }} label={giftNotesEnabled ? "Turn off printed gift notes" : "Offer printed gift notes"} pendingLabel="Saving..." variant="secondary" />}
       </Card>
 
       {ratings && (

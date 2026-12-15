@@ -112,6 +112,7 @@ function fingerprint(customerId: string, input: CheckoutInput): string {
     customerId,
     fulfillmentMethod: input.fulfillmentMethod,
     isGift: input.isGift,
+    giftNote: input.isGift ? input.giftNote ?? null : null,
     shop: input.shopSlug,
     branch: input.branchId ?? null,
     items: [...input.items].sort((a, b) => a.variantId.localeCompare(b.variantId)).map((i) => `${i.variantId}x${i.quantity}`),
@@ -253,9 +254,9 @@ export async function placeOrder(actor: Actor, quoteId: string, input: CheckoutI
     const reference = referenceCode("QR");
     const [order] = await tx<{ id: string }[]>`
       insert into commerce.orders
-        (reference, organization_id, vendor_id, branch_id, customer_id, channel, fulfillment_method, is_gift, currency, subtotal_minor,
+        (reference, organization_id, vendor_id, branch_id, customer_id, channel, fulfillment_method, is_gift, gift_note, currency, subtotal_minor,
          delivery_fee_minor, service_fee_minor, total_minor, price_quote_id, delivery_address_id, customer_note, recipient_name, recipient_phone_e164)
-      values (${reference}, ${shop.id}, ${shop.vendor_id}, ${quote.branch_id}, ${customerId}, 'marketplace', ${input.fulfillmentMethod}, ${input.isGift}, ${quote.currency}, ${subtotal},
+      values (${reference}, ${shop.id}, ${shop.vendor_id}, ${quote.branch_id}, ${customerId}, 'marketplace', ${input.fulfillmentMethod}, ${input.isGift}, ${input.isGift ? input.giftNote : null}, ${quote.currency}, ${subtotal},
               ${quote.delivery_fee}, ${quote.service_fee}, ${quote.total}, ${quoteId}, ${deliveryAddressId}, ${input.note}, ${input.recipientName}, ${input.recipientPhone})
       returning id`;
     for (const l of lines) {
@@ -348,6 +349,7 @@ export type OrderView = {
   reference: string;
   fulfillmentMethod: "delivery" | "pickup";
   isGift: boolean;
+  giftNote: string | null;
   shopName: string;
   shopSlug: string;
   placedAt: Date;
@@ -394,6 +396,7 @@ type OrderRow = {
   fulfillment_method: "delivery" | "pickup";
   fulfillment_status: string | null;
   is_gift: boolean;
+  gift_note: string | null;
   prep_minutes: number | null;
   accepted_at: Date | null;
   subtotal: bigint;
@@ -421,10 +424,10 @@ type OrderRow = {
 };
 
 const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
-  select o.id, o.reference, org.display_name as shop, org.slug::text as slug, o.placed_at, o.status, o.fulfillment_method, o.is_gift, f.status as fulfillment_status, o.prep_minutes, o.accepted_at,
+  select o.id, o.reference, org.display_name as shop, org.slug::text as slug, o.placed_at, o.status, o.fulfillment_method, o.is_gift, o.gift_note, f.status as fulfillment_status, o.prep_minutes, o.accepted_at,
          o.subtotal_minor as subtotal, o.delivery_fee_minor as delivery, o.service_fee_minor as service_fee, o.discount_minor as discount, o.total_minor as total, o.currency,
          (select (q.breakdown ->> 'commissionBps')::int from pricing.price_quotes q where q.id = o.price_quote_id) as commission_bps,
-         o.recipient_name, o.recipient_phone_e164 as recipient_phone, a.line1, a.area, o.customer_note as note, o.cancel_reason,
+         o.recipient_name, o.recipient_phone_e164 as recipient_phone, a.line1, a.area, o.customer_note as note, o.gift_note, o.cancel_reason,
          pi.status as pay_status,
          (select r.status from finance.refunds r where r.payment_intent_id = pi.id order by r.created_at desc limit 1) as refund_status,
          d.reference as delivery_reference, d.status as delivery_status, d.tracking_token,
@@ -486,6 +489,7 @@ function toView(r: OrderRow, items: OrderItemRow[]): OrderView {
     reference: r.reference,
     fulfillmentMethod: r.fulfillment_method,
     isGift: r.is_gift,
+    giftNote: r.gift_note,
     shopName: r.shop,
     shopSlug: r.slug,
     placedAt: r.placed_at,

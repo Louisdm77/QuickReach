@@ -83,6 +83,7 @@ export default async function ShopPage({ params }: PageProps<"/shop/[slug]">) {
         home={home}
         closed={!shop.openNow}
         branches={shop.branches}
+        supportsGiftNotes={shop.supportsGiftNotes}
       />
     </>
   );
