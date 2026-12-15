@@ -131,12 +131,16 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     expect(await redirectOf(Home())).toBe(`/business/${slug}`);
     const { default: BusinessLayout } = await import("./business/[slug]/layout");
     const { default: BusinessHome } = await import("./business/[slug]/page");
+    const overview = await BusinessHome({ params: Promise.resolve({ slug }) } as never);
+    const { default: BusinessDeliveries } = await import("./business/[slug]/deliveries/page");
+    const deliveries = await BusinessDeliveries({ params: Promise.resolve({ slug }), searchParams: Promise.resolve({ registered: "1" }) } as never);
     const page = await render(
-      BusinessLayout({ params: Promise.resolve({ slug }), children: await BusinessHome({ params: Promise.resolve({ slug }), searchParams: Promise.resolve({ registered: "1" }) } as never) } as never),
+      BusinessLayout({ params: Promise.resolve({ slug }), children: overview } as never),
     );
     expect(page).toContain("Screen Test Foods");
-    expect(page).toContain("Not verified yet");
-    expect(page).toContain("Request a delivery");
+    expect(page).toContain("BUSINESS OVERVIEW");
+    expect(await render(deliveries)).toContain("Not verified yet");
+    expect(await render(deliveries)).toContain("Request a delivery");
     expect(page).toContain("Branches");
     const { default: Branches } = await import("./business/[slug]/branches/page");
     expect(await render(Branches({ params: Promise.resolve({ slug }) } as never))).toContain("Beside the bank");
@@ -237,10 +241,13 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     ({ reference } = await logistics.createDeliveryRequest(owner, orgId, quote.quoteId, input, "req_screens"));
 
     const { default: BusinessHome } = await import("./business/[slug]/page");
-    const home = await render(BusinessHome({ params: Promise.resolve({ slug }), searchParams: Promise.resolve({}) } as never));
-    expect(home).toContain("Request a delivery");
-    expect(home).toContain("In progress");
-    expect(home).toContain("Tola Customer");
+    const home = await render(BusinessHome({ params: Promise.resolve({ slug }) } as never));
+    expect(home).toContain("BUSINESS OVERVIEW");
+    const { default: BusinessDeliveries } = await import("./business/[slug]/deliveries/page");
+    const deliveryList = await render(BusinessDeliveries({ params: Promise.resolve({ slug }), searchParams: Promise.resolve({}) } as never));
+    expect(deliveryList).toContain("Request a delivery");
+    expect(deliveryList).toContain("In progress");
+    expect(deliveryList).toContain("Tola Customer");
     const { default: DeliveryPage } = await import("./business/[slug]/deliveries/[reference]/page");
     const detail = await render(DeliveryPage({ params: Promise.resolve({ slug, reference }), searchParams: Promise.resolve({ created: "1" }) } as never));
     expect(detail).toContain("To Tola Customer");
