@@ -51,7 +51,7 @@ export function ShopOrder({
   const [deliveryLocation, setDeliveryLocation] = useState<{ latitude: number; longitude: number; accuracyM: number | null } | null>(home ? { latitude: home.latitude, longitude: home.longitude, accuracyM: home.accuracyM } : null);
   const [fulfillmentMethod, setFulfillmentMethod] = useState<"delivery" | "pickup">("delivery");
   const [isGift, setIsGift] = useState(false);
-  const [giftNote, setGiftNote] = useState<string | null>(null);
+  const [giftNote, setGiftNote] = useState("");
   const selectedBranch = branches.find((item) => item.id === branch) ?? branches[0] ?? null;
   const supportsGiftNotes = selectedBranch?.supportsGiftNotes ?? false;
   const [quoted, quoteAction, quoting] = useActionState(
@@ -137,7 +137,7 @@ export function ShopOrder({
     quoted.values?.items === items &&
     quoted.values?.fulfillmentMethod === fulfillmentMethod &&
     quoted.values?.isGift === (isGift ? "true" : "false") &&
-    (!isGift || quoted.values?.giftNote === (giftNote ?? v?.giftNote ?? "")) &&
+    (!isGift || quoted.values?.giftNote === giftNote) &&
     quoted.values?.latitude === currentLatitude &&
     quoted.values?.longitude === currentLongitude &&
     !branchChanged
@@ -239,7 +239,7 @@ export function ShopOrder({
           <input type="hidden" name="fulfillmentMethod" value={fulfillmentMethod} />
           {/* Submit controlled choices explicitly so browser form resets cannot swap them. */}
           <input type="hidden" name="isGift" value={isGift ? "true" : "false"} />
-          <input type="hidden" name="giftNote" value={isGift && supportsGiftNotes ? (giftNote ?? v?.giftNote ?? "") : ""} />
+          <input type="hidden" name="giftNote" value={isGift && supportsGiftNotes ? giftNote : ""} />
           {branches.length > 0 && <input type="hidden" name="branchId" value={branch} />}
 
           <fieldset className="flex flex-col gap-2">
@@ -254,13 +254,13 @@ export function ShopOrder({
             </label>
           </fieldset>
 
-          <section key={latest.at ?? "initial"} className={`flex flex-col gap-3 rounded-[var(--radius-lg)] border-2 ${isGift ? "border-primary bg-primary-soft/30" : "border-border"} p-4`}>
+          <section className={`flex flex-col gap-3 rounded-[var(--radius-lg)] border-2 ${isGift ? "border-primary bg-primary-soft/30" : "border-border"} p-4`}>
             <label className="flex cursor-pointer items-start gap-3">
               <input type="checkbox" value="true" checked={isGift} onChange={(event) => setIsGift(event.target.checked)} className="mt-1 h-5 w-5 accent-[var(--color-primary)]" />
               <span className="flex flex-col gap-1"><strong className="text-base">🎁 Send this order as a gift</strong><span className="text-sm text-fg-muted">We’ll identify it clearly as a gift for the store and recipient.</span></span>
             </label>
             {isGift && (supportsGiftNotes ? (
-              <label className="flex flex-col gap-1.5 text-sm font-semibold">Message to print and attach to the gift<textarea maxLength={240} rows={3} value={giftNote ?? v?.giftNote ?? ""} onChange={(event) => setGiftNote(event.target.value)} placeholder="Write a short personal message..." className="w-full rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 font-normal" /><span className="text-xs font-normal text-fg-muted">The store will print this message and attach it to your gift.</span></label>
+              <label className="flex flex-col gap-1.5 text-sm font-semibold">Message to print and attach to the gift<textarea maxLength={240} rows={3} value={giftNote} onChange={(event) => setGiftNote(event.target.value)} placeholder="Write a short personal message..." className="w-full rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 font-normal" /><span className="text-xs font-normal text-fg-muted">The store will print this message and attach it to your gift.</span></label>
             ) : <p className="text-sm text-fg-muted">This store hasn’t enabled printed gift messages. Your order will still be clearly marked as a gift.</p>)}
           </section>
 
