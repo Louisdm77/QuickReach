@@ -30,7 +30,6 @@ export function ShopOrder({
   home = null,
   closed = false,
   branches = [],
-  supportsGiftNotes = false,
 }: {
   slug: string;
   shopName: string;
@@ -44,8 +43,7 @@ export function ShopOrder({
   /** The shop is outside its opening hours: customers can look but not order. */
   closed?: boolean;
   /** When the shop has more than one branch, the customer chooses one. */
-  branches?: { id: string; name: string; area: string | null; line1: string; landmark: string | null; latitude: number; longitude: number }[];
-  supportsGiftNotes?: boolean;
+  branches?: { id: string; name: string; area: string | null; line1: string; landmark: string | null; latitude: number; longitude: number; supportsGiftNotes: boolean }[];
 }) {
   const [cart, setCart] = useState<Cart>({});
   // The branch ticked right now (a total is only good for the branch it was worked out for).
@@ -55,6 +53,7 @@ export function ShopOrder({
   const [isGift, setIsGift] = useState(false);
   const [giftNote, setGiftNote] = useState<string | null>(null);
   const selectedBranch = branches.find((item) => item.id === branch) ?? branches[0] ?? null;
+  const supportsGiftNotes = selectedBranch?.supportsGiftNotes ?? false;
   const [quoted, quoteAction, quoting] = useActionState(
     quoteOrderAction.bind(null, slug),
     {} as CheckoutState,
@@ -303,7 +302,7 @@ export function ShopOrder({
                     name="branchId"
                     value={b.id}
                     checked={branch === b.id}
-                    onChange={() => setBranch(b.id)}
+                    onChange={() => { setBranch(b.id); setGiftNote(null); }}
                     className="mt-1 h-5 w-5 accent-[var(--color-primary)]"
                   />
                   <span className="flex flex-col">
