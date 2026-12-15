@@ -100,7 +100,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
 
         <form className="flex flex-col gap-2 sm:flex-row" role="search">
           {cities.length > 1 ? (
-            <label className="sr-only">City<select name="city" defaultValue={city?.id}>{cities.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+            <label className="flex min-h-12 items-center rounded-full border border-border bg-bg px-4 text-sm font-semibold text-fg shadow-sm sm:min-w-36"><span className="sr-only">City</span><select name="city" defaultValue={city?.id} aria-label="City" className="w-full bg-transparent outline-none">{cities.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           ) : city && <input type="hidden" name="city" value={city.id} />}
           <label className="relative flex-1">
             <span className="sr-only">Search stores, products or services</span>
