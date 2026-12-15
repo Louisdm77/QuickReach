@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * Deliverr visual system: warm ivory, clean white, charcoal and refined violet.
+ * Deliverr visual system: warm ivory, clean white, charcoal and the established rich green.
  * Shared semantic tokens keep customer, rider, business and admin surfaces consistent.
  */
 :root {
@@ -10,17 +10,17 @@
   --qr-fg: #28252f;
   --qr-fg-muted: #716c79;
   --qr-border: #e9e4ed;
-  --qr-primary: #6941b8;
+  --qr-primary: #0f6b4a;
   --qr-primary-fg: #ffffff;
-  --qr-primary-soft: #f0eafb;
-  --qr-accent: #e9e1f7;
-  --qr-accent-fg: #432b70;
-  --qr-accent-soft: #f6f2fc;
-  --qr-success: #247a50;
+  --qr-primary-soft: #e3f1ea;
+  --qr-accent: #ffc940;
+  --qr-accent-fg: #14201a;
+  --qr-accent-soft: #fff4d1;
+  --qr-success: #1a7f4b;
   --qr-warning: #986000;
   --qr-danger: #bd3f42;
-  --qr-info: #6040a3;
-  --qr-chart-1: #7953c7;
+  --qr-info: #1f5fbf;
+  --qr-chart-1: #138a5c;
   --radius-sm: 10px;
   --radius-md: 16px;
   --radius-lg: 22px;
