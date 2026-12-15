@@ -191,7 +191,7 @@ export function LocationPicker({
         </p>
       )}
       {search && (
-        <div className="relative flex flex-col gap-1.5">
+        <div className="relative z-20 flex flex-col gap-1.5">
           <label htmlFor={searchId} className="text-sm font-medium">
             Search an address or landmark
           </label>
