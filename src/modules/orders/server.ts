@@ -11,6 +11,7 @@ export {
   listMyOrders,
   listShopOrders,
   markOrderReady,
+  markMyPickupCollected,
   markPickupCollected,
   type OrderQuote,
   type OrderStage,
