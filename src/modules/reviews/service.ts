@@ -74,7 +74,7 @@ async function notifyRiderOfRating(tx: Tx, deliveryId: string, organizationId: s
     organizationId,
     message: {
       title: "You received a new rating",
-      body: `A customer rated your delivery ${rating} out of 5 stars. Open Deliverr to see your rating.`,
+      body: `A customer rated your delivery ${rating} out of 5 stars. Open Dehlivar to see your rating.`,
       url: "/rider",
     },
   });
