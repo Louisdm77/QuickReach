@@ -187,7 +187,7 @@ export async function startDeliveryVoiceCall(actor: Actor, reference: string, re
       userIds: [calleeUserId],
       template: "delivery.voice_call",
       sourceEventId: eventId,
-      message: { title: "Incoming Deliverr call", body: "Someone is calling you about a delivery.", url: access.order_reference ? "/orders/" + access.order_reference : "/send/" + reference },
+      message: { title: "Incoming Dehlivar call", body: "Someone is calling you about a delivery.", url: access.order_reference ? "/orders/" + access.order_reference : "/send/" + reference },
     });
     return created!;
   });
