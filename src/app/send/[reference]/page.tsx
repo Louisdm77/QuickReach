@@ -45,9 +45,9 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
   const choice = d.status === "searching_for_driver" ? await ridersToChoose(actor, reference).catch(() => null) : null;
   const trackingUrl = `${coreEnv().APP_URL}/t/${d.trackingToken}`;
   const dropoff = d.stops.find((s) => s.kind === "dropoff");
-  // The receiver may not have Deliverr, so the sender passes their code on.
+  // The receiver may not have Dehlivar, so the sender passes their code on.
   const texted = smsConfigured();
-  const forReceiver = `Hello ${d.recipientName}, I've sent you a package with Deliverr. Follow it here: ${trackingUrl}${
+  const forReceiver = `Hello ${d.recipientName}, I've sent you a package with Dehlivar. Follow it here: ${trackingUrl}${
     d.dropoffCode ? `\n\nWhen the rider arrives with it, give them this delivery code: ${d.dropoffCode}` : ""
   }`;
 
@@ -67,7 +67,7 @@ export default async function SendDetailPage({ params, searchParams }: PageProps
         {showRiderRating ? (
           <RatingForm
             action={rateSendAction.bind(null, d.reference)}
-            shopName="Deliverr"
+            shopName="Dehlivar"
             riderName={rating?.riderName ?? null}
             showShop={false}
             showRider
