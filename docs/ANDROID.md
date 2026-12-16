@@ -1,4 +1,4 @@
-# Dehlivar Android app
+# Deliverr Android app
 
 The Android app is a Trusted Web Activity (TWA): a small Android app that
 opens https://quickreach-three.vercel.app full screen in Chrome's engine, with
@@ -14,7 +14,7 @@ cloud session, so the package is not built from this repository.
 ## Fixed choices
 
 - Package name: `ng.deliverr.app` (permanent once on Google Play).
-- App name: Dehlivar. Start page: /home. Colours and icons come from the
+- App name: Deliverr. Start page: /home. Colours and icons come from the
   web app manifest (src/app/manifest.ts).
 - Web address: quickreach-three.vercel.app. If the site moves to its own
   domain later, the app must be rebuilt with the new address (same package
@@ -25,8 +25,8 @@ cloud session, so the package is not built from this repository.
 1. Go to https://www.pwabuilder.com, enter https://quickreach-three.vercel.app
    and press Start.
 2. Press "Package for stores", then "Android" > "Generate Package".
-   Options: Package ID `ng.deliverr.app`, App name `Dehlivar`, Launcher
-   name `Dehlivar`. Signing key: "Create new". Leave the rest.
+   Options: Package ID `ng.deliverr.app`, App name `Deliverr`, Launcher
+   name `Deliverr`. Signing key: "Create new". Leave the rest.
 3. Download the zip. It contains the app for Google Play (.aab), a test app
    (.apk), the signing key (signing.keystore) and its passwords
    (signing-key-info.txt). KEEP THE ZIP SAFE (for example in Google Drive and
