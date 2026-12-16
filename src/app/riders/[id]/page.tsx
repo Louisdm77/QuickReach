@@ -32,7 +32,7 @@ export default async function PublicRiderPage({ params, searchParams }: PageProp
         )}
         <div className="flex flex-col items-center gap-1">
           <h1 className="text-2xl font-bold">{rider.name}</h1>
-          <p className="text-sm text-fg-muted">Deliverr rider · {rider.city}</p>
+          <p className="text-sm text-fg-muted">Dehlivar rider · {rider.city}</p>
           <RatingBadge average={rider.ratingAverage} count={rider.ratingCount} />
         </div>
         <div className="grid w-full grid-cols-2 gap-3 pt-2">
