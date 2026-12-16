@@ -24,7 +24,7 @@ async function assertCityAndPin(tx: Tx, input: BranchInput): Promise<void> {
     join geo.regions r on r.id = c.region_id
     join geo.countries co on co.code = r.country_code
     where c.id = ${input.cityId}`;
-  if (!city || !city.country_active) throw ValidationError("branch.city_unavailable", "Deliverr isn't available in that city yet.");
+  if (!city || !city.country_active) throw ValidationError("branch.city_unavailable", "Dehlivar isn't available in that city yet.");
   if (!city.ok) {
     throw ValidationError("branch.location_outside_city", "That map location is not in the city you chose. Set the pin at the branch itself.", [
       { field: "latitude", issue: "Location is outside the chosen city." },
@@ -189,7 +189,7 @@ export async function addBranch(actor: Actor, organizationId: string, input: Bra
     const [vendor] = await tx<{ id: string }[]>`select id from org.vendors where organization_id = ${organizationId}`;
     await assertCityAndPin(tx, input);
     const [{ n } = { n: 0 }] = await tx<{ n: number }[]>`select count(*)::int as n from org.vendor_branches where organization_id = ${organizationId}`;
-    if (n >= 50) throw ConflictError("organization.branch_limit", "Contact Deliverr to add more than 50 branches.");
+    if (n >= 50) throw ConflictError("organization.branch_limit", "Contact Dehlivar to add more than 50 branches.");
     let code = slugify(input.branchName, 30);
     const clash = await tx`select 1 from org.vendor_branches where organization_id = ${organizationId} and code = ${code}`;
     if (clash.length > 0) code = `${code.slice(0, 25)}-${n + 1}`;
