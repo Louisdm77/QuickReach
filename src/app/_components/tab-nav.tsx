@@ -149,12 +149,12 @@ export function HelpLink({ count }: { count?: number | undefined }) {
     <Link
       href="/help"
       aria-label={count ? `Help, ${count} new ${count === 1 ? "reply" : "replies"}` : "Help"}
-      className="relative flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border border-border px-3 text-sm font-bold text-fg hover:border-fg/40 active:scale-95"
+      className="relative flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-white/18 px-3 text-sm font-bold text-white hover:bg-white/28 active:scale-95"
     >
       <HelpIcon />
       <span className="hidden sm:inline">
         Help
-        {count ? <span className="ml-1 text-danger">({count > 99 ? "99+" : count})</span> : null}
+        {count ? <span className="ml-1 text-accent">({count > 99 ? "99+" : count})</span> : null}
       </span>
       {count ? (
         <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-extrabold leading-none text-white sm:hidden" aria-hidden>
@@ -167,7 +167,7 @@ export function HelpLink({ count }: { count?: number | undefined }) {
 
 function HelpIcon() {
   const { pending } = useLinkStatus();
-  if (pending) return <span className="block h-5 w-5 animate-spin rounded-full border-2 border-primary border-r-transparent" aria-hidden />;
+  if (pending) return <span className="block h-5 w-5 animate-spin rounded-full border-2 border-white border-r-transparent" aria-hidden />;
   return (
     <svg viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M4 12a8 8 0 1 1 3.3 6.5L4 20l1.2-3.6A8 8 0 0 1 4 12Z" />
@@ -182,7 +182,7 @@ export function AccountLink() {
     <Link
       href="/account"
       aria-label="Account"
-      className="flex h-11 min-w-11 items-center justify-center gap-2 rounded-full border border-border px-3 text-sm font-bold text-fg hover:border-fg/40 active:scale-95"
+      className="flex h-11 min-w-11 items-center justify-center gap-2 rounded-full bg-white/18 px-3 text-sm font-bold text-white hover:bg-white/28 active:scale-95"
     >
       <AccountIcon />
       <span className="hidden sm:inline">Account</span>
@@ -192,7 +192,7 @@ export function AccountLink() {
 
 function AccountIcon() {
   const { pending } = useLinkStatus();
-  if (pending) return <span className="block h-5 w-5 animate-spin rounded-full border-2 border-primary border-r-transparent" aria-hidden />;
+  if (pending) return <span className="block h-5 w-5 animate-spin rounded-full border-2 border-white border-r-transparent" aria-hidden />;
   return (
     <svg viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current" strokeWidth="2" aria-hidden>
       <circle cx="12" cy="8" r="4" />

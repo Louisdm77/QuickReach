@@ -49,7 +49,7 @@ export default async function RiderEarningsPage() {
             return (
               <li key={d.day.toISOString()} className="flex h-full flex-col items-center justify-end gap-1" aria-label={`${weekday.format(d.day)}: ${naira(d.pay)}, ${d.jobs} ${d.jobs === 1 ? "job" : "jobs"}`}>
                 {minor > 0n && <span className="text-[10px] font-semibold tabular-nums text-fg-muted">{d.jobs}</span>}
-                <span className={`w-full rounded-t-md ${isToday ? "bg-primary" : "bg-primary/35"}`} style={{ height: `${height}%` }} aria-hidden />
+                <span className={`w-full rounded-t-md ${isToday ? "bg-brand" : "bg-primary/35"}`} style={{ height: `${height}%` }} aria-hidden />
                 <span className="h-px w-full bg-border" aria-hidden />
                 <span className={`text-[11px] ${isToday ? "font-bold" : "text-fg-muted"}`} aria-hidden>{isToday ? "Today" : weekday.format(d.day)}</span>
               </li>
@@ -105,7 +105,7 @@ export default async function RiderEarningsPage() {
 
 function Period({ label, pay, jobs, highlight = false }: { label: string; pay: MoneyDto; jobs: number; highlight?: boolean }) {
   return (
-    <div className={`flex min-w-0 flex-col gap-0.5 rounded-[var(--radius-lg)] border p-3 ${highlight ? "border-primary/30 bg-primary-soft" : "border-border bg-bg"}`}>
+    <div className={`flex min-w-0 flex-col gap-0.5 rounded-[var(--radius-lg)] border p-3 ${highlight ? "border-transparent bg-brand-soft" : "border-border bg-bg"}`}>
       <span className="text-xs font-semibold text-fg-muted">{label}</span>
       <span className="truncate text-base font-extrabold tabular-nums">{naira(pay)}</span>
       <span className="text-xs text-fg-muted">{jobs} {jobs === 1 ? "job" : "jobs"}</span>

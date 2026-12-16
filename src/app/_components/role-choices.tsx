@@ -44,6 +44,9 @@ export const ROLE_CHOICE: Record<SignUpRole, { title: string; text: string; icon
 const cardClass = "group flex h-full w-full flex-col gap-3 rounded-[var(--radius-lg)] border-2 border-border bg-bg p-5 text-left transition hover:border-primary focus-visible:border-primary";
 
 /** One card per kind of account. Customer role assignment is an explicit POST. */
+/** Customers green, businesses orange, riders purple (the same colours as icons elsewhere). */
+const ROLE_TONE: Record<SignUpRole, string> = { customer: "stroke-tone-green", business: "stroke-tone-orange", rider: "stroke-tone-purple" };
+
 export function RoleCards({ hrefFor, customerHref }: { hrefFor: (role: SignUpRole) => string; customerHref?: string }) {
   return (
     <div className="grid gap-4 sm:grid-cols-3">
@@ -51,7 +54,7 @@ export function RoleCards({ hrefFor, customerHref }: { hrefFor: (role: SignUpRol
         const c = ROLE_CHOICE[role];
         const card = (
           <>
-            <svg viewBox="0 0 32 32" className="h-11 w-11 fill-none stroke-primary" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <svg viewBox="0 0 32 32" className={`h-11 w-11 fill-none ${ROLE_TONE[role]}`} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               {c.icon}
             </svg>
             <span className="text-lg font-bold">{c.title}</span>

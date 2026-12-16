@@ -1,29 +1,46 @@
 @import "tailwindcss";
 
 /*
- * Deliverr visual system: warm ivory, clean white, charcoal and the established rich green.
+ * Deliverr visual system ("colourful green", Dec 2026): bright green with a lime accent,
+ * a green-to-teal brand gradient for the top bar, main buttons and highlight cards,
+ * white cards on a lightly tinted background.
  * Shared semantic tokens keep customer, rider, business and admin surfaces consistent.
  */
 :root {
   --qr-bg: #ffffff;
-  --qr-surface: #f7f5f1;
-  --qr-fg: #28252f;
-  --qr-fg-muted: #716c79;
-  --qr-border: #e9e4ed;
-  --qr-primary: #0f6b4a;
+  --qr-surface: #eefaf3;
+  --qr-fg: #0f1a14;
+  --qr-fg-muted: #5b6b62;
+  --qr-border: #d6efe0;
+  --qr-primary: #08875b;
   --qr-primary-fg: #ffffff;
-  --qr-primary-soft: #e3f1ea;
-  --qr-accent: #ffc940;
-  --qr-accent-fg: #14201a;
-  --qr-accent-soft: #fff4d1;
+  --qr-primary-soft: #d8f5e5;
+  --qr-accent: #b6f23e;
+  --qr-accent-fg: #0f1a14;
+  --qr-accent-soft: #effcc9;
+  --qr-brand-from: #00875a;
+  --qr-brand-to: #0a6e8c;
   --qr-success: #1a7f4b;
   --qr-warning: #986000;
   --qr-danger: #bd3f42;
   --qr-info: #1f5fbf;
-  --qr-chart-1: #138a5c;
-  --radius-sm: 10px;
+  --qr-chart-1: #0e9f6e;
+  /* Icon colours: each kind of thing keeps its own colour across the app. */
+  --qr-tone-green: #08875b;
+  --qr-tone-green-soft: #e2f7ec;
+  --qr-tone-orange: #c2610a;
+  --qr-tone-orange-soft: #fff0dc;
+  --qr-tone-purple: #7a3cf0;
+  --qr-tone-purple-soft: #efe6ff;
+  --qr-tone-blue: #1f63e0;
+  --qr-tone-blue-soft: #e0eeff;
+  --qr-tone-pink: #c92a63;
+  --qr-tone-pink-soft: #ffe4ee;
+  --qr-tone-teal: #0b7a8a;
+  --qr-tone-teal-soft: #dcf5f7;
+  --radius-sm: 12px;
   --radius-md: 16px;
-  --radius-lg: 22px;
+  --radius-lg: 20px;
 }
 
 :root {
@@ -49,6 +66,41 @@
   --color-danger: var(--qr-danger);
   --color-info: var(--qr-info);
   --color-chart-1: var(--qr-chart-1);
+  --color-tone-green: var(--qr-tone-green);
+  --color-tone-green-soft: var(--qr-tone-green-soft);
+  --color-tone-orange: var(--qr-tone-orange);
+  --color-tone-orange-soft: var(--qr-tone-orange-soft);
+  --color-tone-purple: var(--qr-tone-purple);
+  --color-tone-purple-soft: var(--qr-tone-purple-soft);
+  --color-tone-blue: var(--qr-tone-blue);
+  --color-tone-blue-soft: var(--qr-tone-blue-soft);
+  --color-tone-pink: var(--qr-tone-pink);
+  --color-tone-pink-soft: var(--qr-tone-pink-soft);
+  --color-tone-teal: var(--qr-tone-teal);
+  --color-tone-teal-soft: var(--qr-tone-teal-soft);
+}
+
+/* The brand gradient (top bar, main buttons, highlight cards). White text on it stays readable at both ends. */
+@utility bg-brand {
+  background-color: var(--qr-primary);
+  background-image: linear-gradient(120deg, var(--qr-brand-from), var(--qr-brand-to));
+}
+
+/* A soft version for highlight boxes (green into lime). */
+@utility bg-brand-soft {
+  background-color: var(--qr-primary-soft);
+  background-image: linear-gradient(120deg, var(--qr-primary-soft), var(--qr-accent-soft));
+}
+
+/*
+ * White cards float on a soft shadow instead of an outline. Only boxes and links,
+ * never form fields (inputs, selects and text areas keep their borders).
+ */
+:is(section, article, div, a, li, ul, ol, details, form).bg-bg.border-border {
+  border-color: transparent;
+  box-shadow:
+    0 1px 2px rgb(16 40 28 / 0.04),
+    0 2px 10px rgb(16 40 28 / 0.07);
 }
 
 /*

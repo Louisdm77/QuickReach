@@ -6,7 +6,7 @@ import { format, fromDto, type MoneyDto } from "@/platform/money";
 import { Alert, Card } from "@/ui";
 import { OrderStageBadge } from "../../_components/order-stage";
 import { Stars } from "../../_components/stars";
-import { DashboardIcon, type DashboardIconName } from "./dashboard-icon";
+import { DashboardIcon, iconTone, type DashboardIconName } from "./dashboard-icon";
 
 const today = new Intl.DateTimeFormat("en-NG", { weekday: "long", day: "numeric", month: "long", timeZone: "Africa/Lagos" });
 const short = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", timeZone: "Africa/Lagos" });
@@ -56,7 +56,7 @@ export function OverviewView({ base, business, assignedBranches, isOwner, dash, 
           {owed && (
             <Link href={`${base}/money` as Route} className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-bg px-4 py-3 text-sm shadow-sm transition hover:border-primary/40">
               <span className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary-soft text-primary"><DashboardIcon name="wallet" /></span>
+                <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${iconTone("wallet")}`}><DashboardIcon name="wallet" /></span>
                 <span>
                   <span className="block font-bold">Owed to {assignedBranches.length > 0 ? "your branch" : "the business"}</span>
                   <span className="block text-xs text-fg-muted">Withdraw from the Money page once earnings have settled</span>
@@ -224,7 +224,7 @@ function SectionHeading({ id, title, detail, href, linkLabel }: { id: string; ti
 
 function SalesTile({ label, period, highlight = false }: { label: string; period: { sales: MoneyDto; orders: number }; highlight?: boolean }) {
   return (
-    <div className={`flex min-w-0 flex-col gap-1 rounded-2xl border p-3 shadow-sm sm:p-4 ${highlight ? "border-primary/30 bg-primary-soft" : "border-border bg-bg"}`}>
+    <div className={`flex min-w-0 flex-col gap-1 rounded-2xl border p-3 shadow-sm sm:p-4 ${highlight ? "border-transparent bg-brand-soft" : "border-border bg-bg"}`}>
       <p className="text-xs font-semibold text-fg-muted">{label}</p>
       <p className="truncate text-base font-extrabold tabular-nums tracking-tight sm:text-xl">{naira(period.sales)}</p>
       <p className="text-xs text-fg-muted">{plural(period.orders, "order")}</p>
@@ -235,7 +235,7 @@ function SalesTile({ label, period, highlight = false }: { label: string; period
 function CountTile({ icon, label, value, urgent = false, href }: { icon: DashboardIconName; label: string; value: number; urgent?: boolean; href?: Route }) {
   const body = (
     <span className={`flex h-full min-h-16 items-center gap-3 rounded-2xl border p-3 shadow-sm transition ${urgent ? "border-danger/40 bg-danger/5" : "border-border bg-bg"} ${href ? "hover:border-primary/40" : ""}`}>
-      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${urgent ? "bg-danger/10 text-danger" : "bg-primary-soft text-primary"}`}><DashboardIcon name={icon} className="h-4.5 w-4.5" /></span>
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${urgent ? "bg-danger/10 text-danger" : iconTone(icon)}`}><DashboardIcon name={icon} className="h-4.5 w-4.5" /></span>
       <span className="min-w-0">
         <span className="block text-xl font-extrabold leading-tight tabular-nums">{value}</span>
         <span className="block text-xs font-semibold leading-snug text-fg-muted">{label}</span>
@@ -248,7 +248,7 @@ function CountTile({ icon, label, value, urgent = false, href }: { icon: Dashboa
 function Tool({ href, icon, title, detail }: { href: Route; icon: DashboardIconName; title: string; detail: string }) {
   return (
     <Link href={href} className="flex min-h-[4.5rem] items-center gap-3 rounded-2xl border border-border bg-bg p-3 shadow-sm transition hover:border-primary/40">
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary"><DashboardIcon name={icon} /></span>
+      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${iconTone(icon)}`}><DashboardIcon name={icon} /></span>
       <span className="min-w-0">
         <span className="block text-sm font-extrabold">{title}</span>
         <span className="block text-xs leading-snug text-fg-muted">{detail}</span>

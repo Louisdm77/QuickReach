@@ -44,20 +44,34 @@ export function RiderWork({ dashboard, photoReady }: { dashboard: RiderDashboard
       {(online || activeJob) && <LocationReporter />}
 
       <section
-        className={`flex flex-col gap-4 rounded-[var(--radius-lg)] p-5 ${online ? "bg-primary text-primary-fg" : "border border-border bg-bg"}`}
+        className={`flex flex-col gap-3 rounded-[var(--radius-lg)] p-4 ${online ? "bg-brand text-primary-fg" : "border border-border bg-bg"}`}
         aria-label="Your status"
       >
         <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="font-display text-2xl font-extrabold">{online ? "You're online" : "You're offline"}</p>
-            <p className={`text-sm ${online ? "opacity-90" : "text-fg-muted"}`}>
-              {online ? "Jobs close to you come to you first. Keep this page open with location on." : "Go online when you're ready to take deliveries."}
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 font-display text-xl font-extrabold">
+              <span className="relative flex h-3 w-3 shrink-0" aria-hidden>
+                {online && <span className="absolute inset-0 animate-ping rounded-full bg-accent opacity-70" />}
+                <span className={`relative h-3 w-3 rounded-full ${online ? "bg-accent" : "bg-border"}`} />
+              </span>
+              {online ? "You're online" : "You're offline"}
+            </p>
+            <p className={`text-xs ${online ? "opacity-90" : "text-fg-muted"}`}>
+              {online ? "Nearby jobs come to you first. Keep location on." : "Go online when you're ready to take deliveries."}
             </p>
           </div>
-          <span className="relative flex h-4 w-4 shrink-0" aria-hidden>
-            {online && <span className="absolute inset-0 animate-ping rounded-full bg-accent opacity-70" />}
-            <span className={`relative h-4 w-4 rounded-full ${online ? "bg-accent" : "bg-border"}`} />
-          </span>
+          {photoReady && (cityOpen || online) && !activeJob && (
+            <div className="shrink-0">
+              <ActionButton
+                action={setOnlineAction}
+                hidden={{ online: online ? "0" : "1" }}
+                label={online ? "Go offline" : "Go online"}
+                pendingLabel={online ? "Going offline..." : "Going online..."}
+                variant={online ? "secondary" : "accent"}
+                fullWidth={false}
+              />
+            </div>
+          )}
         </div>
         {completedToday > 0 && (
           <p className={`w-fit rounded-full px-3 py-1 text-sm font-bold ${online ? "bg-primary-fg/15" : "bg-surface"}`}>
@@ -71,18 +85,8 @@ export function RiderWork({ dashboard, photoReady }: { dashboard: RiderDashboard
               <ActionButton action={setOnlineAction} hidden={{ online: "0" }} label="Go offline" pendingLabel="Going offline..." variant="secondary" />
             )}
           </>
-        ) : !cityOpen && !online ? (
-          <p className="text-sm text-fg-muted">Deliverr deliveries have not opened in your city yet.</p>
         ) : (
-          !activeJob && (
-            <ActionButton
-              action={setOnlineAction}
-              hidden={{ online: online ? "0" : "1" }}
-              label={online ? "Go offline" : "Go online"}
-              pendingLabel={online ? "Going offline..." : "Going online..."}
-              variant={online ? "secondary" : "accent"}
-            />
-          )
+          !cityOpen && !online && <p className="text-sm text-fg-muted">Deliverr deliveries have not opened in your city yet.</p>
         )}
       </section>
 

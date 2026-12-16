@@ -9,8 +9,8 @@ export { Logo } from "@/ui";
 export type Area = "Admin" | "Business" | "Rider" | "Shop";
 
 const AREA_STYLE: Record<Area, string> = {
-  Admin: "bg-fg text-bg",
-  Business: "bg-primary-soft text-primary",
+  Admin: "bg-fg text-white",
+  Business: "bg-white text-primary",
   Rider: "bg-accent text-accent-fg",
   Shop: "bg-accent text-accent-fg",
 };
@@ -50,10 +50,11 @@ export function AppShell({
   return (
     <div className="flex min-h-full flex-1 flex-col bg-surface">
       <ResumeRefresh />
-      <header className="sticky top-0 z-10 border-b border-border bg-bg/95 backdrop-blur">
+      <header className="sticky top-0 z-10">
+        <div className="bg-brand">
         <div className={`mx-auto flex w-full ${width} items-center justify-between gap-3 px-4 py-2.5`}>
           <div className="flex min-w-0 items-center gap-2.5">
-            <Logo href={homeHref} />
+            <Logo href={homeHref} onBrand />
             {area && <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wide ${AREA_STYLE[area]}`}>{area}</span>}
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -61,10 +62,13 @@ export function AppShell({
             <AccountLink />
           </div>
         </div>
+        </div>
         {(title || tabs) && (
-          <div className={`mx-auto w-full ${width} px-4`}>
+          <div className="border-b border-border bg-bg/95 backdrop-blur">
+          <div className={`mx-auto w-full ${width} px-4 pt-2`}>
             {title && <div className={`font-display truncate text-xl font-extrabold ${bottomBar ? "pb-2 lg:pb-1" : "pb-1"}`}>{title}</div>}
             {tabs && <TabNav tabs={tabs} label={`${area ?? "Main"} sections`} hideOnPhone={bottomBar} />}
+          </div>
           </div>
         )}
       </header>
