@@ -155,7 +155,7 @@ export async function createTransferRecipient(input: { name: string; accountNumb
   return { recipientCode: data.recipient_code, bankName: data.details?.bank_name ?? "" };
 }
 
-/** Sends money from the Deliverr Paystack balance. `reference` makes a retry safe. */
+/** Sends money from the Dehlivar Paystack balance. `reference` makes a retry safe. */
 export async function initiateTransfer(input: { amountMinor: bigint; currency: string; recipientCode: string; reference: string; reason: string }): Promise<{ transferCode: string; status: string }> {
   const data = await call<{ transfer_code: string; status: string }>("POST", "/transfer", {
     source: "balance",
