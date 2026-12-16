@@ -130,6 +130,16 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
         );
       })()}
 
+      {profile.status === "active" && (
+        <Link href="/rider/busy" className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4">
+          <span className="flex min-w-0 flex-col">
+            <span className="font-semibold">Busy areas</span>
+            <span className="text-sm text-fg-muted">See where jobs are waiting and where it&apos;s usually busy</span>
+          </span>
+          <span className="shrink-0 text-sm font-bold text-primary">View →</span>
+        </Link>
+      )}
+
       {vehicle && (
         <p className="text-center text-xs text-fg-muted">
           {VEHICLE_LABELS[vehicle.type as VehicleType] ?? vehicle.type}

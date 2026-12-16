@@ -695,6 +695,32 @@ describe.skipIf(!url)("delivery requests (database)", () => {
     await expect(logistics.getRiderHistory(owner)).rejects.toThrow();
   });
 
+  it("shows riders where jobs are waiting and where it is usually busy, by area only", async () => {
+    await sql`update fleet.driver_availability set state = 'offline'`; // riders left online by earlier tests
+    const rider = await makeRider();
+    await logistics.setRiderOnline(rider, true, "req");
+    const before = await logistics.getRiderBusyAreas(rider);
+    const waiting = await newDelivery();
+    const [stop] = await sql<{ area: string | null }[]>`
+      select s.area from logistics.delivery_stops s join logistics.deliveries d on d.id = s.delivery_id
+      where d.reference = ${waiting} and s.kind = 'pickup'`;
+    const areaName = stop?.area?.trim() || "Other areas";
+    const now = await logistics.getRiderBusyAreas(rider);
+    expect(now.waitingTotal).toBe(before.waitingTotal + 1);
+    expect(now.waitingNow.find((w) => w.area === areaName)?.jobs).toBeGreaterThanOrEqual(1);
+    // Taken jobs stop counting as waiting, and start counting towards "usually busy at this time".
+    await logistics.acceptJob(rider, waiting, "req");
+    const after = await logistics.getRiderBusyAreas(rider);
+    expect(after.waitingTotal).toBe(before.waitingTotal);
+    expect(after.usuallyBusy.find((w) => w.area === areaName)?.jobs).toBeGreaterThanOrEqual(1);
+    // Only area names and counts: nothing about addresses or people.
+    for (const row of [...after.waitingNow, ...after.usuallyBusy]) expect(Object.keys(row).sort()).toEqual(["area", "jobs"]);
+    expect(after.hour).toBeGreaterThanOrEqual(0);
+    expect(after.hour).toBeLessThan(24);
+    await logistics.releaseJob(rider, waiting, "vehicle_problem", "req");
+    await expect(logistics.getRiderBusyAreas(owner)).rejects.toThrow();
+  });
+
   it("lets the business choose a rider: the job is kept for them, and opens again if they say no or don't answer", async () => {
     await sql`update fleet.driver_availability set state = 'offline'`; // riders left online by earlier tests
     const a = await makeRider();

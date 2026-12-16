@@ -413,3 +413,52 @@ export async function getRiderStatement(actor: Actor, week?: string): Promise<Ri
     })),
   };
 }
+
+/** Where the work is in the rider's city: area names and counts only, never addresses or people. */
+export type RiderBusyAreas = {
+  cityName: string;
+  /** Jobs waiting for a rider right now, by pickup area (busiest first). */
+  waitingNow: { area: string; jobs: number }[];
+  waitingTotal: number;
+  /** The hour being looked at, in Lagos time (0 to 23). */
+  hour: number;
+  /** Pickup areas with the most jobs at this time of day (this hour and the next) over the last 4 weeks. */
+  usuallyBusy: { area: string; jobs: number }[];
+};
+
+export const BUSY_LOOKBACK_DAYS = 28;
+
+export async function getRiderBusyAreas(actor: Actor): Promise<RiderBusyAreas> {
+  authorize(actor, "driver.earnings.view");
+  const driverId = actor.driverId;
+  if (!driverId) throw ForbiddenError("rider.not_a_rider");
+  const sql = db();
+  const [rider] = await sql<{ city_id: string; city: string; hour: number }[]>`
+    select d.home_city_id as city_id, c.name as city, extract(hour from now() at time zone 'Africa/Lagos')::int as hour
+    from fleet.drivers d join geo.cities c on c.id = d.home_city_id where d.id = ${driverId}`;
+  if (!rider) throw NotFoundError("rider");
+  const area = sql`coalesce(nullif(trim((select s.area from logistics.delivery_stops s where s.delivery_id = d.id and s.kind = 'pickup' limit 1)), ''), 'Other areas')`;
+
+  const [waiting, usual] = await Promise.all([
+    sql<{ area: string; jobs: number; total: number }[]>`
+      select ${area} as area, count(*)::int as jobs, (sum(count(*)) over ())::int as total
+      from logistics.deliveries d
+      where d.city_id = ${rider.city_id} and d.status = 'searching_for_driver'
+      group by 1 order by 2 desc, 1 limit 8`,
+    // Jobs that actually got a rider (so unpaid or abandoned requests don't count).
+    sql<{ area: string; jobs: number }[]>`
+      select ${area} as area, count(*)::int as jobs
+      from logistics.deliveries d
+      where d.city_id = ${rider.city_id} and d.assigned_driver_id is not null
+        and d.created_at > now() - make_interval(days => ${BUSY_LOOKBACK_DAYS})
+        and extract(hour from d.created_at at time zone 'Africa/Lagos')::int in (${rider.hour}, ${(rider.hour + 1) % 24})
+      group by 1 order by 2 desc, 1 limit 6`,
+  ]);
+  return {
+    cityName: rider.city,
+    waitingNow: waiting.map((w) => ({ area: w.area, jobs: w.jobs })),
+    waitingTotal: waiting[0]?.total ?? 0,
+    hour: rider.hour,
+    usuallyBusy: usual,
+  };
+}

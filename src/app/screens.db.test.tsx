@@ -342,6 +342,11 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const support = await import("@/modules/support/server");
     const ticket = await support.openTicket(riderId, { topic: "delivery_issue", message: "The gate was locked at the drop-off.", reference }, "req_screens");
     expect((await support.getMyTicket(riderId, ticket.reference)).linkedTo).toBe(reference);
+    const { default: Busy } = await import("./rider/busy/page");
+    const busyText = (await render(Busy())).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(busyText).toContain("Busy areas");
+    expect(busyText).toContain("Waiting for a rider now");
+    expect(busyText).toMatch(/Usually busy from (midnight|noon|\d{1,2}(am|pm)) to (midnight|noon|\d{1,2}(am|pm))/);
     const { default: Documents } = await import("./rider/documents/page");
     const docsText = (await render(Documents())).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     expect(docsText).toContain("Your documents");
