@@ -85,13 +85,13 @@ async function loadContext(tx: Tx, organizationId: string, branchId: string): Pr
 
 function assertCanRequest(ctx: Context): void {
   if (ctx.orgStatus !== "active" && ctx.orgStatus !== "pending_verification") {
-    throw new AppError("forbidden", "delivery.business_blocked", "This business can't request deliveries. Contact Deliverr.");
+    throw new AppError("forbidden", "delivery.business_blocked", "This business can't request deliveries. Contact Dehlivar.");
   }
   if (!ctx.usesLogistics) {
-    throw new AppError("forbidden", "delivery.logistics_not_enabled", "Deliveries are not switched on for this business. Contact Deliverr.");
+    throw new AppError("forbidden", "delivery.logistics_not_enabled", "Deliveries are not switched on for this business. Contact Dehlivar.");
   }
   if (ctx.branch.cityStatus !== "pilot" && ctx.branch.cityStatus !== "live") {
-    throw new AppError("forbidden", "delivery.city_not_open", "Deliverr deliveries have not opened in this city yet.");
+    throw new AppError("forbidden", "delivery.city_not_open", "Dehlivar deliveries have not opened in this city yet.");
   }
 }
 
@@ -105,7 +105,7 @@ async function assertUnderDailyLimit(tx: Tx, ctx: Context): Promise<void> {
     throw new AppError(
       "forbidden",
       "delivery.unverified_daily_limit",
-      `Businesses that aren't verified yet can request ${UNVERIFIED_DAILY_LIMIT} deliveries a day. Deliverr will verify you soon, which removes the limit.`,
+      `Businesses that aren't verified yet can request ${UNVERIFIED_DAILY_LIMIT} deliveries a day. Dehlivar will verify you soon, which removes the limit.`,
     );
   }
 }
@@ -293,7 +293,7 @@ export async function createDeliveryRequest(
               ${input.instructions}, ${input.packageDescription})
       returning id`;
 
-    // The rider's pay is fixed now, from the prices this quote used (the service fee is Deliverr's).
+    // The rider's pay is fixed now, from the prices this quote used (the service fee is Dehlivar's).
     const riderPay = applyBasisPoints(money(quote.delivery_fee_minor, quote.currency as CurrencyCode), quote.rider_share_bps);
     const reference = referenceCode("QD");
     const [delivery] = await tx<{ id: string }[]>`
@@ -517,7 +517,7 @@ export async function priceOrderDelivery(
   const ctx = await loadContext(tx, input.organizationId, input.branchId);
   if (ctx.orgStatus !== "active") throw new AppError("forbidden", "order.shop_unavailable", "This shop isn't taking orders right now.");
   if (ctx.branch.cityStatus !== "pilot" && ctx.branch.cityStatus !== "live") {
-    throw new AppError("forbidden", "delivery.city_not_open", "Deliverr deliveries have not opened in this city yet.");
+    throw new AppError("forbidden", "delivery.city_not_open", "Dehlivar deliveries have not opened in this city yet.");
   }
   const priced = await priceFor(tx, ctx, { latitude: input.latitude, longitude: input.longitude, sizeClass: input.sizeClass, priority: "standard" }, routedDistanceM);
   const [rs] = await tx<{ bps: number }[]>`select rider_share_bps as bps from pricing.rule_sets where id = ${priced.ruleSetId}`;
