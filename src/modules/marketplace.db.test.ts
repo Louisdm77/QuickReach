@@ -762,7 +762,10 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
       from commerce.orders o where o.reference = ${reference}`;
     expect(stored).toMatchObject({ method: "pickup", gift: true, address: null, deliveries: 0 });
     expect((await orders.getMyOrder(customer, reference)).stage).toBe("ready_for_pickup");
-    await orders.markPickupCollected(branchOperator, orgId, reference, "req");
+    const otherCustomer: Actor = { ...customer, userId: crypto.randomUUID(), customerId: crypto.randomUUID() };
+    await expect(orders.markMyPickupCollected(otherCustomer, reference, "req")).rejects.toThrow();
+    await orders.markMyPickupCollected(customer, reference, "req");
+    await orders.markMyPickupCollected(customer, reference, "req"); // retry is safe and does not fulfil twice
     const collected = await orders.getMyOrder(customer, reference);
     expect(collected.stage).toBe("delivered");
     expect(collected.fulfillmentMethod).toBe("pickup");
