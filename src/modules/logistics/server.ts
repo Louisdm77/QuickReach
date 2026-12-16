@@ -81,4 +81,4 @@ export {
 
 export { getDeliveryChat, markDeliveryChatRead, updateDeliveryChatPresence, sendDeliveryChatMessage, type DeliveryChatMessage } from "./delivery-chat";
 export { getDeliveryVoiceCall, startDeliveryVoiceCall, acceptDeliveryVoiceCall, declineDeliveryVoiceCall, endDeliveryVoiceCall, getDeliveryVoiceToken } from "./voice-calls";
-export { type EarningsPeriod, getRiderJob, getRiderStatement, getRiderStats, listRiderJobPay, type RiderJobDetail, type RiderJobPay, type RiderStatement, type RiderStats, STATS_WINDOW_DAYS } from "./rider-stats";
+export { type EarningsPeriod, BUSY_LOOKBACK_DAYS, getRiderBusyAreas, getRiderJob, getRiderStatement, getRiderStats, listRiderJobPay, type RiderBusyAreas, type RiderJobDetail, type RiderJobPay, type RiderStatement, type RiderStats, STATS_WINDOW_DAYS } from "./rider-stats";
