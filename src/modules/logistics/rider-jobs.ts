@@ -23,7 +23,7 @@ import { newHandoverCode } from "./codes";
  * city, as a list.
  */
 
-/** Wrong codes allowed before the job is locked and Deliverr must help. */
+/** Wrong codes allowed before the job is locked and Dehlivar must help. */
 export const MAX_CODE_ATTEMPTS = 5;
 /** One job at a time during the pilot. */
 const MAX_ACTIVE_JOBS = 1;
@@ -66,7 +66,7 @@ function requireRiderId(actor: Actor): string {
 
 function assertApproved(rider: RiderRow): void {
   if (rider.status !== "active") {
-    throw new AppError("forbidden", "rider.not_approved", "Your rider account must be approved by Deliverr before you can take jobs.");
+    throw new AppError("forbidden", "rider.not_approved", "Your rider account must be approved by Dehlivar before you can take jobs.");
   }
 }
 
@@ -101,9 +101,9 @@ export async function setRiderOnline(actor: Actor, online: boolean, requestId: s
       assertApproved(rider);
       if (!rider.profile_photo_path) throw new AppError("forbidden", "rider.photo_required", "Upload your profile photo before going online.");
       if (rider.city_status !== "pilot" && rider.city_status !== "live") {
-        throw new AppError("forbidden", "rider.city_not_open", "Deliverr deliveries have not opened in your city yet.");
+        throw new AppError("forbidden", "rider.city_not_open", "Dehlivar deliveries have not opened in your city yet.");
       }
-      if (!rider.vehicle_id) throw new AppError("forbidden", "rider.no_vehicle", "Add your vehicle before going online. Contact Deliverr.");
+      if (!rider.vehicle_id) throw new AppError("forbidden", "rider.no_vehicle", "Add your vehicle before going online. Contact Dehlivar.");
     } else {
       const [busy] = await tx`select 1 from logistics.deliveries where assigned_driver_id = ${driverId} and status in ${tx(ACTIVE)}`;
       if (busy) throw ConflictError("rider.has_active_job", "Finish or hand back your current job before going offline.");
@@ -269,7 +269,7 @@ async function findActiveJob(driverId: string): Promise<RiderJob | null> {
     from logistics.delivery_stops where delivery_id = ${d.id}`;
   const pickup = stops.find((s) => s.kind === "pickup");
   const dropoff = stops.find((s) => s.kind === "dropoff");
-  if (!pickup || !dropoff) throw new AppError("internal", "delivery.stops_missing", "This job is missing an address. Contact Deliverr.");
+  if (!pickup || !dropoff) throw new AppError("internal", "delivery.stops_missing", "This job is missing an address. Contact Dehlivar.");
   const strip = ({ kind: _kind, ...s }: Stop & { kind: string }): Stop => s;
   // Which code the rider enters next: the delivery code (with the package), or the pickup code (before collecting, and when returning).
   const collected = d.status === "picked_up" || d.status === "in_transit" || d.status === "failed";
@@ -445,7 +445,7 @@ type CodeResult = { ok: true } | { ok: false; attemptsLeft: number };
 
 function codeError(result: { ok: false; attemptsLeft: number }, who: string): never {
   if (result.attemptsLeft <= 0) {
-    throw new AppError("forbidden", "job.code_locked", "Too many wrong codes. This job is locked for safety. Call Deliverr to continue.");
+    throw new AppError("forbidden", "job.code_locked", "Too many wrong codes. This job is locked for safety. Call Dehlivar to continue.");
   }
   throw ValidationError("job.wrong_code", `That code is not right. Ask ${who} to check it. ${result.attemptsLeft} ${result.attemptsLeft === 1 ? "try" : "tries"} left.`, [
     { field: "code", issue: "Wrong code." },
@@ -460,7 +460,7 @@ export async function confirmPickup(actor: Actor, reference: string, code: strin
     if (d.status !== "at_pickup") throw ConflictError("job.arrival_required", "Tap \"I have arrived at pickup\" before entering the pickup code.");
     const [c] = await tx<{ pickup_code: string; pickup_attempts: number }[]>`
       select pickup_code, pickup_attempts from logistics.delivery_codes where delivery_id = ${d.id} for update`;
-    if (!c) throw new AppError("internal", "job.code_missing", "This job has no pickup code. Call Deliverr.");
+    if (!c) throw new AppError("internal", "job.code_missing", "This job has no pickup code. Call Dehlivar.");
     if (c.pickup_attempts >= MAX_CODE_ATTEMPTS) return { ok: false, attemptsLeft: 0 };
     if (c.pickup_code !== code) {
       await tx`update logistics.delivery_codes set pickup_attempts = pickup_attempts + 1 where delivery_id = ${d.id}`;
@@ -488,7 +488,7 @@ export async function confirmDropoff(actor: Actor, reference: string, code: stri
     if (d.status !== "picked_up" && d.status !== "in_transit" && d.status !== "failed") throw ConflictError("job.wrong_step", "Collect the package with the pickup code first.");
     const [c] = await tx<{ dropoff_code: string; dropoff_attempts: number }[]>`
       select dropoff_code, dropoff_attempts from logistics.delivery_codes where delivery_id = ${d.id} for update`;
-    if (!c) throw new AppError("internal", "job.code_missing", "This job has no delivery code. Call Deliverr.");
+    if (!c) throw new AppError("internal", "job.code_missing", "This job has no delivery code. Call Dehlivar.");
     if (c.dropoff_attempts >= MAX_CODE_ATTEMPTS) return { ok: false, attemptsLeft: 0 };
     if (c.dropoff_code !== code) {
       await tx`update logistics.delivery_codes set dropoff_attempts = dropoff_attempts + 1 where delivery_id = ${d.id}`;
@@ -538,7 +538,7 @@ export async function requestFreshVerificationCode(actor: Actor, reference: stri
     const [codes] = await tx<{ pickup_code: string; pickup_attempts: number; dropoff_code: string; dropoff_attempts: number }[]>`
       select pickup_code, pickup_attempts, dropoff_code, dropoff_attempts
       from logistics.delivery_codes where delivery_id = ${d.id} for update`;
-    if (!codes) throw new AppError("internal", "job.code_missing", "This job has no verification code. Contact Deliverr.");
+    if (!codes) throw new AppError("internal", "job.code_missing", "This job has no verification code. Contact Dehlivar.");
     const attempts = pickupStage ? codes.pickup_attempts : codes.dropoff_attempts;
     if (attempts < MAX_CODE_ATTEMPTS) {
       throw ConflictError("job.code_not_locked", "This verification code isn't locked. Ask the recipient to check the code they have.");
@@ -592,7 +592,7 @@ export async function requestFreshVerificationCode(actor: Actor, reference: stri
           join logistics.delivery_stops s on s.delivery_id = d.id and s.kind = 'dropoff'
           where d.id = ${d.id}`;
     if (!recipient?.phone) {
-      throw new AppError("conflict", "job.verification_recipient_phone_missing", "We can't text the person who needs the new code. Contact Deliverr for help.");
+      throw new AppError("conflict", "job.verification_recipient_phone_missing", "We can't text the person who needs the new code. Contact Dehlivar for help.");
     }
 
     const eventId = await emitEvent(tx, {
@@ -640,8 +640,8 @@ export async function reportCantDeliver(
     if (d.status === "failed") return; // pressed twice
     if (d.status !== "picked_up" && d.status !== "in_transit") throw ConflictError("job.wrong_step", "You can only do this once you have the package.");
     const [{ attempts } = { attempts: 0 }] = await tx<{ attempts: number }[]>`select attempt_count::int as attempts from logistics.deliveries where id = ${d.id}`;
-    if (attempts >= 3) throw ConflictError("job.too_many_attempts", "This package has had several tries. Call Deliverr.");
-    // Where the rider was (their latest position in the last 10 minutes), in case Deliverr needs to check.
+    if (attempts >= 3) throw ConflictError("job.too_many_attempts", "This package has had several tries. Call Dehlivar.");
+    // Where the rider was (their latest position in the last 10 minutes), in case Dehlivar needs to check.
     await tx`
       insert into logistics.delivery_failures (delivery_id, organization_id, attempt, reason, details, call_attempts, point, driver_id)
       values (${d.id}, ${d.organization_id}, ${attempts + 1}, ${input.reason}, ${note}, ${calls},
@@ -687,7 +687,7 @@ export async function confirmReturn(actor: Actor, reference: string, code: strin
     if (d.status !== "returning") throw ConflictError("job.wrong_step", "Start taking it back first.");
     const [c] = await tx<{ pickup_code: string; pickup_attempts: number }[]>`
       select pickup_code, pickup_attempts from logistics.delivery_codes where delivery_id = ${d.id} for update`;
-    if (!c) throw new AppError("internal", "job.code_missing", "This job has no pickup code. Call Deliverr.");
+    if (!c) throw new AppError("internal", "job.code_missing", "This job has no pickup code. Call Dehlivar.");
     if (c.pickup_attempts >= MAX_CODE_ATTEMPTS) return { ok: false, attemptsLeft: 0 };
     if (c.pickup_code !== code) {
       await tx`update logistics.delivery_codes set pickup_attempts = pickup_attempts + 1 where delivery_id = ${d.id}`;
@@ -754,11 +754,11 @@ export const RELEASE_REASONS = {
 } as const;
 export type ReleaseReason = keyof typeof RELEASE_REASONS;
 
-/** Why a job left the rider, in plain words: their own reason, or what Deliverr or the customer did. */
+/** Why a job left the rider, in plain words: their own reason, or what Dehlivar or the customer did. */
 const SYSTEM_RELEASES: Record<string, string> = {
   arrival_timeout: "Didn't reach the pickup in time, so it went to another rider",
   customer_reassignment: "The customer asked for another rider",
-  released_by_admin: "Moved to another rider by Deliverr",
+  released_by_admin: "Moved to another rider by Dehlivar",
 };
 export function releaseReasonLabel(reason: string | null): string | null {
   if (!reason) return null;
@@ -773,7 +773,7 @@ export async function releaseJob(actor: Actor, reference: string, reason: Releas
   await withTransaction({ actorId: actor.userId, actorType: "driver", requestId }, async (tx) => {
     const d = await lockOwnJob(tx, actor, reference);
     if (d.status !== "assigned" && d.status !== "at_pickup") {
-      throw ConflictError("job.cannot_release", "You have already collected this package. Deliver it, or call Deliverr for help.");
+      throw ConflictError("job.cannot_release", "You have already collected this package. Deliver it, or call Dehlivar for help.");
     }
     await tx`
       update logistics.delivery_assignments set status = 'released', ended_at = now(), release_reason = ${reason}
@@ -798,7 +798,7 @@ export async function cancelDelivery(actor: Actor, organizationId: string, refer
     authorize(actor, "deliveries.cancel", { organizationId, branchId: branch?.branch_id ?? null });
     if (d.status === "cancelled") return null;
     if (!["pending", "searching_for_driver", "assigned", "at_pickup"].includes(d.status)) {
-      throw ConflictError("delivery.cannot_cancel", "The rider has already collected this package, so it can't be cancelled. Call Deliverr.");
+      throw ConflictError("delivery.cannot_cancel", "The rider has already collected this package, so it can't be cancelled. Call Dehlivar.");
     }
     await tx`
       update logistics.delivery_assignments set status = 'cancelled', ended_at = now(), responded_at = coalesce(responded_at, now())
