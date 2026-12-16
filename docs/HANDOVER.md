@@ -1,6 +1,6 @@
 # Handover notes
 
-Read this first when picking up Dehlivar (formerly QuickReach) in a new session. It records what
+Read this first when picking up Deliverr (formerly QuickReach) in a new session. It records what
 lives only in past conversations: who the owner is, how they like to work,
 decisions already made, and what is still open. What is built (and what is
 not) is in [STATUS.md](STATUS.md); the rules are in
@@ -153,7 +153,7 @@ missing ProfileScreen, a bad import in TrackingScreen, react-native-screens
 
 ## Where things stand (2 October 2026)
 
-The app is now called **Dehlivar** (renamed from QuickReach on 1 Oct; the repo,
+The app is now called **Deliverr** (renamed from QuickReach on 1 Oct; the repo,
 web address and internal labels still say quickreach). Live site:
 https://quickreach-three.vercel.app. The owner may continue from a different
 Claude account: everything needed is in this repository, not in a chat.
@@ -171,10 +171,10 @@ Live, not yet confirmed by the owner:
   default). The owner was asked to use the app through a full day; ask them
   whether it froze again. If it did: get the pg_stat_activity result while it
   is frozen (query further down) before changing any code.
-- The Dehlivar name, bolt logo and icons; Android link file and manifest.
+- The Deliverr name, bolt logo and icons; Android link file and manifest.
 
 Terms, Privacy and Refund pages are back (3 Oct, owner agreed): /terms,
-/privacy, /refunds with the Dehlivar name, small text and the support contact
+/privacy, /refunds with the Deliverr name, small text and the support contact
 block; linked from the landing footer and the sign-up form. Still drafts: a
 lawyer must review them and the registered company name must be filled in.
 /privacy is the privacy policy link for Google Play.
@@ -195,7 +195,7 @@ Test day: the owner will test every feature with three friends (admin,
 customer, business, rider). The first attempt failed because of the freeze.
 A 52-step list was given to the owner in chat; it follows STATUS.md.
 
-Name checks still open: Nigerian trademark search for "Dehlivar" (a US
+Name checks still open: Nigerian trademark search for "Deliverr" (a US
 company used the name; CAC shows no Nigerian business with it), CAC
 registration (also needed for Paystack live mode), a domain.
 
@@ -211,7 +211,7 @@ is no background worker: advanceDispatch() runs from getRiderDashboard and
 ridersToChoose (page refreshes). A rider needs the rider page open with
 location on to be offered jobs first; others only see jobs once open to all.
 
-Fees (3 Oct, owner agreed after seeing that Dehlivar kept only 20% of the
+Fees (3 Oct, owner agreed after seeing that Deliverr kept only 20% of the
 delivery fee and paid Paystack's charge on the shop's item money, losing
 money on large shop orders): service fee per order (pricing rule
 "service_fee", SimplePriceSettings.serviceFeeMinor, set per city) and shop
@@ -369,9 +369,9 @@ Android app (1 Oct, branch android-app, NOT merged): owner picked it while
    PWABuilder, see docs/ANDROID.md. Merge only after the owner confirms the
    Dublin region change held up for a day.
 Rename (1 Oct, branch rename-deliverr, built on android-app, NOT merged):
-   the owner renamed the app "Dehlivar" and asked for a lightning bolt instead
+   the owner renamed the app "Deliverr" and asked for a lightning bolt instead
    of the motion lines in the logo. Every on-screen "QuickReach" is now
-   "Dehlivar" (wordmark: "Deliver" + green "r"); icons, favicon and Apple icon
+   "Deliverr" (wordmark: "Deliver" + green "r"); icons, favicon and Apple icon
    redrawn; Android package id ng.deliverr.app. Left as they are on purpose:
    internal labels (logger service "quickreach", db application_name, test
    database names, the repo name) and the web address
