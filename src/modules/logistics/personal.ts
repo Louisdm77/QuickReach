@@ -25,7 +25,7 @@ import type { SendPackageInput } from "./validation";
  * before a rider is sent. The sender hands the rider the pickup code; the
  * receiver gets a text with the tracking link and the delivery code.
  *
- * These deliveries belong to one Deliverr-owned organization ("Personal
+ * These deliveries belong to one Dehlivar-owned organization ("Personal
  * delivery"), created the first time someone sends a package, and record the
  * customer who sent them.
  */
@@ -72,12 +72,12 @@ async function pricePointToPoint(tx: Tx, input: SendPackageInput, routedDistance
     where s.is_active and extensions.st_covers(s.boundary, ${from})
     order by c.status in ('pilot', 'live') desc, s.created_at limit 1`;
   if (!pickupArea) {
-    throw ValidationError("send.pickup_outside_area", "Deliverr doesn't collect from there yet. Check the pickup pin is in the right place.", [
+    throw ValidationError("send.pickup_outside_area", "Dehlivar doesn't collect from there yet. Check the pickup pin is in the right place.", [
       { field: "pickupLatitude", issue: "Outside the delivery area." },
     ]);
   }
   if (pickupArea.status !== "pilot" && pickupArea.status !== "live") {
-    throw new AppError("forbidden", "delivery.city_not_open", "Deliverr deliveries have not opened in this city yet.");
+    throw new AppError("forbidden", "delivery.city_not_open", "Dehlivar deliveries have not opened in this city yet.");
   }
   const [geo] = await tx<{ area_id: string | null; distance_m: number; local_time: string }[]>`
     select (select s.id from geo.service_areas s where s.city_id = ${pickupArea.city_id} and s.is_active
@@ -85,7 +85,7 @@ async function pricePointToPoint(tx: Tx, input: SendPackageInput, routedDistance
            extensions.st_distance(${from}::extensions.geography, ${to}::extensions.geography) as distance_m,
            to_char(now() at time zone ${pickupArea.time_zone}, 'HH24:MI') as local_time`;
   if (!geo?.area_id) {
-    throw ValidationError("send.dropoff_outside_area", `The drop-off pin is outside the area Deliverr delivers to in ${pickupArea.city}. Check it's at the right place.`, [
+    throw ValidationError("send.dropoff_outside_area", `The drop-off pin is outside the area Dehlivar delivers to in ${pickupArea.city}. Check it's at the right place.`, [
       { field: "latitude", issue: "Outside the delivery area." },
     ]);
   }
@@ -266,7 +266,7 @@ export async function cancelMySend(actor: Actor, reference: string, requestId: s
     const d = await loadOwnForPayment(tx, customerId, reference);
     if (d.status === "cancelled") return null;
     if (!["pending", "searching_for_driver", "assigned", "at_pickup"].includes(d.status)) {
-      throw ConflictError("delivery.cannot_cancel", "The rider already has the package, so it can't be cancelled. Call Deliverr.");
+      throw ConflictError("delivery.cannot_cancel", "The rider already has the package, so it can't be cancelled. Call Dehlivar.");
     }
     await tx`update logistics.delivery_assignments set status = 'cancelled', ended_at = now(), responded_at = coalesce(responded_at, now()) where delivery_id = ${d.id} and status in ('accepted', 'offered')`;
     await transition(tx, d.id, "cancel", { status: "cancelled" }, "cancelled_by_sender");
