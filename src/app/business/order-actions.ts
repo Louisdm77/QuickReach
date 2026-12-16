@@ -64,6 +64,7 @@ export async function pickupCollectedAction(organizationId: string, slug: string
   sendTextsSoon();
   revalidatePath(`/business/${slug}/orders`);
   revalidatePath(`/business/${slug}`);
+  revalidatePath("/orders", "layout");
   return { ok: true };
 }
 

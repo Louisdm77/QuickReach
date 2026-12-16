@@ -20,7 +20,7 @@ import { CodeBox } from "../../_components/tracking-parts";
 import { rateOrderAction } from "../../_lib/rating-actions";
 import { sendTextsSoon } from "../../_lib/send-texts";
 import { payOrderAgainAction } from "../../shop/actions";
-import { requestRiderReassignmentAction } from "../actions";
+import { confirmMyPickupCollectedAction, requestRiderReassignmentAction } from "../actions";
 
 export const metadata: Metadata = { title: "Your order" };
 
@@ -84,7 +84,17 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
             <p className="text-sm text-fg-muted">Orders not paid within an hour are cancelled automatically.</p>
           </>
         )}
-        {order.stage === "ready_for_pickup" && <Alert tone="success" title="Your order is ready for collection">Collect your order from {order.dropoff}. No rider is coming; please visit the branch.</Alert>}
+        {order.stage === "ready_for_pickup" && (
+          <>
+            <Alert tone="success" title="Your order is ready for collection">
+              Collect your order from {order.dropoff}. No rider is coming; please visit the branch. The status will change to collected as soon as the branch confirms handover, or after you confirm collection below.
+            </Alert>
+            <Alert tone="info" title="Already collected it?">
+              Only confirm after the branch has handed your order to you. This completes the order.
+            </Alert>
+            <ActionButton action={confirmMyPickupCollectedAction} hidden={{ reference: order.reference }} label="I have collected my order" pendingLabel="Confirming collection..." />
+          </>
+        )}
         {order.fulfillmentMethod === "pickup" && order.stage === "preparing" && <Alert tone="info">You chose pickup. We will let you know when your order is ready at the branch.</Alert>}
         {order.stage === "rider_to_shop" && order.riderOnWayAt && <Alert tone="info">Your rider has confirmed they are on the way to the pickup.</Alert>}
         {order.stage === "rider_arrived" && <Alert tone="success" title="Your rider has arrived at the pickup">They are collecting your order now.</Alert>}
