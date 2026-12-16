@@ -3,8 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { getActor } from "@/modules/identity/server";
 import { requestRiderReassignment } from "@/modules/logistics/server";
+import { markMyPickupCollected } from "@/modules/orders/server";
 import { currentRequestId } from "@/platform/request";
-import { errorToFormState, type FormState } from "../_lib/form-state";
+import { errorToFormState, type FormState, formText } from "../_lib/form-state";
+import { sendTextsSoon } from "../_lib/send-texts";
 
 export async function requestRiderReassignmentAction(_prev: FormState, form: FormData): Promise<FormState> {
   const actor = await getActor().catch(() => null);
@@ -18,5 +20,21 @@ export async function requestRiderReassignmentAction(_prev: FormState, form: For
     return { ok: true, message: "We're finding another rider for your order." };
   } catch (error) {
     return errorToFormState(error, { operation: "customer_request_rider_reassignment" });
+  }
+}
+
+/** The customer confirms they have physically collected their store-pickup order. */
+export async function confirmMyPickupCollectedAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await getActor().catch(() => null);
+  if (!actor) return { error: "Please sign in again." };
+  const reference = formText(form, "reference");
+  try {
+    await markMyPickupCollected(actor, reference, await currentRequestId());
+    sendTextsSoon();
+    revalidatePath(`/orders/${reference}`);
+    revalidatePath("/orders");
+    return { ok: true, message: "Collection confirmed. Your order is complete." };
+  } catch (error) {
+    return errorToFormState(error, { operation: "customer_confirm_pickup" });
   }
 }
