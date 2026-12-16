@@ -7,7 +7,7 @@ import { buildMoneyReportPdf, COMPANY_NAME } from "./pdf";
 
 /**
  * GET /ops/money/report?from=YYYY-MM-DD&to=YYYY-MM-DD → the money report as a
- * PDF download. Deliverr staff with two-step verification and money-report
+ * PDF download. Dehlivar staff with two-step verification and money-report
  * rights only; everyone else gets "not found".
  */
 export async function GET(request: NextRequest) {
