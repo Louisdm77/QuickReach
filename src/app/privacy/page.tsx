@@ -9,7 +9,7 @@ export default function PrivacyPage() {
       <section>
         <h2>Who we are</h2>
         <p>
-          Deliverr is a delivery and shopping service in Nigeria. This notice explains what personal information we collect, why, and the choices you
+          Dehlivar is a delivery and shopping service in Nigeria. This notice explains what personal information we collect, why, and the choices you
           have. It is written with the Nigeria Data Protection Act 2023 in mind. [Registered company name and address to be added.]
         </p>
       </section>
