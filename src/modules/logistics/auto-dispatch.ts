@@ -180,7 +180,7 @@ export async function offerToNearest(tx: Tx, deliveryId: string): Promise<Dispat
     userIds: candidates.map((c) => c.user_id),
     template: "rider.job_offer",
     sourceEventId: eventId,
-    message: { title: "New delivery near you", body: `Pickup near ${d.area ?? d.line1}. Open Deliverr and accept within ${OFFER_SECONDS} seconds.`, url: "/rider" },
+    message: { title: "New delivery near you", body: `Pickup near ${d.area ?? d.line1}. Open Dehlivar and accept within ${OFFER_SECONDS} seconds.`, url: "/rider" },
   });
   // Riders without a registered push device still need to hear about the short offer window.
   for (const candidate of candidates) {
