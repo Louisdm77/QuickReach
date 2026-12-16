@@ -66,7 +66,7 @@ export function BankAccountForm({ action, banks, hasAccount }: { action: Action;
 }
 
 /** Withdraw some or all of the balance to the saved bank account. */
-export function WithdrawForm({ action, available }: { action: Action; available: string }) {
+export function WithdrawForm({ action, available, disabled = false }: { action: Action; available: string; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const [state, formAction, pending] = useActionState(async (previous: FormState, form: FormData) => {
     const next = await action(previous, form);
@@ -79,7 +79,7 @@ export function WithdrawForm({ action, available }: { action: Action; available:
       {!open ? (
         <>
           {state.ok && state.message && <Alert tone="success">{state.message}</Alert>}
-          <Button type="button" onClick={() => setOpen(true)}>Withdraw funds</Button>
+          <Button type="button" disabled={disabled} onClick={() => setOpen(true)}>Withdraw funds</Button>
         </>
       ) : (
         <form action={formAction} className="flex flex-col gap-3 rounded-2xl border border-primary/20 bg-primary-soft/30 p-3">
@@ -91,7 +91,7 @@ export function WithdrawForm({ action, available }: { action: Action; available:
           <Field label="Amount (₦)" name="amount" inputMode="decimal" required defaultValue={state.values?.amount ?? available} error={state.fieldErrors?.amount} />
           <Field label="Your six-digit withdrawal PIN" name="pin" inputMode="numeric" autoComplete="off" maxLength={6} required />
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={pending}>{pending ? "Sending..." : "Confirm withdrawal"}</Button>
+            <Button type="submit" disabled={pending || disabled}>{pending ? "Sending..." : "Confirm withdrawal"}</Button>
             <Button type="button" variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
           </div>
         </form>
