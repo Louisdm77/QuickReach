@@ -355,7 +355,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const earnings = await render(Earnings());
     expect(earnings).toContain("Withdrawable balance");
     expect(earnings).toContain("Bank withdrawals are not enabled yet"); // no Paystack keys in this test
-    expect(earnings).toContain("Your balance remains recorded safely in Deliverr.");
+    expect(earnings).toContain("Your balance remains recorded safely in Dehlivar.");
     expect(earnings).toContain("Screen Test Foods");
     expect(earnings).toContain("How your pay works");
     expect(earnings).toContain("Last 7 days");
