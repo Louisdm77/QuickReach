@@ -172,7 +172,7 @@ export async function opsCancelDelivery(actor: Actor, reference: string, reason:
     const eventId = await emitEvent(tx, { type: "delivery.cancelled", aggregateType: "delivery", aggregateId: d.id, organizationId: d.organization_id, payload: { reference, by: "admin" } });
     await pushDeliveryStage(tx, d.id, "cancelled", eventId);
     await pushRiderJobCancelled(tx, d.id, "deliverr", eventId);
-    return settleOnCancel(tx, d.id, actor.userId, `Cancelled by Deliverr: ${why}`);
+    return settleOnCancel(tx, d.id, actor.userId, `Cancelled by Dehlivar: ${why}`);
   });
   await sendRefundAfterCancel(refund, requestId);
 }

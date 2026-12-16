@@ -100,7 +100,7 @@ export function RiderApplyForm({ cities, vehicleTypes }: { cities: CityOption[];
         {pending ? "Submitting application and selfie..." : "Submit application"}
       </button>
       <p className="text-sm text-fg-muted">
-        Next, Deliverr will contact you to check your ID, rider&apos;s permit and vehicle papers in person.
+        Next, Dehlivar will contact you to check your ID, rider&apos;s permit and vehicle papers in person.
       </p>
     </form>
   );

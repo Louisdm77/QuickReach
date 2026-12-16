@@ -54,7 +54,7 @@ export async function recordBusinessPayoutAction(organizationId: string, currenc
   return { ok: true, message: "Payment recorded. The business can see it on its Money page." };
 }
 
-/** Deliverr's commission on shop sales (a percentage of the item money), for orders placed from now on. */
+/** Dehlivar's commission on shop sales (a percentage of the item money), for orders placed from now on. */
 export async function saveShopCommissionAction(_prev: FormState, form: FormData): Promise<FormState> {
   const actor = await staffActor();
   if (!actor) return { error: "Your session has expired. Sign in again." };

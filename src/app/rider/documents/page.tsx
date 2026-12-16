@@ -20,7 +20,7 @@ export default async function RiderDocumentsPage() {
 
   return (
     <>
-      <PageTitle back={{ href: "/rider", label: "Jobs" }} sub="Deliverr checks these before you can ride, and again when they change.">Your documents</PageTitle>
+      <PageTitle back={{ href: "/rider", label: "Jobs" }} sub="Dehlivar checks these before you can ride, and again when they change.">Your documents</PageTitle>
 
       <Alert tone={summary.tone} title={summary.title}>{summary.detail}</Alert>
 
@@ -40,7 +40,7 @@ export default async function RiderDocumentsPage() {
 
       <section className="flex flex-col gap-1 rounded-[var(--radius-lg)] bg-surface p-4 text-sm text-fg-muted">
         <h2 className="font-semibold text-fg">How checking works</h2>
-        <p>Upload a clear photo of each document. Deliverr checks it, usually within a day, and may call you. If one can&apos;t be accepted, you&apos;ll see why here and can upload it again.</p>
+        <p>Upload a clear photo of each document. Dehlivar checks it, usually within a day, and may call you. If one can&apos;t be accepted, you&apos;ll see why here and can upload it again.</p>
       </section>
     </>
   );

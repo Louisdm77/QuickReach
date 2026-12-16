@@ -16,7 +16,7 @@ import { releaseReasonLabel } from "./rider-jobs";
  *   (release_reason 'no_answer'). Offers another rider took first, or that were
  *   cancelled, don't count against anyone.
  * - Completion: of the jobs the rider accepted, how many they finished. Jobs
- *   cancelled by the sender, business, customer or Deliverr don't count.
+ *   cancelled by the sender, business, customer or Dehlivar don't count.
  *
  * Days, weeks (from Monday) and months are Lagos time. Rates cover the last
  * 30 days.
@@ -144,7 +144,7 @@ export type RiderJobPay = {
   fee: MoneyDto;
   /** What the rider earned for it. */
   pay: MoneyDto;
-  /** Deliverr's part of the fee. */
+  /** Dehlivar's part of the fee. */
   deliverr: MoneyDto;
 };
 
@@ -303,7 +303,7 @@ export type RiderStatement = {
   previousWeek: string | null;
   nextWeek: string | null;
   isCurrentWeek: boolean;
-  /** What Deliverr owed the rider at the start and end of the week (or now, for the current week). Includes pay still settling. */
+  /** What Dehlivar owed the rider at the start and end of the week (or now, for the current week). Includes pay still settling. */
   openingBalance: MoneyDto;
   closingBalance: MoneyDto;
   earned: MoneyDto;
@@ -311,7 +311,7 @@ export type RiderStatement = {
   withdrawn: MoneyDto;
   /** Withdrawals that failed or were reversed, put back on the balance this week. */
   returned: MoneyDto;
-  /** Anything else on the account (for example a correction by Deliverr), plus or minus. */
+  /** Anything else on the account (for example a correction by Dehlivar), plus or minus. */
   other: MoneyDto;
   days: { day: Date; pay: MoneyDto; jobs: number }[];
   withdrawals: { at: Date; amount: MoneyDto; status: "processing" | "paid" | "failed" | "reversed"; to: string | null }[];

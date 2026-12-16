@@ -15,7 +15,7 @@ export async function getAccountRole(sql: Sql | Tx, userId: string): Promise<Acc
 }
 
 const WHAT: Record<AccountRole, string> = {
-  staff: "a Deliverr admin account",
+  staff: "a Dehlivar admin account",
   business: "a business account",
   rider: "a rider account",
   customer: "a shopping account",

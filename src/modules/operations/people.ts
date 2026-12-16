@@ -7,7 +7,7 @@ import { normalizePhone } from "@/platform/phone";
 
 /**
  * Admin "People": everyone with an account, what kind of account it is, and
- * how much they have used Deliverr. Staff with customer-viewing rights only.
+ * how much they have used Dehlivar. Staff with customer-viewing rights only.
  * Downloads are recorded in the audit log because they contain personal data.
  */
 export type PersonRole = "customer" | "business" | "rider" | "staff" | "none";
@@ -15,7 +15,7 @@ export const PERSON_ROLES: Record<PersonRole, string> = {
   customer: "Customer",
   business: "Business",
   rider: "Rider",
-  staff: "Deliverr staff",
+  staff: "Dehlivar staff",
   none: "Not chosen yet",
 };
 

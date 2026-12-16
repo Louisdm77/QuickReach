@@ -19,7 +19,7 @@ const display = localFont({
 });
 
 export const metadata: Metadata = {
-  title: { default: "Deliverr", template: "%s · Deliverr" },
+  title: { default: "Dehlivar", template: "%s · Dehlivar" },
   description: "Commerce, fulfillment and delivery infrastructure for businesses.",
 };
 

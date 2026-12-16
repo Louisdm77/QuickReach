@@ -142,7 +142,7 @@ export async function saveProduct(actor: Actor, organizationId: string, productI
       return { id: productId };
     }
     const [count] = await tx<{ n: number }[]>`select count(*)::int as n from catalog.products where organization_id = ${organizationId} and status <> 'archived'`;
-    if ((count?.n ?? 0) >= 500) throw ConflictError("product.limit", "You can list up to 500 products. Contact Deliverr for more.");
+    if ((count?.n ?? 0) >= 500) throw ConflictError("product.limit", "You can list up to 500 products. Contact Dehlivar for more.");
     const [vendor] = await tx<{ id: string }[]>`select id from org.vendors where organization_id = ${organizationId}`;
     if (!vendor) throw NotFoundError("vendor");
     const [p] = await tx<{ id: string }[]>`

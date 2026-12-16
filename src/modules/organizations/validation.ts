@@ -48,7 +48,7 @@ export const registerBusinessSchema = z
   .and(branchSchema)
   .refine((v) => v.sellsOnMarketplace || v.usesLogistics, {
     path: ["usesLogistics"],
-    message: "Choose at least one way to use Deliverr.",
+    message: "Choose at least one way to use Dehlivar.",
   });
 
 export type RegisterBusinessInput = z.infer<typeof registerBusinessSchema>;

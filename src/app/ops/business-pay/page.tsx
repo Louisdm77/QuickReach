@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Business pay" };
 
 const date = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", timeZone: "Africa/Lagos" });
 
-/** Item money from customers' orders that Deliverr owes each business. */
+/** Item money from customers' orders that Dehlivar owes each business. */
 export default async function OpsBusinessPayPage() {
   const actor = await getActor();
   if (!actor) return null;
@@ -30,7 +30,7 @@ export default async function OpsBusinessPayPage() {
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-bold">Business pay</h1>
         <p className="text-sm text-fg-muted">
-          When an order is delivered, its earnings belong to the branch that fulfilled it. Branch managers handle their branch withdrawals in Deliverr. This page is only for recording legacy business-wide manual payouts made outside the app.
+          When an order is delivered, its earnings belong to the branch that fulfilled it. Branch managers handle their branch withdrawals in Dehlivar. This page is only for recording legacy business-wide manual payouts made outside the app.
         </p>
       </div>
       <Card className="flex flex-wrap items-baseline justify-between gap-2">

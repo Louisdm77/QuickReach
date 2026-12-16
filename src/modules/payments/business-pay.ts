@@ -10,8 +10,8 @@ import { businessSalesAccount } from "./intents";
 import { PLATFORM_BANK, postJournal } from "./ledger";
 
 /**
- * Money owed to businesses for items customers bought through Deliverr.
- * An order's item money, less Deliverr's commission, becomes the business's
+ * Money owed to businesses for items customers bought through Dehlivar.
+ * An order's item money, less Dehlivar's commission, becomes the business's
  * when the order is delivered; payouts take it out again.
  */
 /** What the shop receives for an order's items: the item money less the commission written into the order's quote (half up, as in the ledger). */
@@ -64,7 +64,7 @@ async function owedToLegacyBusiness(sql: ReturnType<typeof db> | Tx, organizatio
 }
 
 export type BusinessEarnings = {
-  /** Deliverr's commission on new orders, as a percentage (0 when none). Amounts below are already after commission. */
+  /** Dehlivar's commission on new orders, as a percentage (0 when none). Amounts below are already after commission. */
   commissionPercent: number;
   owed: MoneyDto;
   onTheWay: MoneyDto;
@@ -198,7 +198,7 @@ export async function recordManualBusinessPayout(actor: Actor, organizationId: s
   await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const currency = await currencyOf(tx, organizationId);
     const owed = await owedToLegacyBusiness(tx, organizationId, currency, true);
-    if (amountMinor > owed) throw ConflictError("payout.more_than_owed", "That is more than Deliverr owes this business. Refresh the page and check the amount.");
+    if (amountMinor > owed) throw ConflictError("payout.more_than_owed", "That is more than Dehlivar owes this business. Refresh the page and check the amount.");
     const [payout] = await tx<{ id: string }[]>`
       insert into finance.payouts (recipient_type, organization_id, currency, amount_minor, provider, idempotency_key, status, completed_at, note, recorded_by)
       values ('organization', ${organizationId}, ${currency}, ${amountMinor}, 'manual', ${`manual:${randomUUID()}`}, 'paid', now(), ${memo}, ${actor.userId})

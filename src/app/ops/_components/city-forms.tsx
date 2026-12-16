@@ -88,9 +88,9 @@ export function PricesForm({ action, current, next }: { action: Action; current:
         inputMode="decimal"
         defaultValue={v.riderShare ?? "80"}
         error={e?.riderShare}
-        hint="Deliverr keeps the rest. Applies to deliveries booked from now on."
+        hint="Dehlivar keeps the rest. Applies to deliveries booked from now on."
       />
-      <Field label="Service fee (% of delivery fee)" name="serviceFeePercent" inputMode="decimal" defaultValue={v.serviceFeePercent ?? "5"} error={e?.serviceFeePercent} hint="Calculated as a percentage of the delivery charge. All of it goes to Deliverr; rider pay is not affected. Set 0 for no service fee." />
+      <Field label="Service fee (% of delivery fee)" name="serviceFeePercent" inputMode="decimal" defaultValue={v.serviceFeePercent ?? "5"} error={e?.serviceFeePercent} hint="Calculated as a percentage of the delivery charge. All of it goes to Dehlivar; rider pay is not affected. Set 0 for no service fee." />
       <input type="hidden" name="bulky" value="" />
       <p className="text-sm text-fg-muted">
         Saving creates a new price version that applies to new quotes immediately. Deliveries already requested keep the price they were quoted.

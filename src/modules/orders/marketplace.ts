@@ -26,7 +26,7 @@ import type { CheckoutInput } from "./validation";
  *   checkout (server-priced) -> pay online -> business accepts (or rejects,
  *   refund) -> business marks ready -> a rider is sent -> delivered.
  *
- * Deliverr passes the full item price to the business and keeps the
+ * Dehlivar passes the full item price to the business and keeps the
  * delivery fee (shared with the rider as usual). Prices, totals and payment
  * status always come from the server.
  */
@@ -140,7 +140,7 @@ export type OrderQuote = {
   lines: { name: string; quantity: number; total: MoneyDto }[];
   subtotal: MoneyDto;
   delivery: MoneyDto;
-  /** Deliverr's own fee, shown as its own line (zero when none is set). */
+  /** Dehlivar's own fee, shown as its own line (zero when none is set). */
   serviceFee: MoneyDto;
   total: MoneyDto;
   expiresAt: Date;
@@ -201,7 +201,7 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
       items: lines.map((l) => ({ variantId: l.variantId, name: l.productName, unitMinor: l.unit.toString(), quantity: l.quantity, lineMinor: l.line.toString() })),
       delivery: pricedDelivery.lines.map((l) => ({ kind: l.kind, label: l.label, amount_minor: l.amount.amountMinor.toString() })),
       riderShareBps: delivery.riderShareBps,
-      // Deliverr's commission on the items, fixed at the rate in force now (taken from the shop's money when the order is delivered).
+      // Dehlivar's commission on the items, fixed at the rate in force now (taken from the shop's money when the order is delivered).
       commissionBps: await shopCommissionBps(tx),
       sizeClass,
       // Hashes only: never persist raw cart, recipient or coordinate data for diagnostics.
@@ -393,10 +393,10 @@ export type OrderView = {
   items: { name: string; quantity: number; total: MoneyDto }[];
   subtotal: MoneyDto;
   delivery: MoneyDto;
-  /** Deliverr's own fee to the customer (zero when none). */
+  /** Dehlivar's own fee to the customer (zero when none). */
   serviceFee: MoneyDto;
   total: MoneyDto;
-  /** Deliverr's commission on the items, and what the shop receives for them once delivered. */
+  /** Dehlivar's commission on the items, and what the shop receives for them once delivered. */
   commission: MoneyDto;
   shopReceives: MoneyDto;
   recipientName: string | null;
@@ -709,7 +709,7 @@ export async function rejectOrder(actor: Actor, organizationId: string, referenc
     const o = await lockShopOrder(tx, actor, "orders.cancel", organizationId, reference);
     if (o.status === "cancelled") return null;
     if (!["pending", "confirmed", "preparing"].includes(o.status)) {
-      throw ConflictError("order.cannot_reject", "A rider is already on this order. Call Deliverr if something is wrong.");
+      throw ConflictError("order.cannot_reject", "A rider is already on this order. Call Dehlivar if something is wrong.");
     }
     await moveOrder(tx, o.id, "cancel", "cancelled", why);
     await tx`update commerce.orders set cancel_reason = ${why} where id = ${o.id}`;

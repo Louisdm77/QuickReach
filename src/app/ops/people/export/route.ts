@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
     return new NextResponse(peopleCsv(people), {
       headers: {
         "content-type": "text/csv; charset=utf-8",
-        "content-disposition": `attachment; filename="Deliverr-people-${status ?? role ?? "all"}-${today}.csv"`,
+        "content-disposition": `attachment; filename="Dehlivar-people-${status ?? role ?? "all"}-${today}.csv"`,
         "cache-control": "private, no-store",
       },
     });

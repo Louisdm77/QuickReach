@@ -60,7 +60,7 @@ export default async function RiderJobPage({ params }: PageProps<"/rider/history
           <h2 id="pay-h" className="font-semibold">Pay</h2>
           <dl className="flex flex-col gap-1 text-sm">
             <Row term="Delivery fee" value={naira(job.pay.fee)} />
-            <Row term="Deliverr's part" value={`− ${naira(job.pay.deliverr)}`} />
+            <Row term="Dehlivar's part" value={`− ${naira(job.pay.deliverr)}`} />
             <div className="mt-1 flex items-center justify-between border-t border-border pt-2">
               <dt className="font-semibold">You earned</dt>
               <dd className="text-lg font-extrabold tabular-nums text-success">{naira(job.pay.pay)}</dd>
@@ -96,7 +96,7 @@ export default async function RiderJobPage({ params }: PageProps<"/rider/history
 
       <section aria-labelledby="problem-h" className="flex flex-col gap-2 rounded-[var(--radius-lg)] border border-border bg-bg p-4">
         <h2 id="problem-h" className="text-sm font-semibold">Something wrong with this job?</h2>
-        <p className="text-sm text-fg-muted">Message Deliverr support. The job number is filled in for you, so we can see what happened.</p>
+        <p className="text-sm text-fg-muted">Message Dehlivar support. The job number is filled in for you, so we can see what happened.</p>
         <div className="flex flex-wrap gap-2">
           <Link href={`/help?topic=delivery_issue&ref=${job.reference}#message` as Route} className="rounded-full border border-border px-4 py-2 text-sm font-bold">
             Report a problem

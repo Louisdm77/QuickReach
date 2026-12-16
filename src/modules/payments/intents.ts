@@ -14,7 +14,7 @@ const DELIVERY_REVENUE: AccountKey = { ownerType: "platform", ownerId: null, pur
 const PAYMENT_FEES: AccountKey = { ownerType: "platform", ownerId: null, purpose: "payment_fees", kind: "expense" };
 /** Customers' money for items, held until the order is delivered. */
 const ORDERS_HELD: AccountKey = { ownerType: "platform", ownerId: null, purpose: "customer_orders_held", kind: "liability" };
-/** Deliverr's commission on shop sales, earned when the order is delivered. */
+/** Dehlivar's commission on shop sales, earned when the order is delivered. */
 const COMMISSION_REVENUE: AccountKey = { ownerType: "platform", ownerId: null, purpose: "shop_commission", kind: "revenue" };
 export const businessSalesAccount = (organizationId: string): AccountKey => ({ ownerType: "organization", ownerId: organizationId, purpose: "sales_payable", kind: "liability" });
 export const branchSalesAccount = (branchId: string): AccountKey => ({ ownerType: "branch", ownerId: branchId, purpose: "sales_payable", kind: "liability" });
@@ -76,7 +76,7 @@ async function orderSplit(tx: Tx, orderId: string): Promise<{ items: bigint; del
 }
 
 /**
- * Deliverr's commission on an order's items, at the rate written into the
+ * Dehlivar's commission on an order's items, at the rate written into the
  * order's quote when the customer was shown the price (none for orders quoted
  * before commission existed). Rounded half up to a whole kobo.
  */
@@ -92,7 +92,7 @@ export async function orderCommission(tx: Tx, orderId: string): Promise<{ items:
 
 /**
  * The order has been delivered: the item money now belongs to the business,
- * less Deliverr's commission. Safe to call twice.
+ * less Dehlivar's commission. Safe to call twice.
  */
 export async function recordOrderFulfilled(tx: Tx, input: { orderId: string; organizationId: string; currency: string }): Promise<void> {
   const { items, commission } = await orderCommission(tx, input.orderId);

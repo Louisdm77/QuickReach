@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { requirePlatformStaff } from "@/modules/identity/server";
 import { AppShell } from "../_components/app-shell";
 
-export const metadata: Metadata = { title: { default: "Admin", template: "%s · Deliverr Admin" }, robots: { index: false } };
+export const metadata: Metadata = { title: { default: "Admin", template: "%s · Dehlivar Admin" }, robots: { index: false } };
 
 export default async function OpsLayout({ children }: LayoutProps<"/ops">) {
   // Staff role + two-step verification required; everyone else gets a 404.

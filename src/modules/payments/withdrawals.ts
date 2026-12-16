@@ -14,8 +14,8 @@ import { PAYSTACK_CLEARING, type AccountKey, postJournal, riderEarningsAccount }
 
 /**
  * Riders and businesses taking their money out: they save a bank account
- * (the bank tells us the name on it), then withdraw what Deliverr owes them.
- * A withdrawal is a Paystack transfer from Deliverr's Paystack balance.
+ * (the bank tells us the name on it), then withdraw what Dehlivar owes them.
+ * A withdrawal is a Paystack transfer from Dehlivar's Paystack balance.
  *
  * The amount leaves their balance when the withdrawal starts (so it can't be
  * withdrawn twice); if Paystack reports the transfer failed or was reversed,
@@ -360,7 +360,7 @@ export async function withdraw(actor: Actor, owner: PayoutOwner, amountMinor: bi
 
   // Outside the transaction: never hold database locks while waiting on the internet.
   try {
-    const t = await initiateTransfer({ amountMinor, currency: prepared.currency, recipientCode: prepared.recipient, reference: prepared.reference, reason: "Deliverr earnings" });
+    const t = await initiateTransfer({ amountMinor, currency: prepared.currency, recipientCode: prepared.recipient, reference: prepared.reference, reason: "Dehlivar earnings" });
     return await withTransaction({ actorId: null, actorType: "system", requestId }, async (tx) => {
       await tx`update finance.payouts set provider_transfer_code = ${t.transferCode} where id = ${prepared.payoutId}`;
       if (t.status === "success") {

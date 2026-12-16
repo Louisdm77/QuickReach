@@ -136,7 +136,7 @@ export async function requestRider(actor: Actor, reference: string, driverId: st
     if ("organizationId" in scope) authorize(actor, "deliveries.create", { organizationId: d.organization_id, branchId: d.pickup_branch_id });
     if (locked.status !== "searching_for_driver") throw ConflictError("delivery.not_searching", "A rider has already taken this job.");
     if (!d.can_choose || !d.dispatch_open) {
-      throw ConflictError("delivery.choose_later", "Deliverr is still matching this delivery automatically. You can choose a rider only after the automatic search has exhausted nearby riders.");
+      throw ConflictError("delivery.choose_later", "Dehlivar is still matching this delivery automatically. You can choose a rider only after the automatic search has exhausted nearby riders.");
     }
     const [{ asked } = { asked: 0 }] = await tx<{ asked: number }[]>`
       select count(*)::int as asked from logistics.delivery_assignments

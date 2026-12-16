@@ -4,9 +4,9 @@ const TIME = new Intl.DateTimeFormat("en-NG", { timeZone: "Africa/Lagos", day: "
 export const whenText = (d: Date) => TIME.format(d);
 
 export const STATUS_FOR_PERSON: Record<TicketStatus, string> = {
-  open: "Waiting for Deliverr",
+  open: "Waiting for Dehlivar",
   pending_internal: "We're looking into it",
-  pending_customer: "Deliverr replied",
+  pending_customer: "Dehlivar replied",
   resolved: "Solved",
   closed: "Closed",
 };
@@ -28,7 +28,7 @@ export function TicketThread({ messages }: { messages: TicketMessage[] }) {
         return (
           <li key={m.id} className={`flex flex-col gap-1 ${mine ? "items-end" : "items-start"}`}>
             <span className="px-1 text-xs text-fg-muted">
-              {mine ? "You" : (m.authorName ?? "Deliverr")} · {whenText(m.at)}
+              {mine ? "You" : (m.authorName ?? "Dehlivar")} · {whenText(m.at)}
             </span>
             <div
               className={`max-w-[85%] whitespace-pre-wrap break-words rounded-[var(--radius-lg)] px-4 py-3 text-[15px] ${
