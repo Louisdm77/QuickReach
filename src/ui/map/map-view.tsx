@@ -8,7 +8,7 @@ import { type Circle, type LatLng, MAP_TILES } from "@/platform/maps";
 export type MapMarker = LatLng & { label: string; tone: "pickup" | "dropoff" | "pin" | "rider" };
 
 const TONE_VAR: Record<MapMarker["tone"], [string, string]> = {
-  pickup: ["--qr-primary", "#0f6b4a"],
+  pickup: ["--qr-primary", "#08875b"],
   dropoff: ["--qr-danger", "#c0362c"],
   pin: ["--qr-danger", "#c0362c"],
   rider: ["--qr-accent", "#f2a007"],
@@ -127,7 +127,7 @@ export function MapView({
     group.clearLayers();
     const bounds: [number, number][] = [];
     if (circle) {
-      const color = cssColor("--qr-primary", "#0f6b4a");
+      const color = cssColor("--qr-primary", "#08875b");
       const c = L.circle([circle.latitude, circle.longitude], { radius: circle.radiusKm * 1000, color, weight: 2, fillOpacity: 0.06, interactive: false });
       c.addTo(group);
       const b = c.getBounds();
@@ -150,7 +150,7 @@ export function MapView({
       if (!riderMarker.current) {
         const icon = L.divIcon({
           className: "",
-          html: '<div style="display:grid;width:44px;height:44px;place-items:center;border:3px solid #fff;border-radius:50%;background:#0f6b4a;box-shadow:0 2px 8px #0006;color:#fff"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="17.5" r="3.25"/><circle cx="18.5" cy="17.5" r="3.25"/><path d="m15 6 3.5 11.5M12 6h3l-3 6h5M9 12l-3.5 5.5M12 6l-2 6"/></svg></div>',
+          html: '<div style="display:grid;width:44px;height:44px;place-items:center;border:3px solid #fff;border-radius:50%;background:#08875b;box-shadow:0 2px 8px #0006;color:#fff"><svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="17.5" r="3.25"/><circle cx="18.5" cy="17.5" r="3.25"/><path d="m15 6 3.5 11.5M12 6h3l-3 6h5M9 12l-3.5 5.5M12 6l-2 6"/></svg></div>',
           iconSize: [44, 44],
           iconAnchor: [22, 22],
         });

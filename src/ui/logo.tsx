@@ -26,14 +26,14 @@ const SIZES = {
   lg: { mark: "h-12 w-12", text: "text-3xl" },
 } as const;
 
-/** Mark plus the two-tone "Deliverr" wordmark (the extra r in green). */
-export function Logo({ href = "/", size = "md" }: { href?: string; size?: keyof typeof SIZES }) {
+/** Mark plus the two-tone "Deliverr" wordmark (the extra r in green, or lime on the coloured top bar). */
+export function Logo({ href = "/", size = "md", onBrand = false }: { href?: string; size?: keyof typeof SIZES; onBrand?: boolean }) {
   const s = SIZES[size];
   return (
     <Link href={href as Route} className="flex items-center gap-2.5" aria-label="Deliverr home">
       <LogoMark className={s.mark} />
-      <span className={`${s.text} font-display font-extrabold tracking-tight text-fg`}>
-        Deliver<span className="text-primary">r</span>
+      <span className={`${s.text} font-display font-extrabold tracking-tight ${onBrand ? "text-white" : "text-fg"}`}>
+        Deliver<span className={onBrand ? "text-accent" : "text-primary"}>r</span>
       </span>
     </Link>
   );

@@ -165,7 +165,7 @@ const naira = (m: MoneyDto) => format(fromDto(m), "en-NG", { hideZeroMinor: true
 function RiderSummary({ stats, rating }: { stats: RiderStats; rating: { average: number | null; count: number } | null }) {
   return (
     <section aria-label="Your day" className="grid grid-cols-2 gap-2">
-      <Link href="/rider/earnings" className="col-span-2 flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-primary/30 bg-primary-soft p-4">
+      <Link href="/rider/earnings" className="col-span-2 flex items-center justify-between gap-3 rounded-[var(--radius-lg)] bg-brand-soft p-4">
         <span className="flex flex-col">
           <span className="text-xs font-semibold text-fg-muted">Earned today</span>
           <span className="text-2xl font-extrabold tabular-nums">{naira(stats.today.pay)}</span>

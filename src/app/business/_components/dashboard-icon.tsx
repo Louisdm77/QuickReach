@@ -15,6 +15,26 @@ const PATHS = {
 
 export type DashboardIconName = keyof typeof PATHS;
 
+/** Each kind of thing keeps one colour everywhere (money is always orange, deliveries always green, and so on). */
+const TONE: Record<DashboardIconName, string> = {
+  orders: "bg-tone-blue-soft text-tone-blue",
+  send: "bg-tone-green-soft text-tone-green",
+  products: "bg-tone-pink-soft text-tone-pink",
+  wallet: "bg-tone-orange-soft text-tone-orange",
+  branches: "bg-tone-purple-soft text-tone-purple",
+  team: "bg-tone-teal-soft text-tone-teal",
+  clock: "bg-tone-orange-soft text-tone-orange",
+  chef: "bg-tone-pink-soft text-tone-pink",
+  bike: "bg-tone-green-soft text-tone-green",
+  star: "bg-tone-orange-soft text-tone-orange",
+  alert: "bg-danger/10 text-danger",
+};
+
+/** Background and icon colour classes for an icon tile. */
+export function iconTone(name: DashboardIconName): string {
+  return TONE[name];
+}
+
 export function DashboardIcon({ name, className = "h-5 w-5" }: { name: DashboardIconName; className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={`${className} fill-none stroke-current`} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
