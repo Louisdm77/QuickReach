@@ -23,7 +23,7 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
         <p className="rounded-[var(--radius-md)] bg-surface p-3 text-sm">
           Reference: <code className="font-mono font-semibold">{error.digest}</code>
           <br />
-          <span className="text-fg-muted">If this keeps happening, send this reference to Deliverr support.</span>
+          <span className="text-fg-muted">If this keeps happening, send this reference to Dehlivar support.</span>
         </p>
       )}
       <div className="flex flex-wrap gap-2">
