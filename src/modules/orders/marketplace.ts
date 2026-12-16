@@ -778,6 +778,22 @@ export async function markOrderReady(actor: Actor, organizationId: string, refer
   });
 }
 
+/** Completes a pickup after either the branch or the customer confirms handover. */
+async function completePickupCollection(tx: Tx, actorId: string, organizationId: string, orderId: string, currency: string, reference: string): Promise<void> {
+  const [f] = await tx<{ id: string }[]>`select id from commerce.fulfillments where order_id = ${orderId} and status = 'ready_for_pickup' order by created_at desc limit 1 for update`;
+  if (!f) throw ConflictError("order.not_ready", "This order is not ready for collection.");
+  await moveFulfillment(tx, orderId, "hand_off", "handed_off");
+  await tx`update commerce.fulfillments set handed_off_at = now() where id = ${f.id}`;
+  await moveOrder(tx, orderId, "fulfil", "fulfilled");
+  await recordOrderFulfilled(tx, { orderId, organizationId, currency: currency as CurrencyCode });
+  const eventId = await emitEvent(tx, { type: "order.fulfilled", aggregateType: "order", aggregateId: orderId, organizationId, payload: { reference, fulfillmentMethod: "pickup" } });
+  await pushToShopper(tx, orderId, eventId, "order.collected", (shop) => ({
+    title: `Order ${reference} collected`,
+    body: `Your order from ${shop} has been marked as collected. Enjoy!`,
+  }));
+  await recordAudit(tx, { actorId, organizationId, action: "order.pickup_collected", resourceType: "order", resourceId: orderId });
+}
+
 /** The business confirms that a customer has collected a pickup order. */
 export async function markPickupCollected(actor: Actor, organizationId: string, reference: string, requestId: string): Promise<void> {
   await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
@@ -785,18 +801,25 @@ export async function markPickupCollected(actor: Actor, organizationId: string, 
     if (o.fulfillment_method !== "pickup") throw ConflictError("order.not_pickup", "This order is set for delivery.");
     if (o.status === "fulfilled") return;
     if (o.status !== "ready") throw ConflictError("order.not_ready", "Mark the order ready for collection first.");
-    const [f] = await tx`select id from commerce.fulfillments where order_id = ${o.id} and status = 'ready_for_pickup' order by created_at desc limit 1 for update`;
-    if (!f) throw ConflictError("order.not_ready", "This order is not ready for collection.");
-    await moveFulfillment(tx, o.id, "hand_off", "handed_off");
-    await tx`update commerce.fulfillments set handed_off_at = now() where id = ${f.id}`;
-    await moveOrder(tx, o.id, "fulfil", "fulfilled");
-    await recordOrderFulfilled(tx, { orderId: o.id, organizationId, currency: o.currency });
-    const eventId = await emitEvent(tx, { type: "order.fulfilled", aggregateType: "order", aggregateId: o.id, organizationId, payload: { reference, fulfillmentMethod: "pickup" } });
-    await pushToShopper(tx, o.id, eventId, "order.collected", (shop) => ({
-      title: `Order ${reference} collected`,
-      body: `Your order from ${shop} has been marked as collected. Enjoy!`,
-    }));
-    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.pickup_collected", resourceType: "order", resourceId: o.id });
+    await completePickupCollection(tx, actor.userId, organizationId, o.id, o.currency, reference);
+  });
+}
+
+/** The customer may also confirm collection, but only for their own ready pickup order. */
+export async function markMyPickupCollected(actor: Actor, reference: string, requestId: string): Promise<void> {
+  authorize(actor, "customer.orders.view");
+  const customerId = requireCustomer(actor);
+  await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const [o] = await tx<{ id: string; status: string; fulfillment_method: string; organization_id: string; currency: string }[]>`
+      select id, status, fulfillment_method, organization_id, currency
+      from commerce.orders
+      where reference = ${reference} and customer_id = ${customerId}
+      for update`;
+    if (!o) throw NotFoundError("order");
+    if (o.fulfillment_method !== "pickup") throw ConflictError("order.not_pickup", "This order is set for delivery.");
+    if (o.status === "fulfilled") return;
+    if (o.status !== "ready") throw ConflictError("order.not_ready", "This order is not ready for collection yet.");
+    await completePickupCollection(tx, actor.userId, o.organization_id, o.id, o.currency, reference);
   });
 }
 // ------------------------------------------------------------ tab counts
