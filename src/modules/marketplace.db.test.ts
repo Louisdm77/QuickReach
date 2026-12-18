@@ -527,6 +527,7 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     }, "req_post_handoff_decision");
     expect(decision).toEqual({ decision: "approved", refundStatus: "processing" });
     expect(paystack.refunds).toBe(before + 1);
+    expect((await support.getMyTicket(customer.userId, ticket.reference)).messages.some((message) => message.body.includes("approved a refund of"))).toBe(true);
     const [refund] = await sql<{ id: string; provider_refund_id: string; amount: bigint; branch_id: string; cost_bearer: string; status: string }[]>`
       select r.id, r.provider_refund_id, r.amount_minor as amount, r.branch_id, r.cost_bearer, r.status
       from finance.refunds r join finance.payment_intents i on i.id = r.payment_intent_id
