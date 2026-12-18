@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Actor } from "@/modules/access";
 
 /**
- * Help and support: conversations between people and Deliverr staff, and
+ * Help and support: conversations between people and Dehlivar staff, and
  * the contact details on the Help page. Skipped without TEST_DATABASE_URL.
  */
 const url = process.env.TEST_DATABASE_URL;
@@ -82,6 +82,32 @@ describe.skipIf(!url)("help and support (database)", () => {
     await support.setTicketStatus(staff, reference, "closed", "req");
     await expect(support.replyToMyTicket(userId, reference, "One more thing", "req")).rejects.toThrow(/closed/);
     expect((await support.listTickets(staff, "done")).some((t) => t.reference === reference)).toBe(true);
+  });
+
+  it("alerts support staff about new conversations and replies that put one back in their queue", async () => {
+    const agentId = await makeUser("alerted");
+    await sql`insert into identity.platform_role_grants (user_id, role_code) values (${agentId}, 'support_agent')`;
+    await sql`insert into engagement.push_subscriptions (user_id, endpoint, p256dh, auth)
+              values (${agentId}, ${`https://push.example.com/${agentId}`}, ${"B".repeat(87)}, ${"a".repeat(22)})`;
+    const alerts = async () => sql<{ template_code: string; variables: { title: string; url: string } }[]>`
+      select template_code, variables from engagement.notifications where recipient_user_id = ${agentId} and channel = 'push' order by created_at`;
+    const asker = await makeUser("asker");
+
+    const { reference } = await support.openTicket(asker, { topic: "other", message: "Where is my refund?\nIt has been two days.", reference: null }, "req");
+    let got = await alerts();
+    expect(got).toHaveLength(1);
+    expect(got[0]!.template_code).toBe("support.staff_new_ticket");
+    expect(got[0]!.variables.title).toBe(`New help request ${reference}`);
+    expect(got[0]!.variables.url).toBe(`/ops/support/${reference}`);
+
+    await support.replyToMyTicket(asker, reference, "Adding: it was order QD-1234567.", "req"); // still waiting for staff
+    expect(await alerts()).toHaveLength(1);
+
+    await support.replyAsAgent(staff, reference, "We're checking it now.", false, "req");
+    await support.replyToMyTicket(asker, reference, "Thanks, any news?", "req"); // back in the staff queue
+    got = await alerts();
+    expect(got).toHaveLength(2);
+    expect(got[1]!.template_code).toBe("support.staff_reply");
   });
 
   it("limits open conversations per person", async () => {
