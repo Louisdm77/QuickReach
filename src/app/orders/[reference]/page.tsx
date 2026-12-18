@@ -20,7 +20,7 @@ import { CodeBox } from "../../_components/tracking-parts";
 import { rateOrderAction } from "../../_lib/rating-actions";
 import { sendTextsSoon } from "../../_lib/send-texts";
 import { payOrderAgainAction } from "../../shop/actions";
-import { confirmMyPickupCollectedAction, requestRiderReassignmentAction } from "../actions";
+import { cancelMyOrderAction, confirmMyPickupCollectedAction, requestRiderReassignmentAction } from "../actions";
 
 export const metadata: Metadata = { title: "Your order" };
 
@@ -83,6 +83,22 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
             <ActionButton action={payOrderAgainAction} hidden={{ reference: order.reference }} label={`Pay ${format(fromDto(order.total))}`} pendingLabel="Opening payment..." />
             <p className="text-sm text-fg-muted">Orders not paid within an hour are cancelled automatically.</p>
           </>
+        )}        {["awaiting_payment", "awaiting_shop"].includes(order.stage) && (
+          <div className="flex flex-col gap-2">
+            <ActionButton action={cancelMyOrderAction} hidden={{ reference: order.reference }} label="Cancel order" pendingLabel="Cancelling order..." variant="secondary" />
+            <p className="text-xs text-fg-muted">You can cancel directly until the business accepts. Any confirmed payment will be refunded.</p>
+          </div>
+        )}
+        {["preparing", "ready_for_pickup"].includes(order.stage) && (
+          <Alert tone="info" title="Need to cancel?">
+            The business has accepted your order. Contact support to request cancellation; the business will confirm whether preparation has started.
+            {" "}<Link className="font-semibold underline" href={`/help?topic=order_issue&ref=${order.reference}#message`}>Request cancellation</Link>
+          </Alert>
+        )}
+        {["rider_assigned", "rider_to_shop", "rider_arrived", "picked_up", "on_the_way", "rider_waiting", "returning", "delivered"].includes(order.stage) && (
+          <p className="text-sm text-fg-muted">
+            Something wrong with this order? <Link className="font-semibold underline" href={`/help?topic=order_issue&ref=${order.reference}#message`}>Report an issue to support</Link>.
+          </p>
         )}
         {order.stage === "ready_for_pickup" && (
           <>
