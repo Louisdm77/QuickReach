@@ -207,6 +207,37 @@ describe.skipIf(!url)("sending a package (database)", () => {
     expect((await logistics.listMySends(sender)).map((s) => s.reference)).toContain(reference);
   });
 
+  it("records and fully refunds a payment that arrives after an unpaid send was cancelled", async () => {
+    const quote = await logistics.quotePersonalDelivery(sender, send(), "req");
+    const { reference } = await logistics.createPersonalDelivery(sender, quote.quoteId, send(), "req");
+    const before = paystack.refunds;
+    await logistics.cancelMySend(sender, reference, "req");
+    expect(paystack.refunds).toBe(before); // nothing paid yet, nothing to refund
+    const [cancelled] = await sql<{ status: string }[]>`
+      select i.status from finance.payment_intents i join logistics.deliveries d on d.id = i.delivery_id where d.reference = ${reference}`;
+    expect(cancelled!.status).toBe("cancelled");
+
+    // The sender still had Paystack's page open and paid on it: the money is recorded and goes straight back.
+    const intent = await pay(reference);
+    expect(paystack.refunds).toBe(before + 1);
+    const view = await logistics.getMySend(sender, reference);
+    expect(view.status).toBe("cancelled"); // never offered to riders
+    expect(view.payment.status).toBe("refund_pending");
+    const [offers] = await sql<{ n: number }[]>`
+      select count(*)::int as n from logistics.delivery_assignments a join logistics.deliveries d on d.id = a.delivery_id where d.reference = ${reference}`;
+    expect(offers!.n).toBe(0);
+    const again = JSON.stringify({ event: "charge.success", data: { id: txId(), reference: intent.ref, amount: Number(intent.amount), currency: "NGN", fees: 1500, paid_at: new Date().toISOString() } });
+    expect((await logistics.handlePaystackWebhook(again, sign(again), "req")).status).toBe(200); // a repeat changes nothing
+    expect(paystack.refunds).toBe(before + 1);
+
+    const done = JSON.stringify({ event: "refund.processed", data: { id: txId(), transaction_reference: intent.ref, amount: Number(intent.amount) } });
+    expect((await logistics.handlePaystackWebhook(done, sign(done), "req")).status).toBe(200);
+    expect((await logistics.getMySend(sender, reference)).payment.status).toBe("refunded");
+    const [unbalanced] = await sql<{ n: number }[]>`
+      select count(*)::int as n from (select journal_id from finance.ledger_entries group by journal_id having sum(amount_minor) <> 0) x`;
+    expect(unbalanced!.n).toBe(0);
+  });
+
   it("can't be sent without online payment", async () => {
     vi.stubEnv("PAYSTACK_SECRET_KEY", "");
     try {
