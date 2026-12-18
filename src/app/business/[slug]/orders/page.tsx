@@ -117,6 +117,11 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
                 See the delivery and the rider →
               </Link>
             )}
+            {["picked_up", "on_the_way", "rider_waiting", "returning"].includes(o.stage) && (
+              <Link className="text-sm font-semibold text-primary underline" href={`/help?topic=order_issue&ref=${o.reference}#message`}>
+                Report a fulfilment issue / request refund review
+              </Link>
+            )}
           </OrderCard>
         ))}
       </Section>
@@ -138,6 +143,7 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
                   </span>
                   {o.branchName && <span className="text-xs text-fg-muted">Branch: {o.branchName}</span>}
                   {o.deliveryReference && <span className="text-xs text-fg-muted">Delivery ref: {o.deliveryReference}</span>}
+                  {["delivered", "returned"].includes(o.stage) && <Link className="text-xs font-semibold text-primary underline" href={`/help?topic=order_issue&ref=${o.reference}#message`}>Report issue / request refund review</Link>}
                 </span>
                 <span className="flex flex-col items-end gap-1">
                   <OrderStageBadge stage={o.stage} who="business" fulfillmentMethod={o.fulfillmentMethod} />
