@@ -364,9 +364,11 @@ export async function listReviewsForStaff(actor: Actor, filter: "recent" | "low"
   `;
 }
 
-/** Hide or restore a review. Hidden reviews no longer contribute to shop averages. */
-export async function setReviewHidden(actor: Actor, reviewId: string, hidden: boolean, requestId: string): Promise<void> {
+/** Hide or restore a review, with a reason. Hidden reviews no longer count in shop or rider ratings. */
+export async function setReviewHidden(actor: Actor, reviewId: string, hidden: boolean, requestId: string, reasonInput = ""): Promise<void> {
   authorize(actor, "reviews.moderate");
+  const reason = reasonInput.trim();
+  if (reason.length < 5 || reason.length > 300) throw ValidationError("review.reason_required", "Give a short reason (5 to 300 characters).", [{ field: "reason", issue: "Required." }]);
   await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx: Tx) => {
     const [review] = await tx<{ organization_id: string; status: string }[]> `
       select organization_id, status
@@ -384,6 +386,7 @@ export async function setReviewHidden(actor: Actor, reviewId: string, hidden: bo
       action: hidden ? "review.hidden" : "review.restored",
       resourceType: "review",
       resourceId: reviewId,
+      reason,
     });
   });
 }
