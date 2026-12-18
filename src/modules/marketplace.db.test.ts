@@ -639,6 +639,31 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect(unbalanced!.n).toBe(0);
   });
 
+  it("refunds the extra payment in full when an order is paid on two checkout pages", async () => {
+    const input = checkout(1);
+    const quote = await orders.quoteOrder(customer, input, "req");
+    const { reference } = await orders.placeOrder(customer, quote.quoteId, input, "req");
+    const first = await intentOf(reference);
+    await sql`update finance.payment_intents set expires_at = now() + interval '1 minute' where provider_reference = ${first.ref}`;
+    await orders.resumeOrderPayment(customer, reference, "req");
+    const second = await intentOf(reference);
+    expect(second.ref).not.toBe(first.ref);
+    const charge = (i: { ref: string; amount: bigint }) =>
+      JSON.stringify({ event: "charge.success", data: { id: txId(), reference: i.ref, amount: Number(i.amount), currency: "NGN", fees: 3000, paid_at: new Date().toISOString() } });
+    const before = paystack.refunds;
+    const a = charge(second);
+    expect((await logistics.handlePaystackWebhook(a, sign(a), "req")).status).toBe(200);
+    const b = charge(first);
+    expect((await logistics.handlePaystackWebhook(b, sign(b), "req")).status).toBe(200);
+    expect(paystack.refunds).toBe(before + 1);
+    const view = await orders.getMyOrder(customer, reference);
+    expect(view.stage).toBe("awaiting_shop"); // still a normal paid order
+    expect(view.refund).not.toBe("pending");
+    const [unbalanced] = await sql<{ n: number }[]>`
+      select count(*)::int as n from (select journal_id from finance.ledger_entries group by journal_id having sum(amount_minor) <> 0) x`;
+    expect(unbalanced!.n).toBe(0);
+  });
+
   it("lets the business cancel an accepted order and refund the customer", async () => {
     const { reference } = await placePaid(customer, 1);
     await orders.acceptOrder(branchOperator, orgId, reference, 10, "req");

@@ -17,6 +17,8 @@ const ORDERS_HELD: AccountKey = { ownerType: "platform", ownerId: null, purpose:
 /** Dehlivar's commission on shop sales, earned when the order is delivered. */
 const COMMISSION_REVENUE: AccountKey = { ownerType: "platform", ownerId: null, purpose: "shop_commission", kind: "revenue" };
 const PLATFORM_REFUND_EXPENSE: AccountKey = { ownerType: "platform", ownerId: null, purpose: "refund_expense", kind: "expense" };
+/** A second payment for something already paid (two checkout pages paid), held until Paystack returns it. */
+const DUPLICATE_PAYMENTS_HELD: AccountKey = { ownerType: "platform", ownerId: null, purpose: "duplicate_payments_held", kind: "liability" };
 export const businessSalesAccount = (organizationId: string): AccountKey => ({ ownerType: "organization", ownerId: organizationId, purpose: "sales_payable", kind: "liability" });
 export const branchSalesAccount = (branchId: string): AccountKey => ({ ownerType: "branch", ownerId: branchId, purpose: "sales_payable", kind: "liability" });
 
@@ -126,7 +128,13 @@ export async function latestDeliveryIntent(tx: Tx, deliveryId: string): Promise<
   return row ?? null;
 }
 
-export type ChargeResult = { intent: IntentRow; newlySucceeded: boolean };
+export type QueuedRefund = { refundId: string; reference: string; amountMinor: bigint };
+/**
+ * `duplicateRefund` is set when this charge paid for something another payment
+ * had already paid for: the charge is recorded and refunded in full, and the
+ * payment itself is never marked successful (one paid payment per order or delivery).
+ */
+export type ChargeResult = { intent: IntentRow; newlySucceeded: boolean; duplicateRefund: QueuedRefund | null };
 
 /**
  * Records a successful charge reported by the provider. Checks the amount and
@@ -141,11 +149,19 @@ export async function recordSuccessfulCharge(
     select id, organization_id, delivery_id, order_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at
     from finance.payment_intents where provider = 'paystack' and provider_reference = ${input.reference} for update`;
   if (!intent) throw NotFoundError("payment");
-  if (intent.status === "successful" || intent.status === "partially_refunded" || intent.status === "refunded") return { intent, newlySucceeded: false };
+  if (intent.status === "successful" || intent.status === "partially_refunded" || intent.status === "refunded") return { intent, newlySucceeded: false, duplicateRefund: null };
   if (input.currency !== intent.currency || input.amountMinor !== intent.amount_minor) {
     // Never accept a payment for a different amount than we asked for.
     throw ConflictError("payment.amount_mismatch", "The amount paid does not match the amount due.", { reference: input.reference });
   }
+  const [alreadyPaid] = await tx<{ id: string }[]>`
+    select id from finance.payment_intents
+    where id <> ${intent.id}
+      and ((${intent.delivery_id}::uuid is not null and delivery_id = ${intent.delivery_id})
+        or (${intent.order_id}::uuid is not null and order_id = ${intent.order_id}))
+      and status in ('successful', 'partially_refunded', 'refunded', 'disputed')
+    limit 1`;
+  if (alreadyPaid) return { intent, newlySucceeded: false, duplicateRefund: await recordDuplicateCharge(tx, intent, input) };
   // A cancelled checkout (a shop order or a send) may still be completed at the provider.
   // Payments are only cancelled together with their order or delivery, so the caller
   // refunds such a charge in full; use the dedicated audited transition to record it.
@@ -174,7 +190,50 @@ export async function recordSuccessfulCharge(
       { account: DELIVERY_REVENUE, amount: money(-split.delivery, c) },
     ],
   });
-  return { intent: { ...intent, status: "successful" }, newlySucceeded: true };
+  return { intent: { ...intent, status: "successful" }, newlySucceeded: true, duplicateRefund: null };
+}
+
+/**
+ * Someone paid twice for the same order or delivery (two checkout pages were
+ * open). Record the extra charge, stop that checkout, hold the money in its own
+ * ledger account and queue a full refund. Safe to call again for the same charge:
+ * the refund is queued once (null on a repeat).
+ */
+async function recordDuplicateCharge(
+  tx: Tx,
+  intent: IntentRow,
+  input: { providerTransactionId: string; amountMinor: bigint; currency: string; feeMinor: bigint; paidAt: Date; raw: JSONValue; webhookEventId: string | null },
+): Promise<QueuedRefund | null> {
+  if (intent.status === "initiated" || intent.status === "pending") {
+    await tx`select set_config('app.transition_event', 'cancel', true)`;
+    await tx`update finance.payment_intents set status = 'cancelled', version = version + 1 where id = ${intent.id}`;
+    await tx`select set_config('app.transition_event', '', true)`;
+  }
+  await tx`
+    insert into finance.payment_transactions
+      (payment_intent_id, provider, provider_transaction_id, kind, status, currency, amount_minor, provider_fee_minor, webhook_event_id, raw_payload, occurred_at)
+    values (${intent.id}, 'paystack', ${input.providerTransactionId}, 'charge', 'succeeded', ${input.currency}, ${input.amountMinor},
+            ${input.feeMinor}, ${input.webhookEventId}, ${tx.json(input.raw)}, ${input.paidAt})
+    on conflict (provider, provider_transaction_id, kind) do nothing`;
+  const c = input.currency as CurrencyCode;
+  await postJournal(tx, {
+    kind: "duplicate_payment",
+    referenceType: "payment_intent",
+    referenceId: intent.id,
+    idempotencyKey: `duplicate_payment:${intent.id}`,
+    entries: [
+      { account: PAYSTACK_CLEARING, amount: money(input.amountMinor - input.feeMinor, c) },
+      { account: PAYMENT_FEES, amount: money(input.feeMinor, c) },
+      { account: DUPLICATE_PAYMENTS_HELD, amount: money(-input.amountMinor, c) },
+    ],
+  });
+  const [refund] = await tx<{ id: string }[]>`
+    insert into finance.refunds (payment_intent_id, organization_id, currency, amount_minor, reason, status, idempotency_key, requested_by)
+    values (${intent.id}, ${intent.organization_id}, ${intent.currency}, ${input.amountMinor}, 'Paid twice: the extra payment is returned', 'requested',
+            ${`refund:${intent.id}:duplicate`}, (select payer_user_id from finance.payment_intents where id = ${intent.id}))
+    on conflict (idempotency_key) do nothing
+    returning id`;
+  return refund ? { refundId: refund.id, reference: intent.provider_reference, amountMinor: input.amountMinor } : null;
 }
 
 /** A payment that failed or was abandoned at the provider. */
@@ -253,6 +312,29 @@ export async function recordRefundProcessed(tx: Tx, input: { reference: string; 
     select id, organization_id, delivery_id, order_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at
     from finance.payment_intents where provider = 'paystack' and provider_reference = ${input.reference} for update`;
   if (!intent) throw NotFoundError("payment");
+  const [duplicate] = await tx<{ id: string; amount_minor: bigint; currency: string }[]>`
+    select id, amount_minor, currency from finance.refunds
+    where payment_intent_id = ${intent.id} and idempotency_key = ${`refund:${intent.id}:duplicate`} and status in ('requested', 'processing')
+    for update`;
+  if (duplicate) {
+    // The returned second payment: the payment itself stays as it was (never successful).
+    if (duplicate.amount_minor !== input.amountMinor) {
+      throw ConflictError("refund.provider_amount_mismatch", "The provider-confirmed refund amount does not match the recorded refund.");
+    }
+    await tx`update finance.refunds set status = 'succeeded', completed_at = now(), provider_refund_id = coalesce(provider_refund_id, ${input.providerRefundId}) where id = ${duplicate.id}`;
+    const dc = duplicate.currency as CurrencyCode;
+    await postJournal(tx, {
+      kind: "duplicate_payment_refund",
+      referenceType: "refund",
+      referenceId: duplicate.id,
+      idempotencyKey: `duplicate_payment_refund:${duplicate.id}`,
+      entries: [
+        { account: DUPLICATE_PAYMENTS_HELD, amount: money(duplicate.amount_minor, dc) },
+        { account: PAYSTACK_CLEARING, amount: money(-duplicate.amount_minor, dc) },
+      ],
+    });
+    return;
+  }
   const [refund] = await tx<{ id: string; status: string; amount_minor: bigint; review_id: string | null; cost_bearer: string | null; branch_id: string | null }[]>`
     select id, status, amount_minor, review_id, cost_bearer, branch_id from finance.refunds
     where payment_intent_id = ${intent.id} and status in ('requested', 'processing')

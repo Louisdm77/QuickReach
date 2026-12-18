@@ -238,6 +238,55 @@ describe.skipIf(!url)("sending a package (database)", () => {
     expect(unbalanced!.n).toBe(0);
   });
 
+  it("refunds the extra payment in full when a send is paid on two checkout pages", async () => {
+    const quote = await logistics.quotePersonalDelivery(sender, send(), "req");
+    const { reference } = await logistics.createPersonalDelivery(sender, quote.quoteId, send(), "req");
+    const intents = async () => sql<{ ref: string; amount: bigint; status: string }[]>`
+      select i.provider_reference as ref, i.amount_minor as amount, i.status from finance.payment_intents i
+      join logistics.deliveries d on d.id = i.delivery_id where d.reference = ${reference} order by i.created_at`;
+    // The first page is about to expire, so tapping Pay again opens a second one; both stay payable at Paystack.
+    await sql`update finance.payment_intents i set expires_at = now() + interval '1 minute' from logistics.deliveries d where d.id = i.delivery_id and d.reference = ${reference}`;
+    await logistics.payForSend(sender, reference, "req");
+    const [first, second] = await intents();
+    expect(second).toBeDefined();
+    const charge = (i: { ref: string; amount: bigint }) =>
+      JSON.stringify({ event: "charge.success", data: { id: txId(), reference: i.ref, amount: Number(i.amount), currency: "NGN", fees: 1500, paid_at: new Date().toISOString() } });
+
+    const before = paystack.refunds;
+    const paidSecond = charge(second!);
+    expect((await logistics.handlePaystackWebhook(paidSecond, sign(paidSecond), "req")).status).toBe(200);
+    expect((await logistics.getMySend(sender, reference)).status).toBe("searching_for_driver");
+    const paidFirst = charge(first!); // the old tab, paid as well
+    expect((await logistics.handlePaystackWebhook(paidFirst, sign(paidFirst), "req")).status).toBe(200);
+    expect(paystack.refunds).toBe(before + 1); // the extra payment goes straight back
+    expect((await logistics.handlePaystackWebhook(paidFirst, sign(paidFirst), "req")).status).toBe(200); // replay: nothing new
+    expect(paystack.refunds).toBe(before + 1);
+
+    const after = await intents();
+    expect(after.map((i) => i.status)).toEqual(["cancelled", "successful"]);
+    const view = await logistics.getMySend(sender, reference);
+    expect(view.status).toBe("searching_for_driver"); // the send carries on as paid
+    expect(view.payment.status).toBe("paid");
+
+    const returned = JSON.stringify({ event: "refund.processed", data: { id: txId(), transaction_reference: first!.ref, amount: Number(first!.amount) } });
+    expect((await logistics.handlePaystackWebhook(returned, sign(returned), "req")).status).toBe(200);
+    const [dup] = await sql<{ status: string }[]>`
+      select r.status from finance.refunds r join finance.payment_intents i on i.id = r.payment_intent_id where i.provider_reference = ${first!.ref}`;
+    expect(dup!.status).toBe("succeeded");
+    expect((await logistics.getMySend(sender, reference)).payment.status).toBe("paid");
+    const [held] = await sql<{ balance: bigint }[]>`
+      select coalesce(sum(e.amount_minor), 0)::bigint as balance from finance.ledger_entries e
+      join finance.ledger_accounts a on a.id = e.account_id
+      join finance.ledger_journals j on j.id = e.journal_id
+      where a.purpose = 'duplicate_payments_held' and j.reference_id in (
+        select i.id from finance.payment_intents i where i.provider_reference = ${first!.ref}
+        union select r.id from finance.refunds r join finance.payment_intents i on i.id = r.payment_intent_id where i.provider_reference = ${first!.ref})`;
+    expect(held!.balance).toBe(0n); // held, then returned: nothing left over
+    const [unbalanced] = await sql<{ n: number }[]>`
+      select count(*)::int as n from (select journal_id from finance.ledger_entries group by journal_id having sum(amount_minor) <> 0) x`;
+    expect(unbalanced!.n).toBe(0);
+  });
+
   it("can't be sent without online payment", async () => {
     vi.stubEnv("PAYSTACK_SECRET_KEY", "");
     try {

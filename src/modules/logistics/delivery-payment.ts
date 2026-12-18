@@ -118,7 +118,7 @@ type Charge = { reference: string; id: number | string; amount: number; currency
 
 /** Applies a confirmed charge: records it, then releases the delivery to riders (or refunds if it was cancelled meanwhile). */
 async function applyCharge(tx: Tx, charge: Charge, raw: JSONValue, webhookEventId: string | null): Promise<{ refund: Awaited<ReturnType<typeof requestFullRefund>> }> {
-  const { intent, newlySucceeded } = await recordSuccessfulCharge(tx, {
+  const { intent, newlySucceeded, duplicateRefund } = await recordSuccessfulCharge(tx, {
     reference: charge.reference,
     providerTransactionId: String(charge.id),
     amountMinor: BigInt(charge.amount),
@@ -128,6 +128,8 @@ async function applyCharge(tx: Tx, charge: Charge, raw: JSONValue, webhookEventI
     raw,
     webhookEventId,
   });
+  // Paid twice (two checkout pages): the extra payment goes straight back.
+  if (duplicateRefund) return { refund: duplicateRefund };
   if (newlySucceeded && intent.order_id) {
     const [order] = await tx<{ status: string }[]>
       `select status from commerce.orders where id = ${intent.order_id}`;
