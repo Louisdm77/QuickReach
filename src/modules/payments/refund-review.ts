@@ -109,7 +109,6 @@ export async function decidePostHandoffRefund(
   input: { decision: "approve" | "decline"; amount: string; costBearer: "business" | "platform"; reason: string },
   requestId: string,
 ): Promise<{ decision: "approved" | "declined"; refundStatus: "processing" | "requested" | "failed" | null }> {
-  authorize(actor, "refunds.create");
   const reason = input.reason.trim().replace(/\s+/g, " ");
   if (reason.length < 3 || reason.length > 500) {
     throw ValidationError("refund.review_reason_invalid", "Enter a reason between 3 and 500 characters.", [{ field: "reason", issue: "Required." }]);
