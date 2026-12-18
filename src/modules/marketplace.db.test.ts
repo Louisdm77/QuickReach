@@ -525,6 +525,32 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     await expect(orders.cancelMyOrder(customer, reference, "req")).resolves.toBeUndefined();
     expect(paystack.refunds).toBe(before + 1);
   });
+  it("lets the business cancel an accepted order and refund the customer", async () => {
+    const { reference } = await placePaid(customer, 1);
+    await orders.acceptOrder(branchOperator, orgId, reference, 10, "req");
+    const before = paystack.refunds;
+    await orders.rejectOrder(branchOperator, orgId, reference, "Kitchen equipment failed", "req");
+    const view = await orders.getMyOrder(customer, reference);
+    expect(view.stage).toBe("cancelled");
+    expect(view.refund).toBe("pending");
+    expect(paystack.refunds).toBe(before + 1);
+  });
+
+  it("lets the business cancel a ready pickup order and refund the customer", async () => {
+    const shop = (await catalog.getShop(slug))!;
+    const input = checkout(1, { branchId: shop.branches[0]!.id, fulfillmentMethod: "pickup", line1: "2 Bodija Road", area: "Bodija", landmark: "Collect at shop", latitude: BODIJA.latitude, longitude: BODIJA.longitude, accuracyM: 15 });
+    const quote = await orders.quoteOrder(customer, input, "req");
+    const { reference } = await orders.placeOrder(customer, quote.quoteId, input, "req");
+    await pay(reference);
+    await orders.acceptOrder(branchOperator, orgId, reference, 10, "req");
+    await orders.markOrderReady(branchOperator, orgId, reference, "req");
+    const before = paystack.refunds;
+    await orders.rejectOrder(branchOperator, orgId, reference, "Customer cannot collect", "req");
+    const view = await orders.getMyOrder(customer, reference);
+    expect(view.stage).toBe("cancelled");
+    expect(view.refund).toBe("pending");
+    expect(paystack.refunds).toBe(before + 1);
+  });
   it("automatically refunds a shop order paid after it was cancelled", async () => {
     const input = checkout(1);
     const quote = await orders.quoteOrder(customer, input, "req");
