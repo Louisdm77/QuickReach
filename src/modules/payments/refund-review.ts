@@ -6,7 +6,7 @@ import { emitEvent, recordAudit } from "@/platform/events";
 import { queuePush } from "@/modules/notifications/server";
 import { ConflictError, NotFoundError, ValidationError } from "@/platform/errors";
 import { logger } from "@/platform/logging";
-import { parseMajor, type CurrencyCode } from "@/platform/money";
+import { format, money, parseMajor, type CurrencyCode } from "@/platform/money";
 import { markRefundFailed, markRefundSent } from "./intents";
 
 const log = logger.child({ module: "post-handoff-refund-review" });
@@ -214,7 +214,7 @@ export async function decidePostHandoffRefund(
     });
     await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, (tx) => markRefundSent(tx, prepared.refundId!, String(provider.id)));
     refundStatus = "processing";
-    customerMessage = `We reviewed your order issue and approved a refund of ${prepared.amountMinor!.toString()} minor units. The payment provider is processing it; we will update you when it is confirmed.`;
+    customerMessage = `We reviewed your order issue and approved a refund of ${format(money(prepared.amountMinor!, prepared.currency as CurrencyCode))}. The payment provider is processing it; we will update you when it is confirmed.`;
   } catch (error) {
     log.error({ err: error, refundId: prepared.refundId }, "approved post-handoff refund request failed");
     if (error instanceof PaystackError && error.refused) {
