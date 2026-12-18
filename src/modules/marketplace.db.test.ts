@@ -617,6 +617,28 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     await expect(orders.cancelMyOrder(customer, reference, "req")).resolves.toBeUndefined();
     expect(paystack.refunds).toBe(before + 1);
   });
+  it("records and fully refunds a payment that arrives after an unpaid order was cancelled", async () => {
+    const input = checkout(1);
+    const quote = await orders.quoteOrder(customer, input, "req");
+    const { reference } = await orders.placeOrder(customer, quote.quoteId, input, "req");
+    await orders.cancelMyOrder(customer, reference, "req");
+    expect((await intentOf(reference)).status).toBe("cancelled");
+    const before = paystack.refunds;
+    await pay(reference); // paid on the old Paystack page after cancelling
+    expect((await intentOf(reference)).status).toBe("successful");
+    const view = await orders.getMyOrder(customer, reference);
+    expect(view.stage).toBe("cancelled"); // the order is not revived
+    expect(view.refund).toBe("pending");
+    expect(paystack.refunds).toBe(before + 1);
+    const intent = await intentOf(reference);
+    const processed = JSON.stringify({ event: "refund.processed", data: { id: txId(), transaction_reference: intent.ref, amount: Number(intent.amount) } });
+    expect((await logistics.handlePaystackWebhook(processed, sign(processed), "req")).status).toBe(200);
+    expect((await intentOf(reference)).status).toBe("refunded");
+    const [unbalanced] = await sql<{ n: number }[]>`
+      select count(*)::int as n from (select journal_id from finance.ledger_entries group by journal_id having sum(amount_minor) <> 0) x`;
+    expect(unbalanced!.n).toBe(0);
+  });
+
   it("lets the business cancel an accepted order and refund the customer", async () => {
     const { reference } = await placePaid(customer, 1);
     await orders.acceptOrder(branchOperator, orgId, reference, 10, "req");
