@@ -6,6 +6,7 @@ import { getSession } from "@/modules/identity/server";
 import { isAppError } from "@/platform/errors";
 import { logger } from "@/platform/logging";
 import { currentRequestId } from "@/platform/request";
+import { uploadLimitMessage } from "../_lib/upload-limit";
 
 type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -18,6 +19,8 @@ const fail = (error: unknown, operation: string): { ok: false; error: string } =
 export async function startDocumentUploadAction(kind: string, mimeType: string, size: number): Promise<Result<{ uploadUrl: string; path: string }>> {
   const session = await getSession();
   if (!session) return { ok: false, error: "Please sign in again." };
+  const limited = await uploadLimitMessage(session.userId);
+  if (limited) return { ok: false, error: limited };
   try {
     return { ok: true, ...(await startDocumentUpload(session.userId, String(kind), String(mimeType), Number(size))) };
   } catch (error) {
@@ -40,6 +43,8 @@ export async function finishDocumentUploadAction(kind: string, path: string): Pr
 export async function startRiderPhotoUploadAction(mimeType: string, size: number): Promise<Result<{ uploadUrl: string; path: string }>> {
   const session = await getSession();
   if (!session) return { ok: false, error: "Please sign in again." };
+  const limited = await uploadLimitMessage(session.userId);
+  if (limited) return { ok: false, error: limited };
   try {
     return { ok: true, ...(await startRiderPhotoUpload(session.userId, String(mimeType), Number(size))) };
   } catch (error) {

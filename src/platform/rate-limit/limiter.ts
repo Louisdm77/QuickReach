@@ -11,7 +11,8 @@ export type RateLimitScope =
   | "auth.sign_up.ip"
   | "auth.reset.email"
   | "auth.reset.ip"
-  | "auth.mfa.user";
+  | "auth.mfa.user"
+  | "uploads.start";
 
 export type RateLimitResult = {
   allowed: boolean;
