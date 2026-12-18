@@ -29,7 +29,11 @@ export function AnnouncementForm({
   if (result.sent) {
     return (
       <div className="flex flex-col gap-2">
-        <Alert tone="success">Sent. {result.sent.reachable} people with notifications on will get it in the next few minutes.</Alert>
+        <Alert tone="success">
+          Done.
+          {result.sent.banner ? " The banner is showing in the app now, until you turn it off below." : ""}
+          {result.sent.reachable > 0 ? ` ${result.sent.reachable} people with notifications on will get it in the next few minutes.` : ""}
+        </Alert>
         <button type="button" className="self-start text-sm font-semibold text-primary" onClick={() => window.location.reload()}>
           Write another
         </button>
@@ -43,7 +47,7 @@ export function AnnouncementForm({
     return (
       <form action={sendAction} className="flex flex-col gap-3">
         {result.error && <Alert tone="danger">{result.error}</Alert>}
-        {(["audience", "cityId", "title", "body"] as const).map((k) => (
+        {(["audience", "cityId", "title", "body", "push", "banner"] as const).map((k) => (
           <input key={k} type="hidden" name={k} value={v[k]} />
         ))}
         <div className="rounded-[var(--radius-md)] border border-border p-3 text-sm">
@@ -51,9 +55,16 @@ export function AnnouncementForm({
           <p className="whitespace-pre-wrap">{v.body}</p>
         </div>
         <p className="text-sm">
-          To: <strong>{label}</strong> {city ? `in ${city}` : "in every city"} · {checked.preview.people} people, of whom{" "}
-          <strong>{checked.preview.reachable}</strong> have notifications on and will get it.
+          To: <strong>{label}</strong> {city ? `in ${city}` : "in every city"} · {checked.preview.people} people.
         </p>
+        <ul className="list-disc pl-5 text-sm">
+          {v.push === "on" && (
+            <li>
+              Phone notification: <strong>{checked.preview.reachable}</strong> of them have notifications on and will get it.
+            </li>
+          )}
+          {v.banner === "on" && <li>Banner scrolling across the top of the app until you turn it off.</li>}
+        </ul>
         <div className="flex flex-wrap gap-2">
           <div className="w-48">
             <SubmitButton pendingLabel="Sending...">Send it now</SubmitButton>
@@ -105,6 +116,17 @@ export function AnnouncementForm({
         <span className="font-semibold">Message (up to 240 characters)</span>
         <textarea name="body" maxLength={240} rows={3} defaultValue={v?.body} placeholder="Ride carefully. Deliveries may take longer, so customers have been told to expect delays." className={field} />
       </label>
+      <fieldset className="flex flex-col gap-2 text-sm sm:col-span-2">
+        <legend className="mb-1 font-semibold">How</legend>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" name="push" defaultChecked={v ? v.push === "on" : true} className="h-4 w-4" />
+          Phone notification (once)
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" name="banner" defaultChecked={v ? v.banner === "on" : false} className="h-4 w-4" />
+          Banner in the app, scrolling across the top until you turn it off
+        </label>
+      </fieldset>
       <div className="sm:col-span-2 sm:w-64">
         <SubmitButton pendingLabel="Checking...">Check who gets it</SubmitButton>
       </div>

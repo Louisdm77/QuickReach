@@ -80,4 +80,47 @@ describe.skipIf(!url)("announcements (database)", () => {
     await expect(ops.sendAnnouncement(admin, { ...input, body: "y".repeat(300) }, "req")).rejects.toThrow(/message/);
     expect(await got(await id("d1"), input.title)).toEqual([]);
   });
+  it("shows a banner in the app to the right people until it is turned off", async () => {
+    const admin = staff("super_admin", null);
+    const riderActor: Actor = { userId: await id("d1"), platformRoles: [], memberships: [], driverId: await id("dd01"), customerId: null, mfaVerifiedAt: null };
+    const shopActor: Actor = { userId: await id("a1"), platformRoles: [], memberships: [{ organizationId: await id("a00"), role: "owner", branchIds: null }], driverId: null, customerId: null, mfaVerifiedAt: null };
+    const before = (await ops.listActiveBanners(admin)).length;
+
+    const riderTitle = `Banner riders ${tag}`;
+    await expect(ops.sendAnnouncement(admin, { audience: "riders", cityId: ibadanId, title: riderTitle, body: "Fuel stations closed early.", push: false, banner: false }, "req")).rejects.toThrow(/both/);
+    const r = await ops.sendAnnouncement(admin, { audience: "riders", cityId: ibadanId, title: riderTitle, body: "Fuel stations closed early.", push: false, banner: true }, "req");
+    expect(r).toEqual({ reachable: 0, banner: true });
+    expect(await got(await id("d1"), riderTitle)).toEqual([]); // banner only: no phone notification
+    const everyoneTitle = `Banner all ${tag}`;
+    await ops.sendAnnouncement(admin, { audience: "everyone", cityId: null, title: everyoneTitle, body: "Open on Boxing Day.", push: false, banner: true }, "req");
+    const lagosTitle = `Banner Lagos riders ${tag}`;
+    await ops.sendAnnouncement(admin, { audience: "riders", cityId: lagosId, title: lagosTitle, body: "Only for Lagos.", push: false, banner: true }, "req");
+
+    const titles = async (who: Actor | null) => (await ops.bannersFor(who)).map((b) => b.title);
+    expect(await titles(riderActor)).toEqual(expect.arrayContaining([riderTitle, everyoneTitle]));
+    expect(await titles(riderActor)).not.toContain(lagosTitle); // another city
+    expect(await titles(shopActor)).toContain(everyoneTitle);
+    expect(await titles(shopActor)).not.toContain(riderTitle);
+    expect(await titles(null)).toEqual(expect.arrayContaining([everyoneTitle])); // visitors see "everyone" banners for every city
+    expect(await titles(null)).not.toContain(riderTitle);
+    expect(await ops.bannersFor(admin)).toEqual([]); // staff see them in Admin instead
+
+    const live = await ops.listActiveBanners(admin);
+    expect(live.length).toBe(before + 3);
+    const riderBanner = live.find((b) => b.title === riderTitle)!;
+    await expect(ops.stopBanner(staff("ops_manager", [lagosId]), riderBanner.id, "req")).rejects.toThrow(); // not their city
+    await ops.stopBanner(admin, riderBanner.id, "req");
+    expect(await titles(riderActor)).not.toContain(riderTitle);
+    await expect(ops.stopBanner(admin, riderBanner.id, "req")).rejects.toThrow(/already off/);
+    const [audit] = await sql<{ n: number }[]>`select count(*)::int as n from platform.audit_log where action = 'announcement.banner_stopped' and resource_id = ${riderBanner.id}`;
+    expect(audit!.n).toBe(1);
+
+    // No more than 5 at once.
+    for (let i = 0; (await ops.listActiveBanners(admin)).length < 5; i++) {
+      await ops.sendAnnouncement(admin, { audience: "customers", cityId: null, title: `Filler ${i} ${tag}`, body: "Filler banner.", push: false, banner: true }, "req");
+    }
+    await expect(ops.sendAnnouncement(admin, { audience: "customers", cityId: null, title: `One too many ${tag}`, body: "Should fail.", push: false, banner: true }, "req")).rejects.toThrow(/Turn one off/);
+    for (const b of await ops.listActiveBanners(admin)) await ops.stopBanner(admin, b.id, "req");
+    expect(await ops.bannersFor(null)).toEqual([]);
+  });
 });
