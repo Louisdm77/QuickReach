@@ -5,6 +5,7 @@ import { db, type Tx } from "@/platform/db";
 import { ConflictError, NotFoundError } from "@/platform/errors";
 import { applyBasisPoints, type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money";
 import { PAYSTACK_CLEARING, type AccountKey, postJournal } from "./ledger";
+import { notifyRefundOutcome } from "./refund-notify";
 
 /**
  * Payment intents: one attempt to collect money for a delivery. Status only
@@ -324,6 +325,7 @@ export async function recordRefundFailed(tx: Tx, input: { reference: string; pro
       order by (provider_refund_id = ${input.providerRefundId}) desc nulls last, created_at
       limit 1)
     returning id`;
+  if (refund) await notifyRefundOutcome(tx, refund.id, "failed");
   return refund?.id ?? null;
 }
 
@@ -536,6 +538,7 @@ export async function recordRefundProcessed(tx: Tx, input: { reference: string; 
         { account: PAYSTACK_CLEARING, amount: money(-duplicate.amount_minor, dc) },
       ],
     });
+    await notifyRefundOutcome(tx, duplicate.id, "succeeded");
     return;
   }
   const [refund] = await tx<{ id: string; status: string; amount_minor: bigint; review_id: string | null; cost_bearer: string | null; branch_id: string | null }[]>`
@@ -594,6 +597,7 @@ export async function recordRefundProcessed(tx: Tx, input: { reference: string; 
       ],
     });
   }
+  await notifyRefundOutcome(tx, refund.id, "succeeded");
 }
 
 /** Stores a verified webhook once. Returns null if this exact event was already received. */

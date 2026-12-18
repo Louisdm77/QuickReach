@@ -437,6 +437,34 @@ describe.skipIf(!url)("sending a package (database)", () => {
     expect(paystackRefundsFor(intent.ref)).toHaveLength(0);
   });
 
+  it("tells the customer once when their refund completes or fails", async () => {
+    await sql`
+      insert into engagement.push_subscriptions (user_id, endpoint, p256dh, auth, user_agent)
+      values (${sender.userId}, ${`https://push.example.test/${crypto.randomUUID()}`},
+              'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', 'AAAAAAAAAAAAAAAAAAA=', 'test')`;
+    const notices = async (template: string, reference: string) => sql<{ body: string; url: string }[]>`
+      select variables->>'body' as body, variables->>'url' as url from engagement.notifications
+      where recipient_user_id = ${sender.userId} and template_code = ${template} and variables->>'body' like ${`%${reference}%`}`;
+
+    const { reference, intent, refundRow } = await cancelPaidSend();
+    expect(await notices("refund.completed", reference)).toHaveLength(0); // sent, not confirmed yet
+    const id = paystackRefundsFor(intent.ref)[0]!.id;
+    const done = JSON.stringify({ event: "refund.processed", data: { id, transaction_reference: intent.ref, amount: Number(intent.amount) } });
+    await logistics.handlePaystackWebhook(done, sign(done), "req");
+    const again = JSON.stringify({ event: "refund.processed", data: { id, transaction_reference: intent.ref, amount: Number(intent.amount) }, extra: 1 });
+    await logistics.handlePaystackWebhook(again, sign(again), "req"); // a repeat report changes nothing
+    expect((await refundRow()).status).toBe("succeeded");
+    const completed = await notices("refund.completed", reference);
+    expect(completed).toHaveLength(1);
+    expect(completed[0]!.url).toBe(`/send/${reference}`);
+    expect(await notices("refund.failed", reference)).toHaveLength(0);
+
+    const refused = await withPaystack({ refuseRefunds: true }, cancelPaidSend);
+    expect((await refused.refundRow()).status).toBe("failed");
+    expect(await notices("refund.failed", refused.reference)).toHaveLength(1);
+    expect(await notices("refund.completed", refused.reference)).toHaveLength(0);
+  });
+
   it("records card disputes from Paystack and lists them for admins only", async () => {
     const quote = await logistics.quotePersonalDelivery(sender, send(), "req");
     const { reference } = await logistics.createPersonalDelivery(sender, quote.quoteId, send(), "req");

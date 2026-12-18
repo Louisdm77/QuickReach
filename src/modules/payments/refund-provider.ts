@@ -6,6 +6,7 @@ import { recordAudit } from "@/platform/events";
 import { logger } from "@/platform/logging";
 import { createRefund, fetchRefund, findRefundsByReference, listRefundsForTransaction, PaystackError, type PaystackRefund } from "@/platform/paystack";
 import { recordRefundFailed, recordRefundProcessed } from "./intents";
+import { notifyRefundOutcome } from "./refund-notify";
 
 /**
  * Sending refunds to Paystack and finding out what really happened to them.
@@ -79,9 +80,12 @@ export async function sendRefundToProvider(refundId: string, requestId: string, 
   } catch (error) {
     if (error instanceof PaystackError && error.refused) {
       log.error({ err: error, refundId }, "Paystack refused the refund request");
-      await db()`
-        update finance.refunds set status = 'failed', completed_at = now(), provider_status = 'refused', failure_reason = ${reasonText(error)}
-        where id = ${refundId} and status = 'requested'`;
+      await withTransaction({ actorId: null, actorType: "system", requestId }, async (tx) => {
+        const [failed] = await tx<{ id: string }[]>`
+          update finance.refunds set status = 'failed', completed_at = now(), provider_status = 'refused', failure_reason = ${reasonText(error)}
+          where id = ${refundId} and status = 'requested' returning id`;
+        if (failed) await notifyRefundOutcome(tx, failed.id, "failed");
+      });
       return "failed";
     }
     log.error({ err: error, refundId }, "no clear answer from Paystack to a refund request; left unconfirmed, not retried");
@@ -129,10 +133,13 @@ export async function reconcileRefund(refundId: string, requestId: string): Prom
     const sentAt = r.last_attempt_at ?? r.created_at;
     const pastGrace = now.getTime() - sentAt.getTime() > UNCONFIRMED_GRACE_MINUTES * 60_000;
     if (r.status === "requested" && pastGrace) {
-      await db()`
-        update finance.refunds set status = 'failed', completed_at = now(), provider_status = 'not_found', provider_checked_at = now(),
-               failure_reason = ${`Paystack has no record of this refund ${UNCONFIRMED_GRACE_MINUTES} minutes after it was requested, so it was never created.`}
-        where id = ${r.id} and status = 'requested'`;
+      await withTransaction({ actorId: null, actorType: "system", requestId }, async (tx) => {
+        const [failed] = await tx<{ id: string }[]>`
+          update finance.refunds set status = 'failed', completed_at = now(), provider_status = 'not_found', provider_checked_at = now(),
+                 failure_reason = ${`Paystack has no record of this refund ${UNCONFIRMED_GRACE_MINUTES} minutes after it was requested, so it was never created.`}
+          where id = ${r.id} and status = 'requested' returning id`;
+        if (failed) await notifyRefundOutcome(tx, failed.id, "failed");
+      });
       log.error({ refundId: r.id }, "refund never reached Paystack; marked failed so an admin can retry it");
       return { status: "failed", providerStatus: "not_found", changed: true };
     }
