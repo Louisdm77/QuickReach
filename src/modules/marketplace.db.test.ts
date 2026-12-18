@@ -551,6 +551,29 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect(view.refund).toBe("pending");
     expect(paystack.refunds).toBe(before + 1);
   });
+  it("lets the assigned branch decline a cancellation request when preparation has started", async () => {
+    const { reference } = await placePaid(customer, 1);
+    await orders.acceptOrder(branchOperator, orgId, reference, 20, "req");
+    await orders.requestMyOrderCancellation(customer, reference, "I no longer need this order", "req");
+    const requests = await orders.listShopCancellationRequests(branchOperator, orgId);
+    const request = requests.find((item) => item.orderReference === reference);
+    expect(request).toBeDefined();
+    await orders.decideOrderCancellationRequest(branchOperator, orgId, request!.id, "decline", "Preparation has already started", "req");
+    expect((await orders.getMyOrder(customer, reference)).stage).toBe("preparing");
+    expect(await orders.getMyOrderCancellationRequest(customer, reference)).toMatchObject({ status: "declined", businessReason: "Preparation has already started" });
+  });
+
+  it("lets the assigned branch approve a cancellation request and refund the customer", async () => {
+    const { reference } = await placePaid(customer, 1);
+    await orders.acceptOrder(branchOperator, orgId, reference, 20, "req");
+    await orders.requestMyOrderCancellation(customer, reference, "I no longer need this order", "req");
+    const request = (await orders.listShopCancellationRequests(branchOperator, orgId)).find((item) => item.orderReference === reference)!;
+    const before = paystack.refunds;
+    await orders.decideOrderCancellationRequest(branchOperator, orgId, request.id, "approve", "Preparation has not started", "req");
+    expect((await orders.getMyOrder(customer, reference)).stage).toBe("cancelled");
+    expect(paystack.refunds).toBe(before + 1);
+    expect(await orders.getMyOrderCancellationRequest(customer, reference)).toMatchObject({ status: "approved", businessReason: "Preparation has not started" });
+  });
   it("automatically refunds a shop order paid after it was cancelled", async () => {
     const input = checkout(1);
     const quote = await orders.quoteOrder(customer, input, "req");
