@@ -1,6 +1,7 @@
 // Server-only entry point: customers ordering from businesses.
 export {
   acceptOrder,
+  cancelMyOrder,
   becomeCustomer,
   confirmOrderPayment,
   countMyLiveOrders,
