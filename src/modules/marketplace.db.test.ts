@@ -511,6 +511,20 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect((await orders.getMyOrder(customer, reference)).refund).toBe("done");
   });
 
+  it("lets a customer cancel before acceptance and refunds a confirmed payment", async () => {
+    const input = checkout(1);
+    const quote = await orders.quoteOrder(customer, input, "req");
+    const { reference } = await orders.placeOrder(customer, quote.quoteId, input, "req");
+    await pay(reference);
+    const before = paystack.refunds;
+    await orders.cancelMyOrder(customer, reference, "req");
+    const view = await orders.getMyOrder(customer, reference);
+    expect(view.stage).toBe("cancelled");
+    expect(view.refund).toBe("pending");
+    expect(paystack.refunds).toBe(before + 1);
+    await expect(orders.cancelMyOrder(customer, reference, "req")).resolves.toBeUndefined();
+    expect(paystack.refunds).toBe(before + 1);
+  });
   it("automatically refunds a shop order paid after it was cancelled", async () => {
     const input = checkout(1);
     const quote = await orders.quoteOrder(customer, input, "req");
