@@ -200,8 +200,12 @@ export async function decidePostHandoffRefund(
   });
 
   if (prepared.decision === "declined") {
-    await notifyRefundDecision(actor.userId, requestId, prepared.ticketId, prepared.ticketReference, prepared.requesterUserId,
-      `We reviewed your order issue and cannot approve a refund. Reason: ${prepared.merchantReason}`);
+    try {
+      await notifyRefundDecision(actor.userId, requestId, prepared.ticketId, prepared.ticketReference, prepared.requesterUserId,
+        `We reviewed your order issue and cannot approve a refund. Reason: ${prepared.merchantReason}`);
+    } catch (error) {
+      log.error({ err: error, ticketReference: prepared.ticketReference }, "refund decision notification failed");
+    }
     return { decision: "declined", refundStatus: null };
   }
   let refundStatus: "processing" | "requested" | "failed";
@@ -228,7 +232,11 @@ export async function decidePostHandoffRefund(
       customerMessage = "We approved your refund. The payment provider did not confirm the request yet, so we are checking its status before retrying. You do not need to submit another request.";
     }
   }
-  await notifyRefundDecision(actor.userId, requestId, prepared.ticketId, prepared.ticketReference, prepared.requesterUserId, customerMessage);
+  try {
+    await notifyRefundDecision(actor.userId, requestId, prepared.ticketId, prepared.ticketReference, prepared.requesterUserId, customerMessage);
+  } catch (error) {
+    log.error({ err: error, ticketReference: prepared.ticketReference }, "refund decision notification failed");
+  }
   return { decision: "approved", refundStatus };
 }
 
