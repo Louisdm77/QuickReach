@@ -284,6 +284,9 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const withRider = await render(DeliveryPage({ params: Promise.resolve({ slug, reference }), searchParams: Promise.resolve({}) } as never));
     expect(withRider).toContain("Your rider");
     expect(withRider).toContain("Tracking link for your customer");
+    // No SMS provider in tests: the page must not promise a text, and asks the business to send the link.
+    expect(withRider).not.toContain("we also text it");
+    expect(withRider).toContain("we can&#x27;t text it to them yet");
     const [{ token } = { token: "" }] = await sql<{ token: string }[]>`select tracking_token as token from logistics.deliveries where reference = ${reference}`;
     const { default: Tracking } = await import("./t/[token]/page");
     const tracking = await render(Tracking({ params: Promise.resolve({ token }) } as never));

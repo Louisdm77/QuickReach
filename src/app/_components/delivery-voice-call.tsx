@@ -329,7 +329,7 @@ export function DeliveryVoiceCallPanel({ reference, showIdle }: { reference: str
           <header className="flex items-center justify-between gap-3">
             <div>
               <h2 className="font-semibold">Voice call</h2>
-              <p className="text-xs text-fg-muted">Call the other person privately inside Deliverr.</p>
+              <p className="text-xs text-fg-muted">Call the other person privately inside Dehlivar.</p>
             </div>
             <button type="button" onClick={() => setExpanded(false)} aria-label="Minimise call controls" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border text-lg text-fg-muted hover:bg-surface">−</button>
           </header>

@@ -10,11 +10,12 @@ import { getBusinessOverview } from "@/modules/organizations/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
-import { Alert, Card, DeliveryProgress, DeliveryStatusBadge, deliveryStatusLabel, MapView } from "@/ui";
+import { Alert, Card, DeliveryProgress, DeliveryStatusBadge, deliveryStatusLabel, MapView, buttonClasses } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../../../_components/action-button";
 import { cancelDeliveryAction, payForDeliveryAction, requestBusinessRiderAction } from "../../../delivery-actions";
 import { RiderPicker } from "../../../../_components/rider-picker";
 import { sendTextsSoon } from "../../../../_lib/send-texts";
+import { smsConfigured } from "@/platform/sms";
 
 export const metadata: Metadata = { title: "Delivery" };
 
@@ -41,6 +42,7 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
   const choice = d.status === "searching_for_driver" ? await ridersToChoose(actor, reference, { organizationId: business.id }).catch(() => null) : null;
   const dropoff = d.stops.find((s) => s.kind === "dropoff");
   const trackingUrl = `${coreEnv().APP_URL}/t/${d.trackingToken}`;
+  const texted = smsConfigured();
 
   return (
     <>
@@ -117,15 +119,20 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
           <p className="break-all rounded-[var(--radius-md)] bg-surface px-3 py-2 font-mono text-xs">{trackingUrl}</p>
           <p className="text-fg-muted">
             Your customer follows the rider there and sees their delivery code, which they give the rider when the package arrives. Only your customer can see
-            the code (we also text it to them).
+            the code{texted ? " (we also text it to them)" : ""}.
           </p>
+          {!texted && (
+            <p className="rounded-[var(--radius-md)] bg-warning/15 px-3 py-2 font-semibold">
+              Send this link to your customer now: we can&apos;t text it to them yet, and the rider needs their delivery code to finish.
+            </p>
+          )}
           {dropoff && (
             <a
-              className="font-bold text-primary underline"
+              className={texted ? "font-bold text-primary underline" : buttonClasses("primary", true)}
               target="_blank"
               rel="noopener noreferrer"
               href={`https://wa.me/${dropoff.contactPhone.replace("+", "")}?text=${encodeURIComponent(
-                `Hello ${d.recipientName}, your order from ${business.name} is on its way with Deliverr. Follow it here, and you'll see your delivery code to give the rider: ${trackingUrl}`,
+                `Hello ${d.recipientName}, your order from ${business.name} is on its way with Dehlivar. Follow it here, and you'll see your delivery code to give the rider: ${trackingUrl}`,
               )}`}
             >
               Send the tracking link on WhatsApp
@@ -216,7 +223,7 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
           <span className="tabular-nums">{format(fromDto(d.fee))}</span>
         </p>
         {d.payment.status === "not_required" && (
-          <p className="text-xs text-fg-muted">During the pilot no payment is taken in the app; Deliverr will settle delivery fees with you separately.</p>
+          <p className="text-xs text-fg-muted">During the pilot no payment is taken in the app; Dehlivar will settle delivery fees with you separately.</p>
         )}
         </div>
       </details>
