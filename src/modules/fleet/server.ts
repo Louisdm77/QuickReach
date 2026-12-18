@@ -15,3 +15,4 @@ export {
   startDocumentUpload,
   startRiderPhotoUpload,
 } from "./documents";
+export { setRiderPaused } from "./pause";
