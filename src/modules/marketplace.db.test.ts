@@ -522,12 +522,23 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect(BigInt(context!.remainingMinor!)).toBeGreaterThan(100_000n);
 
     const before = paystack.refunds;
+    await expect(payments.decidePostHandoffRefund(admin, ticket.reference, {
+      decision: "approve", amount: "999999", costBearer: "business", reason: "This amount exceeds the order payment.",
+    }, "req_post_handoff_over_limit")).rejects.toThrow(/remaining refundable balance/);
+    expect(paystack.refunds).toBe(before);
     const decision = await payments.decidePostHandoffRefund(admin, ticket.reference, {
       decision: "approve", amount: "1000", costBearer: "business", reason: "The shop packed the wrong items.",
     }, "req_post_handoff_decision");
     expect(decision).toEqual({ decision: "approved", refundStatus: "processing" });
     expect(paystack.refunds).toBe(before + 1);
     expect((await support.getMyTicket(customer.userId, ticket.reference)).messages.some((message) => message.body.includes("approved a refund of"))).toBe(true);
+    const duplicateTicket = await support.openTicket(customer.userId, {
+      topic: "order_issue", message: "Following up on the same order issue.", reference,
+    }, "req_post_handoff_duplicate_ticket");
+    await expect(payments.decidePostHandoffRefund(admin, duplicateTicket.reference, {
+      decision: "approve", amount: "500", costBearer: "business", reason: "A second claim on the same payment.",
+    }, "req_post_handoff_pending_duplicate")).rejects.toThrow(/awaiting confirmation/);
+    expect(paystack.refunds).toBe(before + 1);
     const [refund] = await sql<{ id: string; provider_refund_id: string; amount: bigint; branch_id: string; cost_bearer: string; status: string }[]>`
       select r.id, r.provider_refund_id, r.amount_minor as amount, r.branch_id, r.cost_bearer, r.status
       from finance.refunds r join finance.payment_intents i on i.id = r.payment_intent_id
