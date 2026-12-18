@@ -120,6 +120,24 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     await pay(reference);
     return { reference, quote };
   };
+  const deliverPaidOrder = async () => {
+    const { reference } = await placePaid(customer, 1);
+    await orders.acceptOrder(branchOperator, orgId, reference, 20, "req");
+    const { deliveryReference } = await orders.markOrderReady(branchOperator, orgId, reference, "req");
+    if (!deliveryReference) throw new Error("Expected a delivery reference.");
+    const rider = await makeRider();
+    await logistics.setRiderOnline(rider, true, "req");
+    await logistics.acceptJob(rider, deliveryReference, "req");
+    const detail = await logistics.getOrganizationDelivery(owner, orgId, deliveryReference);
+    await logistics.arriveAtPickup(rider, deliveryReference, "req");
+    await logistics.confirmPickup(rider, deliveryReference, detail.pickupCode!, "req");
+    await logistics.confirmDropoff(rider, deliveryReference, await dropoffCodeOf(deliveryReference), "req");
+    await logistics.setRiderOnline(rider, false, "req");
+    expect((await orders.getMyOrder(customer, reference)).stage).toBe("delivered");
+    return reference;
+  };
+
+
 
   beforeAll(async () => {
     vi.stubEnv("APP_ENV", "development");
@@ -493,6 +511,80 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     void unpaid;
   });
 
+  it("reviews a post-handoff refund and charges the selected branch only after Paystack confirms it", async () => {
+    const support = await import("@/modules/support/server");
+    const reference = await deliverPaidOrder();
+    const ticket = await support.openTicket(customer.userId, {
+      topic: "order_issue", message: "The order arrived damaged and some items are missing.", reference,
+    }, "req_post_handoff_ticket");
+    const context = await payments.getPostHandoffRefundContext(admin, ticket.reference);
+    expect(context).toMatchObject({ eligible: true, orderReference: reference, canReview: true });
+    expect(BigInt(context!.remainingMinor!)).toBeGreaterThan(100_000n);
+
+    const before = paystack.refunds;
+    await expect(payments.decidePostHandoffRefund(admin, ticket.reference, {
+      decision: "approve", amount: "999999", costBearer: "business", reason: "This amount exceeds the order payment.",
+    }, "req_post_handoff_over_limit")).rejects.toThrow(/remaining refundable balance/);
+    expect(paystack.refunds).toBe(before);
+    const decision = await payments.decidePostHandoffRefund(admin, ticket.reference, {
+      decision: "approve", amount: "1000", costBearer: "business", reason: "The shop packed the wrong items.",
+    }, "req_post_handoff_decision");
+    expect(decision).toEqual({ decision: "approved", refundStatus: "processing" });
+    expect(paystack.refunds).toBe(before + 1);
+    expect((await support.getMyTicket(customer.userId, ticket.reference)).messages.some((message) => message.body.includes("approved a refund of"))).toBe(true);
+    const duplicateTicket = await support.openTicket(customer.userId, {
+      topic: "order_issue", message: "Following up on the same order issue.", reference,
+    }, "req_post_handoff_duplicate_ticket");
+    await expect(payments.decidePostHandoffRefund(admin, duplicateTicket.reference, {
+      decision: "approve", amount: "500", costBearer: "business", reason: "A second claim on the same payment.",
+    }, "req_post_handoff_pending_duplicate")).rejects.toThrow(/awaiting confirmation/);
+    expect(paystack.refunds).toBe(before + 1);
+    const [refund] = await sql<{ id: string; provider_refund_id: string; amount: bigint; branch_id: string; cost_bearer: string; status: string }[]>`
+      select r.id, r.provider_refund_id, r.amount_minor as amount, r.branch_id, r.cost_bearer, r.status
+      from finance.refunds r join finance.payment_intents i on i.id = r.payment_intent_id
+      join commerce.orders o on o.id = i.order_id where o.reference = ${reference}`;
+    expect(refund).toMatchObject({ amount: 100_000n, cost_bearer: "business", status: "processing" });
+
+    const payment = await intentOf(reference);
+    const body = JSON.stringify({ event: "refund.processed", data: {
+      id: Number(refund!.provider_refund_id), transaction_reference: payment.ref, amount: 100_000,
+    } });
+    await logistics.handlePaystackWebhook(body, sign(body), "req_post_handoff_processed");
+    const [journal] = await sql<{ n: number }[]>`
+      select count(*)::int as n from finance.ledger_journals
+      where kind = 'post_handoff_business_refund' and reference_id = ${refund!.id}`;
+    expect(journal?.n).toBe(1);
+    const [branchDebit] = await sql<{ amount: bigint }[]>`
+      select e.amount_minor as amount from finance.ledger_entries e
+      join finance.ledger_journals j on j.id = e.journal_id
+      join finance.ledger_accounts a on a.id = e.account_id
+      where j.reference_id = ${refund!.id} and j.kind = 'post_handoff_business_refund'
+        and a.owner_type = 'branch' and a.owner_id = ${refund!.branch_id} and a.purpose = 'sales_payable'`;
+    expect(branchDebit?.amount).toBe(100_000n);
+
+    const platformReference = await deliverPaidOrder();
+    const platformTicket = await support.openTicket(customer.userId, {
+      topic: "order_issue", message: "The package was damaged during the trip.", reference: platformReference,
+    }, "req_platform_refund_ticket");
+    const platformDecision = await payments.decidePostHandoffRefund(admin, platformTicket.reference, {
+      decision: "approve", amount: "500", costBearer: "platform", reason: "The rider handling caused the damage.",
+    }, "req_platform_refund_decision");
+    expect(platformDecision).toEqual({ decision: "approved", refundStatus: "processing" });
+    const [platformRefund] = await sql<{ id: string; provider_refund_id: string }[]>`
+      select r.id, r.provider_refund_id from finance.refunds r
+      join finance.payment_intents i on i.id = r.payment_intent_id
+      join commerce.orders o on o.id = i.order_id where o.reference = ${platformReference}`;
+    const platformPayment = await intentOf(platformReference);
+    const platformBody = JSON.stringify({ event: "refund.processed", data: {
+      id: Number(platformRefund!.provider_refund_id), transaction_reference: platformPayment.ref, amount: 50_000,
+    } });
+    await logistics.handlePaystackWebhook(platformBody, sign(platformBody), "req_platform_refund_processed");
+    const [platformExpense] = await sql<{ amount: bigint }[]>`
+      select b.balance_minor as amount from finance.ledger_accounts a
+      join finance.account_balances b on b.account_id = a.id
+      where a.owner_type = 'platform' and a.owner_id is null and a.purpose = 'refund_expense' and a.currency = 'NGN'`;
+    expect(platformExpense?.amount).toBe(50_000n);
+  });
   it("refunds the customer in full when the business can't do the order", async () => {
     const { reference } = await placePaid(customer, 1);
     const before = paystack.refunds;

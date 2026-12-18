@@ -2,14 +2,16 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getActor } from "@/modules/identity/server";
 import { getTicket } from "@/modules/support/server";
+import { getPostHandoffRefundContext } from "@/modules/payments/server";
+import { format, money, type CurrencyCode } from "@/platform/money";
 import { isAppError } from "@/platform/errors";
 import { formatPhoneNational } from "@/platform/phone";
 import { Card } from "@/ui";
 import { AutoRefresh } from "../../../_components/action-button";
 import { PageTitle } from "../../../_components/app-shell";
 import { STATUS_FOR_STAFF, TicketThread, whenText } from "../../../_components/ticket-thread";
-import { AgentReplyForm, StatusButton } from "../../_components/support-forms";
-import { agentReplyAction, ticketStatusAction } from "../../support-actions";
+import { AgentReplyForm, RefundReviewForm, StatusButton } from "../../_components/support-forms";
+import { agentReplyAction, postHandoffRefundAction, ticketStatusAction } from "../../support-actions";
 
 export const metadata: Metadata = { title: "Conversation" };
 
@@ -22,6 +24,7 @@ export default async function OpsTicketPage({ params }: PageProps<"/ops/support/
     if (isAppError(error) && error.kind === "not_found") notFound();
     throw error;
   });
+  const refundContext = await getPostHandoffRefundContext(actor, ticket.reference);
   const who = ticket.requester;
   const statusAction = ticketStatusAction.bind(null, ticket.reference);
   return (
@@ -61,6 +64,44 @@ export default async function OpsTicketPage({ params }: PageProps<"/ops/support/
             )}
             {ticket.linkedTo && <p className="text-fg-muted">About {ticket.linkedTo}</p>}
           </Card>
+          {refundContext && (
+            <Card className="flex flex-col gap-3">
+              <div>
+                <h2 className="font-semibold">Post-handoff refund review</h2>
+                <p className="mt-1 text-sm text-fg-muted">
+                  Order {refundContext.orderReference}. Refunds are reviewed case by case; opening a support ticket does not issue a refund.
+                </p>
+              </div>
+              {refundContext.decision ? (
+                <div className="flex flex-col gap-1 text-sm">
+                  <p><strong>Decision:</strong> {refundContext.decision.status}</p>
+                  {refundContext.decision.amountMinor && refundContext.currency && (
+                    <p><strong>Amount:</strong> {format(money(BigInt(refundContext.decision.amountMinor), refundContext.currency as CurrencyCode))}</p>
+                  )}
+                  {refundContext.decision.costBearer && <p><strong>Cost bearer:</strong> {refundContext.decision.costBearer === "business" ? refundContext.branchName : "Dehlivar"}</p>}
+                  <p><strong>Reason:</strong> {refundContext.decision.reason}</p>
+                  {refundContext.decision.refundStatus && <p><strong>Paystack status:</strong> {refundContext.decision.refundStatus}</p>}
+                </div>
+              ) : refundContext.eligible && refundContext.canReview && refundContext.remainingMinor && refundContext.currency && refundContext.branchName ? (
+                <RefundReviewForm
+                  action={postHandoffRefundAction.bind(null, ticket.reference)}
+                  currency={refundContext.currency}
+                  remaining={format(money(BigInt(refundContext.remainingMinor), refundContext.currency as CurrencyCode))}
+                  branchName={refundContext.branchName}
+                />
+              ) : (
+                <p className="text-sm text-fg-muted">
+                  {refundContext.pendingRefund
+                    ? "Another refund is awaiting payment-provider confirmation. Wait for it to finish before approving another."
+                    : !refundContext.canReview
+                      ? "Your role does not have permission to approve refunds."
+                      : refundContext.orderStatus !== "fulfilled" && refundContext.fulfillmentStatus !== "handed_off"
+                        ? "This order has not been handed to the rider yet. Use the normal cancellation process before handoff."
+                        : "There is no remaining refundable balance for this order."}
+                </p>
+              )}
+            </Card>
+          )}
           {ticket.status !== "resolved" && ticket.status !== "closed" && <StatusButton action={statusAction} status="resolved" label="Mark as solved" />}
           {ticket.status !== "closed" && <StatusButton action={statusAction} status="closed" label="Close (no more replies)" />}
           {(ticket.status === "resolved" || ticket.status === "closed") && <StatusButton action={statusAction} status="open" label="Reopen" />}

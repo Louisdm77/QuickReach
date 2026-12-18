@@ -48,3 +48,51 @@ export function StatusButton({ action, status, label }: { action: Action; status
     </form>
   );
 }
+
+/** Case-by-case financial decision for an order already handed to the rider. */
+export function RefundReviewForm({
+  action,
+  currency,
+  remaining,
+  branchName,
+}: {
+  action: Action;
+  currency: string;
+  remaining: string;
+  branchName: string;
+}) {
+  const [state, formAction] = useActionState(action, {} as FormState);
+  return (
+    <form action={formAction} className="flex flex-col gap-3" noValidate>
+      {state.error && <Alert tone="danger">{state.error}</Alert>}
+      {state.ok && <Alert tone="success">{state.message ?? "Decision saved."}</Alert>}
+      <p className="text-sm text-fg-muted">
+        Maximum remaining refundable amount: <strong>{remaining}</strong>.
+        A decision does not change the order status.
+      </p>
+      <label className="flex flex-col gap-1 text-sm font-semibold">
+        Decision
+        <select name="decision" defaultValue="approve" className="rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2">
+          <option value="approve">Approve refund</option>
+          <option value="decline">Decline claim</option>
+        </select>
+      </label>
+      <label className="flex flex-col gap-1 text-sm font-semibold">
+        Refund amount ({currency}, major units)
+        <input name="amount" inputMode="decimal" placeholder="e.g. 2500 or 2500.00" className="rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2" />
+      </label>
+      <label className="flex flex-col gap-1 text-sm font-semibold">
+        Who bears the approved refund?
+        <select name="costBearer" defaultValue="business" className="rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2">
+          <option value="business">{branchName} (business)</option>
+          <option value="platform">Dehlivar</option>
+        </select>
+      </label>
+      <label className="flex flex-col gap-1 text-sm font-semibold">
+        Decision reason
+        <textarea name="reason" rows={3} maxLength={500} required className="rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2" placeholder="Explain the decision and why this party bears the cost." />
+      </label>
+      <SubmitButton pendingLabel="Recording decision...">Record decision</SubmitButton>
+    </form>
+  );
+}

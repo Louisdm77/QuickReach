@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getActor, getSession } from "@/modules/identity/server";
 import { replyAsAgent, saveSupportContact, setTicketStatus } from "@/modules/support/server";
+import { decidePostHandoffRefund } from "@/modules/payments/server";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, formChecked, type FormState, formText, formValues } from "../_lib/form-state";
 import { sendTextsSoon } from "../_lib/send-texts";
@@ -59,4 +60,31 @@ export async function supportContactAction(_prev: FormState, form: FormData): Pr
   revalidatePath("/ops/support");
   revalidatePath("/help");
   return { ok: true, message: "Saved. Everyone now sees these on the Help page." };
+}
+
+/** Record a case-by-case decision for a linked order after rider handoff. */
+export async function postHandoffRefundAction(reference: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await staffActor();
+  if (!actor) return { error: "Your session has expired. Sign in again." };
+  const decision = formText(form, "decision");
+  const costBearer = formText(form, "costBearer");
+  if (decision !== "approve" && decision !== "decline") return { error: "Choose approve or decline." };
+  if (costBearer !== "business" && costBearer !== "platform") return { error: "Choose who bears the refund cost." };
+  const values = formValues(form, ["amount", "reason"]);
+  try {
+    const result = await decidePostHandoffRefund(actor, reference, {
+      decision,
+      amount: values.amount ?? "",
+      costBearer,
+      reason: values.reason ?? "",
+    }, await currentRequestId());
+    revalidatePath("/ops/support");
+    revalidatePath(`/ops/support/${reference}`);
+    if (result.decision === "declined") return { ok: true, message: "Decision recorded. No refund was sent." };
+    if (result.refundStatus === "failed") return { ok: true, message: "Decision recorded, but Paystack refused the refund request. Review the payment before taking another action." };
+    if (result.refundStatus === "requested") return { ok: true, message: "Decision recorded. Paystack's response is uncertain, so the refund remains pending reconciliation. Do not retry it yet." };
+    return { ok: true, message: "Decision recorded. Refund request sent; awaiting Paystack confirmation." };
+  } catch (error) {
+    return errorToFormState(error, { operation: "post_handoff_refund", values });
+  }
 }
