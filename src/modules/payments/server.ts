@@ -62,7 +62,7 @@ export {
   type WithdrawalView,
   withdraw,
 } from "./withdrawals";
-export { MAX_SHOP_COMMISSION_BPS, saveShopCommission, shopCommissionBps } from "./fees";
+export { type CommissionShop, listShopCommissions, MAX_SHOP_COMMISSION_BPS, saveShopCommission, setShopCommission, type ShopCommission, shopCommissionBps } from "./fees";
 
 export { hasWithdrawalPin, saveWithdrawalPin } from "./withdrawal-pin";
 
