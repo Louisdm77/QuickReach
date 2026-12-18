@@ -258,6 +258,9 @@ export async function recordRefundProcessed(tx: Tx, input: { reference: string; 
       and (provider_refund_id = ${input.providerRefundId} or provider_refund_id is null)
     order by created_at limit 1 for update`;
   if (!refund) return; // already recorded
+  if (refund.amount_minor !== input.amountMinor) {
+    throw ConflictError("refund.provider_amount_mismatch", "The provider-confirmed refund amount does not match the recorded refund.");
+  }
   await tx`update finance.refunds set status = 'succeeded', completed_at = now(), provider_refund_id = coalesce(provider_refund_id, ${input.providerRefundId}) where id = ${refund.id}`;
   const refunded = intent.amount_refunded_minor + refund.amount_minor;
   await tx`select set_config('app.transition_event', ${refunded >= intent.amount_minor ? "refund_full" : "refund_partial"}, true)`;
