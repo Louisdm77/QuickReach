@@ -93,6 +93,7 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
         {moving.map((o) => (
           <OrderCard key={o.reference} order={o} showBranch={multiBranch}>
             {o.stage === "ready_for_pickup" && (canOperateBranchOrders ? <ActionButton action={collected} hidden={{ reference: o.reference }} label="Mark as collected" pendingLabel="Completing order..." /> : <p className="text-sm text-fg-muted">The assigned branch confirms collection.</p>)}
+            {o.stage === "ready_for_pickup" && o.fulfillmentMethod === "pickup" && canOperateBranchOrders && <RejectOrderForm action={reject} reference={o.reference} />}
             {o.deliveryReference && (
               <Link className="text-sm font-semibold text-primary" href={`/business/${business.slug}/deliveries/${o.deliveryReference}`}>
                 See the delivery and the rider →
