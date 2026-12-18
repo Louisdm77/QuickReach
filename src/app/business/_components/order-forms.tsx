@@ -41,7 +41,7 @@ export function RejectOrderForm({ action, reference }: { action: Action; referen
         <input type="hidden" name="reference" value={reference} />
         {state.error && <Alert tone="danger">{state.error}</Alert>}
         <Field
-          label="Why? (the customer sees this)"
+          label="Reason for cancellation (the customer sees this)"
           name="reason"
           required
           placeholder="For example: out of stock"
