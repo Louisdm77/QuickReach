@@ -6,6 +6,8 @@ import { Alert, BusinessBadge, Card } from "@/ui";
 import { reviewBusinessAction } from "../actions";
 import { chooseTab, CountTabs } from "../_components/queue-tabs";
 import { ReviewForm } from "../_components/review-form";
+import { ListSearch, PauseForm } from "../_components/pause-form";
+import { setBusinessPausedAction } from "../pause-actions";
 
 export const metadata: Metadata = { title: "Businesses" };
 
@@ -14,16 +16,22 @@ const dateTime = new Intl.DateTimeFormat("en-NG", { dateStyle: "medium", timeSty
 export default async function OpsBusinessesPage({ searchParams }: PageProps<"/ops/businesses">) {
   const actor = await getActor();
   if (!actor) return null;
-  const picked = (await searchParams).view;
+  const params = await searchParams;
+  const picked = params.view;
+  const q = typeof params.q === "string" ? params.q.trim() : "";
 
   let lists;
   try {
-    const [pending, reviewed] = await Promise.all([listBusinessApplications(actor, "pending_verification"), listBusinessApplications(actor, "reviewed")]);
-    lists = { pending, reviewed };
+    const [pending, reviewed, paused] = await Promise.all([
+      listBusinessApplications(actor, "pending_verification", q),
+      listBusinessApplications(actor, "reviewed", q),
+      listBusinessApplications(actor, "paused", q),
+    ]);
+    lists = { pending, reviewed, paused };
   } catch {
     return <Alert tone="info">Your role doesn&apos;t include checking businesses.</Alert>;
   }
-  const view = chooseTab(picked, { pending: lists.pending.length, reviewed: lists.reviewed.length }, ["pending", "reviewed"] as const);
+  const view = chooseTab(picked, { pending: lists.pending.length, reviewed: lists.reviewed.length, paused: lists.paused.length }, ["pending", "reviewed", "paused"] as const);
   const applications = lists[view];
 
   return (
@@ -37,12 +45,14 @@ export default async function OpsBusinessesPage({ searchParams }: PageProps<"/op
           tabs={[
             { key: "pending", label: "Not verified yet", count: lists.pending.length },
             { key: "reviewed", label: "Recently checked", count: lists.reviewed.length },
+            { key: "paused", label: "Paused", count: lists.paused.length },
           ]}
         />
+        <ListSearch base="/ops/businesses" view={view} q={q} placeholder="Find a business: name, owner or email" />
       </div>
 
       {applications.length === 0 && (
-        <p className="text-sm text-fg-muted">{view === "pending" ? "Every business is checked." : "No businesses checked yet."}</p>
+        <p className="text-sm text-fg-muted">{q ? `No businesses match "${q}" here.` : view === "pending" ? "Every business is checked." : view === "paused" ? "No businesses are paused." : "No businesses checked yet."}</p>
       )}
 
       <ul className="flex flex-col gap-4">
@@ -109,6 +119,18 @@ export default async function OpsBusinessesPage({ searchParams }: PageProps<"/op
 
               {a.reviewNote && <p className="text-sm"><span className="text-fg-muted">Note: </span>{a.reviewNote}</p>}
               {a.status === "pending_verification" && <ReviewForm action={reviewBusinessAction.bind(null, a.id)} approveLabel="Verify" rejectLabel="Block" notePlaceholder="Required if blocking: the reason (the business will see it)." />}
+              {(a.status === "active" || a.status === "suspended") && (
+                <PauseForm
+                  action={setBusinessPausedAction.bind(null, a.id, a.status === "active")}
+                  paused={a.status === "suspended"}
+                  what="business"
+                  effect={
+                    a.status === "active"
+                      ? "Customers can't see the shop and it can't request new deliveries. Orders already placed can be finished, and it can still withdraw its balance."
+                      : "Customers can see the shop and order again."
+                  }
+                />
+              )}
             </Card>
           </li>
         ))}

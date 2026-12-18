@@ -414,12 +414,14 @@ export type BusinessApplication = {
   branches: { name: string; line1: string; area: string | null; landmark: string | null; city: string; latitude: number; longitude: number }[];
 };
 
-export async function listBusinessApplications(actor: Actor, status: "pending_verification" | "reviewed"): Promise<BusinessApplication[]> {
+export async function listBusinessApplications(actor: Actor, status: "pending_verification" | "reviewed" | "paused", search?: string | null): Promise<BusinessApplication[]> {
   const scope = platformCityScope(actor, "platform.vendors.verify");
   if (scope === "none") throw ForbiddenError("organization.review_forbidden");
   const all = scope === "all";
   const cities = all ? [] : scope;
   const sql = db();
+  const q = search?.trim().slice(0, 80) || null;
+  const like = q ? `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
 
   const rows = await sql<Omit<BusinessApplication, "branches">[]>`
     select o.id, o.display_name as name, o.slug::text as slug, o.status, t.name as "vendorTypeName",
@@ -431,7 +433,8 @@ export async function listBusinessApplications(actor: Actor, status: "pending_ve
     join org.vendor_types t on t.code = v.vendor_type_code
     join identity.users u on u.id = o.created_by
     where o.is_demo = false
-      and ${status === "pending_verification" ? sql`o.status = 'pending_verification'` : sql`o.status in ('active', 'rejected') and o.reviewed_at is not null`}
+      and ${status === "pending_verification" ? sql`o.status = 'pending_verification'` : status === "paused" ? sql`o.status = 'suspended'` : sql`o.status in ('active', 'rejected') and o.reviewed_at is not null`}
+      and (${q}::text is null or o.display_name ilike ${like} or o.slug::text ilike ${like} or u.email::text ilike ${like} or u.display_name ilike ${like})
       and (${all} or exists (select 1 from org.vendor_branches b where b.organization_id = o.id and b.city_id = any(${sql.array(cities)}::uuid[])))
     order by ${status === "pending_verification" ? sql`o.created_at asc` : sql`o.reviewed_at desc`}
     limit 100`;

@@ -139,4 +139,53 @@ describe.skipIf(!url)("business and rider onboarding (database)", () => {
     const [avail] = await sql`select state from fleet.driver_availability where driver_id = ${app!.id}`;
     expect(avail?.state).toBe("offline");
   });
+  it("pauses and resumes a business, only by permitted staff, with a reason", async () => {
+    const lagosManager = staff("ops_manager", [lagosId]);
+    const manager = staff("ops_manager", [ibadanId]);
+    await expect(orgs.setBusinessPaused(lagosManager, orgId, true, "Complaints under review", "req")).rejects.toThrow(AppError);
+    await expect(orgs.setBusinessPaused(staff("support_agent", null), orgId, true, "Complaints under review", "req")).rejects.toThrow(AppError);
+    await expect(orgs.setBusinessPaused(manager, orgId, true, "", "req")).rejects.toThrow(/reason/);
+    await expect(orgs.setBusinessPaused(manager, orgId, false, "Not paused yet", "req")).rejects.toThrow(/isn't paused/);
+    await orgs.setBusinessPaused(manager, orgId, true, "Complaints under review", "req");
+    expect((await sql<{ status: string }[]>`select status from org.organizations where id = ${orgId}`)[0]?.status).toBe("suspended");
+    expect((await orgs.listBusinessApplications(manager, "paused", "iya bisi")).map((a) => a.id)).toContain(orgId);
+    expect((await orgs.listBusinessApplications(manager, "reviewed")).map((a) => a.id)).not.toContain(orgId);
+    await expect(orgs.setBusinessPaused(manager, orgId, true, "Again", "req")).rejects.toThrow(/already paused/);
+    await orgs.setBusinessPaused(manager, orgId, false, "Complaints resolved", "req");
+    expect((await sql<{ status: string }[]>`select status from org.organizations where id = ${orgId}`)[0]?.status).toBe("active");
+    const audits = await sql<{ action: string; reason: string }[]>`
+      select action, reason from platform.audit_log where resource_id = ${orgId} and action in ('organization.paused', 'organization.resumed') order by occurred_at`;
+    expect(audits).toEqual([{ action: "organization.paused", reason: "Complaints under review" }, { action: "organization.resumed", reason: "Complaints resolved" }]);
+    const [personal] = await sql<{ id: string }[]>`select id from org.organizations where slug = 'personal-sends'`;
+    if (personal) await expect(orgs.setBusinessPaused(staff("super_admin", null), personal.id, true, "Should not work", "req")).rejects.toThrow(/can't be paused/);
+  });
+
+  it("pauses a rider (offline, no jobs) and resumes them; never during a delivery", async () => {
+    const profile = await fleet.getMyRiderProfile(riderUserId);
+    const driverId = profile!.id;
+    const manager = staff("ops_manager", [ibadanId]);
+    await sql`update fleet.driver_availability set state = 'online' where driver_id = ${driverId}`;
+    await expect(fleet.setRiderPaused(staff("ops_manager", [lagosId]), driverId, true, "Complaints under review", "req")).rejects.toThrow(AppError);
+    await expect(fleet.setRiderPaused(staff("ops_agent", null), driverId, true, "Complaints under review", "req")).rejects.toThrow(AppError);
+    await expect(fleet.setRiderPaused({ ...manager, mfaVerifiedAt: null }, driverId, true, "Complaints under review", "req")).rejects.toThrow(/authenticator/);
+    // On a delivery: refused.
+    const [busy] = await sql<{ id: string; reference: string }[]>`
+      select id, reference from logistics.deliveries where status = 'assigned' limit 1`;
+    if (busy) {
+      const [before] = await sql<{ driver: string | null }[]>`select assigned_driver_id as driver from logistics.deliveries where id = ${busy.id}`;
+      await sql`update logistics.deliveries set assigned_driver_id = ${driverId} where id = ${busy.id}`;
+      await expect(fleet.setRiderPaused(manager, driverId, true, "Complaints under review", "req")).rejects.toThrow(/on delivery/);
+      await sql`update logistics.deliveries set assigned_driver_id = ${before!.driver} where id = ${busy.id}`;
+    }
+    await fleet.setRiderPaused(manager, driverId, true, "Complaints under review", "req");
+    const [after] = await sql<{ status: string; state: string }[]>`
+      select d.status, a.state from fleet.drivers d join fleet.driver_availability a on a.driver_id = d.id where d.id = ${driverId}`;
+    expect(after).toEqual({ status: "suspended", state: "offline" });
+    expect((await fleet.listRiderApplications(manager, "paused", "kunle")).map((r) => r.id)).toContain(driverId);
+    expect((await fleet.listRiderApplications(manager, "paused", plate.toLowerCase())).map((r) => r.id)).toContain(driverId);
+    await fleet.setRiderPaused(manager, driverId, false, "Complaints resolved", "req");
+    expect((await fleet.getMyRiderProfile(riderUserId))?.status).toBe("active");
+    const [audit] = await sql<{ reason: string }[]>`select reason from platform.audit_log where resource_id = ${driverId} and action = 'rider.paused'`;
+    expect(audit?.reason).toBe("Complaints under review");
+  });
 });

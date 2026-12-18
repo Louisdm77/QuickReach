@@ -14,3 +14,4 @@ export {
   updateBranchLocation,
   updateBusinessDetails,
 } from "./service";
+export { setBusinessPaused } from "./pause";

@@ -117,11 +117,15 @@ export type RiderApplication = {
   photoUrl: string | null;
 };
 
-export async function listRiderApplications(actor: Actor, status: "pending_verification" | "reviewed"): Promise<RiderApplication[]> {
+export async function listRiderApplications(actor: Actor, status: "pending_verification" | "reviewed" | "paused", search?: string | null): Promise<RiderApplication[]> {
   const scope = platformCityScope(actor, "platform.drivers.verify");
   if (scope === "none") throw ForbiddenError("rider.review_forbidden");
   const all = scope === "all";
   const sql = db();
+  const q = search?.trim().slice(0, 80) || null;
+  const like = q ? `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
+  const digits = q ? q.replace(/[\s()+-]/g, "").replace(/^(234|0)/, "") : "";
+  const phoneLike = /^\d{4,}$/.test(digits) ? `%${digits}%` : null;
   const rows = await sql<(Omit<RiderApplication, "photoUrl"> & { photo_path: string | null })[]>`
     select d.id, d.status, u.display_name as name, u.email::text as email, d.contact_phone_e164 as phone,
            d.profile_photo_path as photo_path, c.name as city, c.id as "cityId", v.type as "vehicleType", v.plate_number::text as "plateNumber",
@@ -133,7 +137,8 @@ export async function listRiderApplications(actor: Actor, status: "pending_verif
     left join fleet.driver_vehicles dv on dv.driver_id = d.id and dv.ended_at is null
     left join fleet.vehicles v on v.id = dv.vehicle_id
     where d.is_demo = false
-      and ${status === "pending_verification" ? sql`d.status = 'pending_verification'` : sql`d.status in ('active', 'rejected') and d.reviewed_at is not null`}
+      and ${status === "pending_verification" ? sql`d.status = 'pending_verification'` : status === "paused" ? sql`d.status = 'suspended'` : sql`d.status in ('active', 'rejected') and d.reviewed_at is not null`}
+      and (${q}::text is null or u.display_name ilike ${like} or u.email::text ilike ${like} or d.contact_phone_e164 like ${phoneLike} or v.plate_number::text ilike ${like})
       and (${all} or d.home_city_id = any(${sql.array(all ? [] : scope)}::uuid[]))
     order by ${status === "pending_verification" ? sql`d.submitted_at asc` : sql`d.reviewed_at desc`}
     limit 100`;
