@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { getActor } from "@/modules/identity/server";
 import { listDeliveriesForOps, type OpsDelivery } from "@/modules/logistics/server";
 import { formatPhoneNational } from "@/platform/phone";
@@ -42,6 +43,6 @@ function Incident({ d }: { d: OpsDelivery }) {
     <div className="flex flex-col gap-3 border-t border-border p-4 text-sm"><div className="grid gap-3 sm:grid-cols-2">
       <p><span className="text-fg-muted">Customer</span><br /><strong>{d.recipientName}, {formatPhoneNational(d.recipientPhone)}</strong></p>
       <p><span className="text-fg-muted">Rider</span><br /><strong>{d.riderName || "Not assigned"}{d.riderPhone ? ", " + formatPhoneNational(d.riderPhone) : ""}</strong></p>
-    </div><DeliveryHelp reference={d.reference} canCancel={["pending", "searching_for_driver", "assigned", "at_pickup"].includes(d.status)} canRelease={d.status === "assigned" || d.status === "at_pickup"} canUnlock={d.codesLocked} /></div>
+    </div><Link href={`/ops/lookup/${d.reference}`} className="font-semibold text-primary">Full details and history →</Link><DeliveryHelp reference={d.reference} canCancel={["pending", "searching_for_driver", "assigned", "at_pickup"].includes(d.status)} canRelease={d.status === "assigned" || d.status === "at_pickup"} canUnlock={d.codesLocked} /></div>
   </details></li>;
 }

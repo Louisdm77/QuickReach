@@ -86,21 +86,31 @@ function List({ title, items, highlight = false }: { title: string; items: OpsOr
       <h2 className={`text-sm font-semibold uppercase tracking-wide ${highlight ? "text-danger" : "text-fg-muted"}`}>{title}</h2>
       <ul className="flex flex-col gap-2">
         {items.map((o) => (
-          <li key={o.reference} className={`flex flex-col gap-1 rounded-[var(--radius-lg)] border bg-bg p-4 text-sm ${highlight ? "border-danger/40" : "border-border"}`}>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <Link href={`/ops/lookup/${o.reference}`} className="font-mono font-semibold text-primary">{o.reference}</Link>
-              <span className="font-bold tabular-nums">{format(fromDto(o.total))}</span>
-            </div>
-            <p>
-              <span className="font-semibold">{o.shop}</span> · {o.branch}, {o.city} · {o.fulfillmentMethod === "pickup" ? "Collection" : "Delivery"} · for {o.customer}
-            </p>
-            <p className="text-fg-muted">
-              {STATUS[o.status] ?? o.status} · {PAYMENT[o.payment]} · placed {time.format(o.placedAt)}
-              {o.acceptBy ? ` · shop must accept by ${clock.format(o.acceptBy)}` : ""}
-            </p>
-            {o.cancelReason && <p className="text-fg-muted">Reason: {o.cancelReason}</p>}
-            {o.needsAttention && <p className="font-semibold text-danger">{o.needsAttention}</p>}
-            {o.overdue && <CancelOverdueOrderForm reference={o.reference} />}
+          <li key={o.reference} className={`flex flex-col rounded-[var(--radius-lg)] border bg-bg text-sm ${highlight ? "border-danger/40" : "border-border"}`}>
+            <Link
+              href={`/ops/lookup/${o.reference}`}
+              className="flex flex-col gap-1 rounded-[var(--radius-lg)] p-4 transition-colors hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              <span className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="font-mono font-semibold">{o.reference}</span>
+                <span className="font-bold tabular-nums">{format(fromDto(o.total))}</span>
+              </span>
+              <span>
+                <span className="font-semibold">{o.shop}</span> · {o.branch}, {o.city} · {o.fulfillmentMethod === "pickup" ? "Collection" : "Delivery"} · for {o.customer}
+              </span>
+              <span className="text-fg-muted">
+                {STATUS[o.status] ?? o.status} · {PAYMENT[o.payment]} · placed {time.format(o.placedAt)}
+                {o.acceptBy ? ` · shop must accept by ${clock.format(o.acceptBy)}` : ""}
+              </span>
+              {o.cancelReason && <span className="text-fg-muted">Reason: {o.cancelReason}</span>}
+              {o.needsAttention && <span className="font-semibold text-danger">{o.needsAttention}</span>}
+              <span className="text-xs font-semibold text-primary">View details →</span>
+            </Link>
+            {o.overdue && (
+              <div className="border-t border-border px-4 pb-4">
+                <CancelOverdueOrderForm reference={o.reference} />
+              </div>
+            )}
           </li>
         ))}
       </ul>
