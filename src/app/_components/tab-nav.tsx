@@ -57,14 +57,14 @@ function useActiveTab(tabs: Tab[]) {
 export function TabNav({ tabs, label, hideOnPhone = false }: { tabs: Tab[]; label: string; hideOnPhone?: boolean }) {
   const items = useActiveTab(tabs);
   return (
-    <nav aria-label={label} className={`-mb-px gap-1 overflow-x-auto ${hideOnPhone ? "hidden lg:flex" : "flex"}`}>
+    <nav aria-label={label} className={`-mb-px flex gap-1 overflow-x-auto overscroll-x-contain whitespace-nowrap ${hideOnPhone ? "hidden lg:flex" : "flex"}`}>
       {items.map(({ tab: t, active, onClick }) => (
         <Link
           onClick={onClick}
           key={t.href}
           href={t.href as Route}
           aria-current={active ? "page" : undefined}
-          className={`whitespace-nowrap border-b-[3px] px-3 py-3 text-sm font-bold ${active ? "border-primary text-primary" : "border-transparent text-fg-muted hover:text-fg"}`}
+          className={`shrink-0 whitespace-nowrap border-b-[3px] px-3 py-3 text-sm font-bold ${active ? "border-primary text-primary" : "border-transparent text-fg-muted hover:text-fg"}`}
         >
           <span className="inline-flex items-center gap-1.5">
             {t.label}
