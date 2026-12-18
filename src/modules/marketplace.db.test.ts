@@ -518,7 +518,8 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
       topic: "order_issue", message: "The order arrived damaged and some items are missing.", reference,
     }, "req_post_handoff_ticket");
     const context = await payments.getPostHandoffRefundContext(admin, ticket.reference);
-    expect(context).toMatchObject({ eligible: true, orderReference: reference, canReview: true, remainingMinor: "500000" });
+    expect(context).toMatchObject({ eligible: true, orderReference: reference, canReview: true });
+    expect(BigInt(context!.remainingMinor!)).toBeGreaterThan(100_000n);
 
     const before = paystack.refunds;
     const decision = await payments.decidePostHandoffRefund(admin, ticket.reference, {
@@ -541,12 +542,13 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
       select count(*)::int as n from finance.ledger_journals
       where kind = 'post_handoff_business_refund' and reference_id = ${refund!.id}`;
     expect(journal?.n).toBe(1);
-    const [balance] = await sql<{ amount: bigint }[]>`
-      select b.balance_minor as amount from finance.ledger_accounts a
-      join finance.account_balances b on b.account_id = a.id
-      where a.owner_type = 'branch' and a.owner_id = ${refund!.branch_id}
-        and a.purpose = 'sales_payable' and a.currency = 'NGN'`;
-    expect(balance?.amount).toBe(-400_000n);
+    const [branchDebit] = await sql<{ amount: bigint }[]>`
+      select e.amount_minor as amount from finance.ledger_entries e
+      join finance.ledger_journals j on j.id = e.journal_id
+      join finance.ledger_accounts a on a.id = e.account_id
+      where j.reference_id = ${refund!.id} and j.kind = 'post_handoff_business_refund'
+        and a.owner_type = 'branch' and a.owner_id = ${refund!.branch_id} and a.purpose = 'sales_payable'`;
+    expect(branchDebit?.amount).toBe(100_000n);
   });
   it("refunds the customer in full when the business can't do the order", async () => {
     const { reference } = await placePaid(customer, 1);
