@@ -1,13 +1,12 @@
 import "server-only";
 import { type Actor, authorize, platformCityScope } from "@/modules/access";
-import { createRefund, PaystackError } from "@/platform/paystack";
 import { db, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { queuePush } from "@/modules/notifications/server";
 import { ConflictError, NotFoundError, ValidationError } from "@/platform/errors";
 import { logger } from "@/platform/logging";
 import { format, money, parseMajor, type CurrencyCode } from "@/platform/money";
-import { markRefundFailed, markRefundSent } from "./intents";
+import { sendRefundToProvider } from "./refund-provider";
 
 const log = logger.child({ module: "post-handoff-refund-review" });
 
@@ -215,27 +214,18 @@ export async function decidePostHandoffRefund(
   }
   let refundStatus: "processing" | "requested" | "failed";
   let customerMessage: string;
-  try {
-    const provider = await createRefund({
-      reference: prepared.providerReference!,
-      amountMinor: prepared.amountMinor!,
-      merchantNote: `Dehlivar support review: ${prepared.merchantReason.slice(0, 80)}`,
-    });
-    await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, (tx) => markRefundSent(tx, prepared.refundId!, String(provider.id)));
+  // Sent like every other refund: our own reference per attempt, and only a clear refusal counts as failed.
+  const outcome = await sendRefundToProvider(prepared.refundId!, requestId, `Dehlivar support review: ${prepared.merchantReason.slice(0, 80)}`);
+  if (outcome === "sent") {
     refundStatus = "processing";
     customerMessage = `We reviewed your order issue and approved a refund of ${format(money(prepared.amountMinor!, prepared.currency as CurrencyCode))}. The payment provider is processing it; we will update you when it is confirmed.`;
-  } catch (error) {
-    log.error({ err: error, refundId: prepared.refundId }, "approved post-handoff refund request failed");
-    if (error instanceof PaystackError && error.refused) {
-      await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, (tx) => markRefundFailed(tx, prepared.refundId!));
-      refundStatus = "failed";
-      customerMessage = "We approved your refund, but the payment provider rejected the request. Our support team is reviewing the payment before taking another step.";
-    } else {
-      // A timeout or server error may mean Paystack accepted the request. Leave it pending
-      // for webhook reconciliation; retrying blindly could refund the customer twice.
-      refundStatus = "requested";
-      customerMessage = "We approved your refund. The payment provider did not confirm the request yet, so we are checking its status before retrying. You do not need to submit another request.";
-    }
+  } else if (outcome === "failed") {
+    refundStatus = "failed";
+    customerMessage = "We approved your refund, but the payment provider rejected the request. Our support team is reviewing the payment before taking another step.";
+  } else {
+    // A timeout or server error may mean Paystack accepted the request: it is checked with Paystack, never retried blindly.
+    refundStatus = "requested";
+    customerMessage = "We approved your refund. The payment provider did not confirm the request yet, so we are checking its status before retrying. You do not need to submit another request.";
   }
   try {
     await notifyRefundDecision(actor.userId, requestId, prepared.ticketId, prepared.ticketReference, prepared.requesterUserId, customerMessage);

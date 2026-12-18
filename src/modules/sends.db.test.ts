@@ -8,28 +8,58 @@ import type { Actor } from "@/modules/access";
  */
 const url = process.env.TEST_DATABASE_URL;
 const SECRET = "sk_test_quickreach_sends_test";
-const paystack = { refunds: 0, refuseRefunds: false, refundAnswer: "ok" as "ok" | "timeout" | "server_error" };
+type FakeRefund = { id: number; reference: string | null; transaction: string; amount: number; status: string };
+const paystack = {
+  refunds: 0,
+  refuseRefunds: false,
+  /** "timeout"/"server_error": the request gets no clear answer. With createdAnyway, Paystack still made the refund. */
+  refundAnswer: "ok" as "ok" | "timeout" | "server_error",
+  createdAnyway: false,
+  store: [] as FakeRefund[],
+  /** Paystack transaction id -> transaction reference, filled when a charge is paid. */
+  txRef: new Map<string, string>(),
+};
 const txId = () => Date.now() * 1000 + Math.floor(Math.random() * 1000);
 const fakeFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-  const u = String(input);
+  const u = new URL(String(input));
   const json = (data: unknown) => new Response(JSON.stringify({ status: true, message: "ok", data }), { status: 200 });
-  if (u.endsWith("/transaction/initialize")) {
+  if (u.pathname.endsWith("/transaction/initialize")) {
     const body = JSON.parse(String(init?.body)) as { reference: string };
     return json({ authorization_url: `https://checkout.paystack.com/${body.reference}` });
   }
-  if (u.endsWith("/refund")) {
+  if (u.pathname === "/refund" && init?.method === "POST") {
     if (paystack.refuseRefunds) return new Response(JSON.stringify({ status: false, message: "Refund could not be processed" }), { status: 400 });
-    if (paystack.refundAnswer === "timeout") throw new TypeError("fetch failed: The operation was aborted due to timeout");
-    if (paystack.refundAnswer === "server_error") return new Response(JSON.stringify({ status: false, message: "Something went wrong" }), { status: 502 });
+    const body = JSON.parse(String(init.body)) as { transaction: string; amount: string; reference?: string };
+    const made: FakeRefund = { id: txId(), reference: body.reference ?? null, transaction: body.transaction, amount: Number(body.amount), status: "pending" };
+    if (paystack.refundAnswer !== "ok") {
+      if (paystack.createdAnyway) paystack.store.push(made);
+      if (paystack.refundAnswer === "timeout") throw new TypeError("fetch failed: The operation was aborted due to timeout");
+      return new Response(JSON.stringify({ status: false, message: "Something went wrong" }), { status: 502 });
+    }
     paystack.refunds++;
-    return json({ id: txId(), status: "pending" });
+    paystack.store.push(made);
+    return json({ id: made.id, status: made.status });
+  }
+  if (u.pathname === "/refund" && (init?.method ?? "GET") === "GET") {
+    const ref = u.searchParams.get("reference");
+    const tx = u.searchParams.get("transaction");
+    const txReference = tx ? paystack.txRef.get(tx) : null;
+    return json(paystack.store.filter((r) => (ref ? r.reference === ref : txReference ? r.transaction === txReference : false)));
+  }
+  const one = /^\/refund\/(\d+)$/.exec(u.pathname);
+  if (one) {
+    const found = paystack.store.find((r) => String(r.id) === one[1]);
+    return found ? json(found) : new Response(JSON.stringify({ status: false, message: "Refund not found" }), { status: 404 });
   }
   return new Response("not found", { status: 404 });
 });
+/** What Paystack holds for one payment (latest first). */
+const paystackRefundsFor = (paymentReference: string) => paystack.store.filter((r) => r.transaction === paymentReference).reverse();
 const sign = (body: string) => createHmac("sha512", SECRET).update(body).digest("hex");
 
 describe.skipIf(!url)("sending a package (database)", () => {
   let logistics: typeof import("@/modules/logistics/server");
+  let payments: typeof import("@/modules/payments/server");
   let sql: import("@/platform/db").Sql;
   let sender: Actor;
   let ibadanId = "";
@@ -69,7 +99,9 @@ describe.skipIf(!url)("sending a package (database)", () => {
     const [intent] = await sql<{ ref: string; amount: bigint }[]>`
       select i.provider_reference as ref, i.amount_minor as amount from finance.payment_intents i
       join logistics.deliveries d on d.id = i.delivery_id where d.reference = ${reference} order by i.created_at desc limit 1`;
-    const body = JSON.stringify({ event: "charge.success", data: { id: txId(), reference: intent!.ref, amount: Number(intent!.amount), currency: "NGN", fees: 1500, paid_at: new Date().toISOString() } });
+    const chargeId = txId();
+    paystack.txRef.set(String(chargeId), intent!.ref);
+    const body = JSON.stringify({ event: "charge.success", data: { id: chargeId, reference: intent!.ref, amount: Number(intent!.amount), currency: "NGN", fees: 1500, paid_at: new Date().toISOString() } });
     expect((await logistics.handlePaystackWebhook(body, sign(body), "req")).status).toBe(200);
     return intent!;
   };
@@ -84,6 +116,7 @@ describe.skipIf(!url)("sending a package (database)", () => {
     vi.stubEnv("PAYSTACK_PUBLIC_KEY", "pk_test_quickreach_sends_test");
     vi.stubGlobal("fetch", fakeFetch);
     logistics = await import("@/modules/logistics/server");
+    payments = await import("@/modules/payments/server");
     sql = (await import("@/platform/db")).db();
     const seeded = await sql`select 1 from org.organizations where slug = 'amala-spot'`;
     if (seeded.length === 0) await sql`select tests.seed()`;
@@ -290,98 +323,118 @@ describe.skipIf(!url)("sending a package (database)", () => {
     expect(unbalanced!.n).toBe(0);
   });
 
-  it("never treats a timeout or Paystack server error as a failed refund, so it can't be retried twice", async () => {
-    const payments = await import("@/modules/payments/server");
+  const cancelPaidSend = async () => {
+    const quote = await logistics.quotePersonalDelivery(sender, send(), "req");
+    const { reference } = await logistics.createPersonalDelivery(sender, quote.quoteId, send(), "req");
+    const intent = await pay(reference);
+    await logistics.cancelMySend(sender, reference, "req");
+    const refundRow = async () => (await sql<{ id: string; status: string; provider_status: string | null; attempts: number; provider_reference: string | null; failure_reason: string | null }[]>`
+      select r.id, r.status, r.provider_status, r.attempts, r.provider_reference, r.failure_reason
+      from finance.refunds r join finance.payment_intents i on i.id = r.payment_intent_id where i.provider_reference = ${intent.ref}`)[0]!;
+    return { reference, intent, refundRow };
+  };
+  const withPaystack = async <T,>(settings: Partial<Pick<typeof paystack, "refuseRefunds" | "refundAnswer" | "createdAnyway">>, run: () => Promise<T>): Promise<T> => {
+    Object.assign(paystack, settings);
+    try {
+      return await run();
+    } finally {
+      Object.assign(paystack, { refuseRefunds: false, refundAnswer: "ok", createdAnyway: false });
+    }
+  };
+  const ageAttempt = (refundId: string, minutes: number) =>
+    sql`update finance.refunds set last_attempt_at = now() - make_interval(mins => ${minutes}), provider_checked_at = null where id = ${refundId}`;
+
+  it("sends every refund with our own reference and records Paystack's id", async () => {
+    const { intent, refundRow } = await cancelPaidSend();
+    const row = await refundRow();
+    expect(row).toMatchObject({ status: "processing", provider_status: "pending", attempts: 1 });
+    expect(row.provider_reference).toBe(`rf_${row.id.replaceAll("-", "")}_1`);
+    expect(paystackRefundsFor(intent.ref)[0]!.reference).toBe(row.provider_reference);
+  });
+
+  it("finds a refund Paystack created despite no clear answer, and never lets it be retried", async () => {
     for (const answer of ["timeout", "server_error"] as const) {
-      const quote = await logistics.quotePersonalDelivery(sender, send(), "req");
-      const { reference } = await logistics.createPersonalDelivery(sender, quote.quoteId, send(), "req");
-      const intent = await pay(reference);
-      paystack.refundAnswer = answer;
-      try {
-        await logistics.cancelMySend(sender, reference, "req"); // the refund request gets no clear answer
-      } finally {
-        paystack.refundAnswer = "ok";
-      }
-      const [row] = await sql<{ id: string; status: string }[]>`
-        select r.id, r.status from finance.refunds r join finance.payment_intents i on i.id = r.payment_intent_id where i.provider_reference = ${intent.ref}`;
-      expect(row!.status).toBe("requested"); // may still go through at Paystack: not "failed"
+      const { reference, intent, refundRow } = await withPaystack({ refundAnswer: answer, createdAnyway: true }, cancelPaidSend);
+      const row = await refundRow();
+      expect(row).toMatchObject({ status: "requested", provider_status: "unconfirmed" }); // may still go through: not failed
       expect((await payments.listFailedRefunds(admin)).map((r) => r.forReference)).not.toContain(reference);
-      await expect(logistics.retryRefund(admin, row!.id, "req")).rejects.toThrow(/nothing to retry/);
-      expect((await logistics.getMySend(sender, reference)).payment.status).toBe("refund_pending");
-      // Paystack's webhook later settles it as usual.
-      const done = JSON.stringify({ event: "refund.processed", data: { id: txId(), transaction_reference: intent.ref, amount: Number(intent.amount) } });
-      expect((await logistics.handlePaystackWebhook(done, sign(done), "req")).status).toBe(200);
+      await expect(payments.retryFailedRefund(admin, row.id, "Customer chased", "req")).rejects.toThrow(/nothing to retry/);
+      // The scheduled check (or an admin's "Check with Paystack") finds it by our reference.
+      await ageAttempt(row.id, 15);
+      expect(await payments.reconcileStaleRefunds("req", 50)).toBeGreaterThan(0);
+      expect(await refundRow()).toMatchObject({ status: "processing", provider_status: "pending" });
+      expect((await payments.listRefundsAwaitingConfirmation(admin)).map((r) => r.forReference)).toContain(reference);
+      // Paystack finishes it: recorded exactly once, ledger included.
+      paystackRefundsFor(intent.ref)[0]!.status = "processed";
+      const result = await payments.checkRefundWithProvider(admin, row.id, "req");
+      expect(result).toMatchObject({ status: "succeeded", providerStatus: "processed" });
       expect((await logistics.getMySend(sender, reference)).payment.status).toBe("refunded");
+      const done = JSON.stringify({ event: "refund.processed", data: { id: paystackRefundsFor(intent.ref)[0]!.id, transaction_reference: intent.ref, amount: Number(intent.amount) } });
+      expect((await logistics.handlePaystackWebhook(done, sign(done), "req")).status).toBe(200); // the webhook arriving later changes nothing
+      expect(paystackRefundsFor(intent.ref)).toHaveLength(1); // only ever one refund at Paystack
     }
+    await expect(payments.checkRefundWithProvider(sender, (await sql<{ id: string }[]>`select id from finance.refunds limit 1`)[0]!.id, "req")).rejects.toThrow();
   });
 
-  it("reports an unclear answer to an admin retry without marking it failed again", async () => {
-    const quote = await logistics.quotePersonalDelivery(sender, send(), "req");
-    const { reference } = await logistics.createPersonalDelivery(sender, quote.quoteId, send(), "req");
-    const intent = await pay(reference);
-    paystack.refuseRefunds = true; // a clear refusal: failed, retryable
-    try {
-      await logistics.cancelMySend(sender, reference, "req");
-    } finally {
-      paystack.refuseRefunds = false;
-    }
-    const [row] = await sql<{ id: string; status: string }[]>`
-      select r.id, r.status from finance.refunds r join finance.payment_intents i on i.id = r.payment_intent_id where i.provider_reference = ${intent.ref}`;
-    expect(row!.status).toBe("failed");
-    paystack.refundAnswer = "timeout";
-    try {
-      expect(await logistics.retryRefund(admin, row!.id, "req")).toBe("unconfirmed");
-    } finally {
-      paystack.refundAnswer = "ok";
-    }
-    const [after] = await sql<{ status: string }[]>`select status from finance.refunds where id = ${row!.id}`;
-    expect(after!.status).toBe("requested");
-    await expect(logistics.retryRefund(admin, row!.id, "req")).rejects.toThrow(/nothing to retry/); // no second attempt
+  it("marks a refund failed only when Paystack has no record of it after the grace period, then retries it with a reason", async () => {
+    const { reference, intent, refundRow } = await withPaystack({ refundAnswer: "timeout", createdAnyway: false }, cancelPaidSend);
+    const row = await refundRow();
+    await ageAttempt(row.id, 15); // too soon to conclude anything
+    await payments.reconcileStaleRefunds("req", 50);
+    expect((await refundRow()).status).toBe("requested");
+    await ageAttempt(row.id, payments.UNCONFIRMED_GRACE_MINUTES + 5);
+    await payments.reconcileStaleRefunds("req", 50);
+    const failed = await refundRow();
+    expect(failed).toMatchObject({ status: "failed", provider_status: "not_found" });
+    expect(failed.failure_reason).toMatch(/no record/);
+    const listed = (await payments.listFailedRefunds(admin)).find((r) => r.id === row.id);
+    expect(listed).toMatchObject({ forReference: reference, paymentReference: intent.ref, attempts: 1, providerStatus: "not_found" });
+
+    await expect(payments.retryFailedRefund(admin, row.id, "", "req")).rejects.toThrow(/Say why/); // a reason is required
+    await expect(payments.retryFailedRefund(sender, row.id, "Please", "req")).rejects.toThrow();
+    await expect(payments.retryFailedRefund({ ...admin, mfaVerifiedAt: null }, row.id, "Retrying", "req")).rejects.toThrow(); // fresh two-step sign-in
+    expect(await payments.retryFailedRefund(admin, row.id, "Paystack never got it", "req")).toBe("sent");
+    const retried = await refundRow();
+    expect(retried).toMatchObject({ status: "processing", attempts: 2 });
+    expect(retried.provider_reference).toBe(`rf_${row.id.replaceAll("-", "")}_2`); // a fresh reference per attempt
+    const [audit] = await sql<{ actor_id: string; reason: string }[]>`select actor_id, reason from platform.audit_log where action = 'payment.refund_retried' and resource_id = ${row.id}`;
+    expect(audit).toMatchObject({ actor_id: admin.userId, reason: "Paystack never got it" });
+    await expect(payments.retryFailedRefund(admin, row.id, "Again", "req")).rejects.toThrow(/nothing to retry/); // no double sending
+    expect(paystackRefundsFor(intent.ref)).toHaveLength(1);
   });
 
-  it("marks refunds Paystack reports as failed, and lets an admin retry them once", async () => {
-    const quote = await logistics.quotePersonalDelivery(sender, send(), "req");
-    const { reference } = await logistics.createPersonalDelivery(sender, quote.quoteId, send(), "req");
-    const intent = await pay(reference);
-    await logistics.cancelMySend(sender, reference, "req"); // refund sent to Paystack
-    const refundRow = async () => (await sql<{ id: string; status: string }[]>`
-      select r.id, r.status from finance.refunds r join finance.payment_intents i on i.id = r.payment_intent_id where i.provider_reference = ${intent.ref}`)[0]!;
-    expect((await refundRow()).status).toBe("processing");
-
-    // Paystack later says it failed: it no longer sits at "processing" forever.
+  it("refuses a retry while Paystack shows a refund for the payment still in progress", async () => {
+    const { intent, refundRow } = await cancelPaidSend(); // Paystack has a pending refund
+    const row = await refundRow();
+    // Our record says failed (for example a stale failure report), but Paystack is still working on it.
     const failed = JSON.stringify({ event: "refund.failed", data: { id: txId(), transaction_reference: intent.ref, amount: Number(intent.amount) } });
-    expect((await logistics.handlePaystackWebhook(failed, sign(failed), "req")).status).toBe(200);
-    const { id: refundId, status } = await refundRow();
-    expect(status).toBe("failed");
-    const payments = await import("@/modules/payments/server");
-    expect((await payments.listFailedRefunds(admin)).map((r) => r.forReference)).toContain(reference);
-    await expect(payments.listFailedRefunds(sender)).rejects.toThrow();
-    await expect(logistics.retryRefund(sender, refundId, "req")).rejects.toThrow();
-    await expect(logistics.retryRefund({ ...admin, mfaVerifiedAt: null }, refundId, "req")).rejects.toThrow(); // fresh two-step sign-in needed
-
-    // Paystack refuses the retry too: it stays failed and is listed again.
-    paystack.refuseRefunds = true;
-    try {
-      expect(await logistics.retryRefund(admin, refundId, "req")).toBe("failed");
-    } finally {
-      paystack.refuseRefunds = false;
-    }
+    await logistics.handlePaystackWebhook(failed, sign(failed), "req");
+    await sql`update finance.refunds set provider_refund_id = null where id = ${row.id}`; // even without its id
+    await sql`update finance.refunds set provider_reference = null where id = ${row.id}`;
     expect((await refundRow()).status).toBe("failed");
+    await expect(payments.retryFailedRefund(admin, row.id, "Customer chased", "req")).rejects.toThrow(/in progress|nothing to retry/);
+    expect(paystackRefundsFor(intent.ref)).toHaveLength(1);
+    expect((await refundRow()).status).not.toBe("requested");
+  });
 
-    const before = paystack.refunds;
-    expect(await logistics.retryRefund(admin, refundId, "req")).toBe("sent");
-    expect(paystack.refunds).toBe(before + 1);
-    expect((await refundRow()).status).toBe("processing");
-    await expect(logistics.retryRefund(admin, refundId, "req")).rejects.toThrow(/nothing to retry/); // no double sending
-    expect(paystack.refunds).toBe(before + 1);
-    const [audited] = await sql<{ n: number }[]>`select count(*)::int as n from platform.audit_log where action = 'payment.refund_retried' and resource_id = ${refundId}`;
-    expect(audited!.n).toBe(2);
+  it("keeps a refund Paystack needs help with (needs-attention) in progress, never retried", async () => {
+    const { intent, refundRow } = await cancelPaidSend();
+    const row = await refundRow();
+    paystackRefundsFor(intent.ref)[0]!.status = "needs-attention";
+    expect(await payments.checkRefundWithProvider(admin, row.id, "req")).toMatchObject({ status: "processing", providerStatus: "needs-attention" });
+    await expect(payments.retryFailedRefund(admin, row.id, "Retry", "req")).rejects.toThrow(/nothing to retry/);
+  });
 
-    const done = JSON.stringify({ event: "refund.processed", data: { id: txId(), transaction_reference: intent.ref, amount: Number(intent.amount) } });
-    expect((await logistics.handlePaystackWebhook(done, sign(done), "req")).status).toBe(200);
-    expect((await refundRow()).status).toBe("succeeded");
-    expect((await logistics.getMySend(sender, reference)).payment.status).toBe("refunded");
-    expect((await payments.listFailedRefunds(admin)).map((r) => r.forReference)).not.toContain(reference);
+  it("retries a refund Paystack clearly refused, and an unclear answer to the retry isn't marked failed again", async () => {
+    const { intent, refundRow } = await withPaystack({ refuseRefunds: true }, cancelPaidSend);
+    const row = await refundRow();
+    expect(row).toMatchObject({ status: "failed", provider_status: "refused" });
+    expect(row.failure_reason).toMatch(/Refund could not be processed/);
+    expect(await withPaystack({ refuseRefunds: true }, () => payments.retryFailedRefund(admin, row.id, "Bank was offline", "req"))).toBe("failed");
+    expect(await withPaystack({ refundAnswer: "timeout" }, () => payments.retryFailedRefund(admin, row.id, "Trying once more", "req"))).toBe("unconfirmed");
+    expect((await refundRow()).status).toBe("requested");
+    await expect(payments.retryFailedRefund(admin, row.id, "And again", "req")).rejects.toThrow(/nothing to retry/);
+    expect(paystackRefundsFor(intent.ref)).toHaveLength(0);
   });
 
   it("records card disputes from Paystack and lists them for admins only", async () => {
@@ -393,7 +446,6 @@ describe.skipIf(!url)("sending a package (database)", () => {
       JSON.stringify({ event: type, data: { id: disputeId, refund_amount: Number(intent.amount), currency: "NGN", transaction: { reference: intent.ref, amount: Number(intent.amount) }, ...extra } });
     const opened = event("charge.dispute.create", { status: "awaiting-merchant-feedback", resolution: null });
     expect((await logistics.handlePaystackWebhook(opened, sign(opened), "req")).status).toBe(200);
-    const payments = await import("@/modules/payments/server");
     let mine = (await payments.listCardDisputes(admin)).find((d) => d.disputeId === String(disputeId));
     expect(mine).toMatchObject({ lastEvent: "opened", forReference: reference, kind: "delivery", resolution: null });
     expect(mine!.amount!.amount_minor).toBe(intent.amount.toString());

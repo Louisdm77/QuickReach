@@ -111,12 +111,48 @@ export async function verifyTransaction(reference: string): Promise<PaystackTran
   return call<PaystackTransaction>("GET", `/transaction/verify/${encodeURIComponent(reference)}`);
 }
 
-export async function createRefund(input: { reference: string; amountMinor: bigint; merchantNote: string }): Promise<{ id: number; status: string }> {
+/**
+ * Ask Paystack to refund a transaction. `refundReference` is our own unique
+ * reference for this attempt (8 to 64 letters, digits, "_" or "-"), so an
+ * attempt that got no clear answer can be looked up afterwards.
+ */
+export async function createRefund(input: { reference: string; amountMinor: bigint; merchantNote: string; refundReference?: string }): Promise<{ id: number; status: string }> {
   return call<{ id: number; status: string }>("POST", "/refund", {
     transaction: input.reference,
     amount: input.amountMinor.toString(),
     merchant_note: input.merchantNote,
+    ...(input.refundReference ? { reference: input.refundReference } : {}),
   });
+}
+
+/** A refund as Paystack reports it. `status`: pending, processing, processed, failed, needs-attention (others possible). */
+export type PaystackRefund = { id: number; status: string; amount: number; currency?: string };
+
+const asRefund = (r: { id: number; status: string; amount: number | string; currency?: string }): PaystackRefund => ({
+  id: Number(r.id),
+  status: String(r.status),
+  amount: Number(r.amount),
+  ...(r.currency ? { currency: String(r.currency) } : {}),
+});
+
+/** One refund by Paystack's own refund id. */
+export async function fetchRefund(id: string): Promise<PaystackRefund> {
+  return asRefund(await call<{ id: number; status: string; amount: number }>("GET", `/refund/${encodeURIComponent(id)}`));
+}
+
+/** Refunds Paystack holds with our refund reference (empty if Paystack never created one). */
+export async function findRefundsByReference(refundReference: string): Promise<PaystackRefund[]> {
+  const rows = await call<{ id: number; status: string; amount: number }[]>("GET", `/refund?reference=${encodeURIComponent(refundReference)}`);
+  return rows.map(asRefund);
+}
+
+/** Every refund Paystack holds for one transaction (by Paystack's transaction id). */
+export async function listRefundsForTransaction(transactionId: string, currency: string): Promise<PaystackRefund[]> {
+  const rows = await call<{ id: number; status: string; amount: number }[]>(
+    "GET",
+    `/refund?transaction=${encodeURIComponent(transactionId)}&currency=${encodeURIComponent(currency)}&perPage=100`,
+  );
+  return rows.map(asRefund);
 }
 
 // ------------------------------------------------------------ transfers
