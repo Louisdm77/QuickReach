@@ -12,7 +12,7 @@ create table finance.refund_reviews (
   reviewed_by uuid not null references identity.users(id),
   created_at timestamptz not null default now(),
   check (
-    (status = 'approved' and decision_amount_minor > 0 and cost_bearer is not null)
+    (status = 'approved' and decision_amount_minor is not null and decision_amount_minor > 0 and cost_bearer is not null)
     or
     (status = 'declined' and decision_amount_minor is null and cost_bearer is null)
   )
@@ -25,7 +25,7 @@ alter table finance.refunds
   add constraint refunds_review_cost_check check (
     (review_id is null and cost_bearer is null and branch_id is null)
     or
-    (review_id is not null and cost_bearer in ('business', 'platform')
+    (review_id is not null and cost_bearer is not null and cost_bearer in ('business', 'platform')
       and ((cost_bearer = 'business') = (branch_id is not null)))
   );
 
