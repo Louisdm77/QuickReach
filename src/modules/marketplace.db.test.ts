@@ -120,6 +120,24 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     await pay(reference);
     return { reference, quote };
   };
+  const deliverPaidOrder = async () => {
+    const { reference } = await placePaid(customer, 1);
+    await orders.acceptOrder(branchOperator, orgId, reference, 20, "req");
+    const { deliveryReference } = await orders.markOrderReady(branchOperator, orgId, reference, "req");
+    if (!deliveryReference) throw new Error("Expected a delivery reference.");
+    const rider = await makeRider();
+    await logistics.setRiderOnline(rider, true, "req");
+    await logistics.acceptJob(rider, deliveryReference, "req");
+    const detail = await logistics.getOrganizationDelivery(owner, orgId, deliveryReference);
+    await logistics.arriveAtPickup(rider, deliveryReference, "req");
+    await logistics.confirmPickup(rider, deliveryReference, detail.pickupCode!, "req");
+    await logistics.confirmDropoff(rider, deliveryReference, await dropoffCodeOf(deliveryReference), "req");
+    await logistics.setRiderOnline(rider, false, "req");
+    expect((await orders.getMyOrder(customer, reference)).stage).toBe("delivered");
+    return reference;
+  };
+
+
 
   beforeAll(async () => {
     vi.stubEnv("APP_ENV", "development");
@@ -493,6 +511,43 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     void unpaid;
   });
 
+  it("reviews a post-handoff refund and charges the selected branch only after Paystack confirms it", async () => {
+    const support = await import("@/modules/support/server");
+    const reference = await deliverPaidOrder();
+    const ticket = await support.openTicket(customer.userId, {
+      topic: "order_issue", message: "The order arrived damaged and some items are missing.", reference,
+    }, "req_post_handoff_ticket");
+    const context = await payments.getPostHandoffRefundContext(admin, ticket.reference);
+    expect(context).toMatchObject({ eligible: true, orderReference: reference, canReview: true, remainingMinor: "500000" });
+
+    const before = paystack.refunds;
+    const decision = await payments.decidePostHandoffRefund(admin, ticket.reference, {
+      decision: "approve", amount: "1000", costBearer: "business", reason: "The shop packed the wrong items.",
+    }, "req_post_handoff_decision");
+    expect(decision).toEqual({ decision: "approved", refundStatus: "processing" });
+    expect(paystack.refunds).toBe(before + 1);
+    const [refund] = await sql<{ id: string; provider_refund_id: string; amount: bigint; branch_id: string; cost_bearer: string; status: string }[]>`
+      select r.id, r.provider_refund_id, r.amount_minor as amount, r.branch_id, r.cost_bearer, r.status
+      from finance.refunds r join finance.payment_intents i on i.id = r.payment_intent_id
+      join commerce.orders o on o.id = i.order_id where o.reference = ${reference}`;
+    expect(refund).toMatchObject({ amount: 100_000n, cost_bearer: "business", status: "processing" });
+
+    const payment = await intentOf(reference);
+    const body = JSON.stringify({ event: "refund.processed", data: {
+      id: Number(refund!.provider_refund_id), transaction_reference: payment.ref, amount: 100_000,
+    } });
+    await logistics.handlePaystackWebhook(body, sign(body), "req_post_handoff_processed");
+    const [journal] = await sql<{ n: number }[]>`
+      select count(*)::int as n from finance.ledger_journals
+      where kind = 'post_handoff_business_refund' and reference_id = ${refund!.id}`;
+    expect(journal?.n).toBe(1);
+    const [balance] = await sql<{ amount: bigint }[]>`
+      select b.balance_minor as amount from finance.ledger_accounts a
+      join finance.account_balances b on b.account_id = a.id
+      where a.owner_type = 'branch' and a.owner_id = ${refund!.branch_id}
+        and a.purpose = 'sales_payable' and a.currency = 'NGN'`;
+    expect(balance?.amount).toBe(-400_000n);
+  });
   it("refunds the customer in full when the business can't do the order", async () => {
     const { reference } = await placePaid(customer, 1);
     const before = paystack.refunds;
