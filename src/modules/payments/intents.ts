@@ -1,8 +1,9 @@
 import "server-only";
 import type { JSONValue } from "postgres";
-import type { Tx } from "@/platform/db";
+import { type Actor, authorize } from "@/modules/access";
+import { db, type Tx } from "@/platform/db";
 import { ConflictError, NotFoundError } from "@/platform/errors";
-import { applyBasisPoints, type CurrencyCode, money } from "@/platform/money";
+import { applyBasisPoints, type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money";
 import { PAYSTACK_CLEARING, type AccountKey, postJournal } from "./ledger";
 
 /**
@@ -304,6 +305,75 @@ export async function markRefundSent(tx: Tx, refundId: string, providerRefundId:
 
 export async function markRefundFailed(tx: Tx, refundId: string): Promise<void> {
   await tx`update finance.refunds set status = 'failed', completed_at = now() where id = ${refundId} and status in ('requested', 'processing')`;
+}
+
+/**
+ * The provider reports that a refund failed. Marks our matching refund failed
+ * (instead of leaving it "processing" forever) so admins see it and can retry.
+ * Returns the refund id, or null if nothing matched or it was already settled.
+ */
+export async function recordRefundFailed(tx: Tx, input: { reference: string; providerRefundId: string }): Promise<string | null> {
+  const [intent] = await tx<{ id: string }[]>`
+    select id from finance.payment_intents where provider = 'paystack' and provider_reference = ${input.reference}`;
+  if (!intent) return null;
+  const [refund] = await tx<{ id: string }[]>`
+    update finance.refunds set status = 'failed', completed_at = now()
+    where id = (
+      select id from finance.refunds
+      where payment_intent_id = ${intent.id} and status in ('requested', 'processing')
+      order by (provider_refund_id = ${input.providerRefundId}) desc nulls last, created_at
+      limit 1)
+    returning id`;
+  return refund?.id ?? null;
+}
+
+/** A failed refund, for admins to retry. */
+export type FailedRefund = {
+  id: string;
+  amount: MoneyDto;
+  reason: string;
+  failedAt: Date | null;
+  /** The order or delivery reference it belongs to. */
+  forReference: string | null;
+  kind: "order" | "delivery";
+};
+
+export async function listFailedRefunds(actor: Actor): Promise<FailedRefund[]> {
+  authorize(actor, "payments.view");
+  const rows = await db()<{ id: string; amount: bigint; currency: string; reason: string; completed_at: Date | null; order_ref: string | null; delivery_ref: string | null }[]>`
+    select r.id, r.amount_minor as amount, r.currency, r.reason, r.completed_at,
+           o.reference as order_ref, d.reference as delivery_ref
+    from finance.refunds r
+    join finance.payment_intents i on i.id = r.payment_intent_id
+    left join commerce.orders o on o.id = i.order_id
+    left join logistics.deliveries d on d.id = i.delivery_id
+    where r.status = 'failed'
+    order by r.completed_at desc nulls last
+    limit 100`;
+  return rows.map((r) => ({
+    id: r.id,
+    amount: toDto(money(r.amount, r.currency as CurrencyCode)),
+    reason: r.reason,
+    failedAt: r.completed_at,
+    forReference: r.order_ref ?? r.delivery_ref,
+    kind: r.order_ref ? "order" : "delivery",
+  }));
+}
+
+/**
+ * Puts a failed refund back in the queue so it can be sent to the provider
+ * again. Only a failed refund can be reopened (a second retry while the first
+ * is in flight is refused). The caller audits and sends it.
+ */
+export async function reopenFailedRefund(tx: Tx, refundId: string): Promise<{ refundId: string; reference: string; amountMinor: bigint; organizationId: string }> {
+  const [row] = await tx<{ id: string; status: string; amount: bigint; reference: string; organization_id: string }[]>`
+    select r.id, r.status, r.amount_minor as amount, i.provider_reference as reference, r.organization_id
+    from finance.refunds r join finance.payment_intents i on i.id = r.payment_intent_id
+    where r.id = ${refundId} for update of r`;
+  if (!row) throw NotFoundError("refund");
+  if (row.status !== "failed") throw ConflictError("refund.not_failed", "This refund isn't marked as failed, so there is nothing to retry.");
+  await tx`update finance.refunds set status = 'requested', completed_at = null where id = ${row.id}`;
+  return { refundId: row.id, reference: row.reference, amountMinor: row.amount, organizationId: row.organization_id };
 }
 
 /** The provider finished a refund: update the payment and the ledger once. */

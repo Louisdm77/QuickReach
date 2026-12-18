@@ -8,7 +8,7 @@ import type { Actor } from "@/modules/access";
  */
 const url = process.env.TEST_DATABASE_URL;
 const SECRET = "sk_test_quickreach_sends_test";
-const paystack = { refunds: 0 };
+const paystack = { refunds: 0, refuseRefunds: false };
 const txId = () => Date.now() * 1000 + Math.floor(Math.random() * 1000);
 const fakeFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
   const u = String(input);
@@ -18,6 +18,7 @@ const fakeFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit
     return json({ authorization_url: `https://checkout.paystack.com/${body.reference}` });
   }
   if (u.endsWith("/refund")) {
+    if (paystack.refuseRefunds) return new Response(JSON.stringify({ status: false, message: "Refund could not be processed" }), { status: 400 });
     paystack.refunds++;
     return json({ id: txId(), status: "pending" });
   }
@@ -285,6 +286,51 @@ describe.skipIf(!url)("sending a package (database)", () => {
     const [unbalanced] = await sql<{ n: number }[]>`
       select count(*)::int as n from (select journal_id from finance.ledger_entries group by journal_id having sum(amount_minor) <> 0) x`;
     expect(unbalanced!.n).toBe(0);
+  });
+
+  it("marks refunds Paystack reports as failed, and lets an admin retry them once", async () => {
+    const quote = await logistics.quotePersonalDelivery(sender, send(), "req");
+    const { reference } = await logistics.createPersonalDelivery(sender, quote.quoteId, send(), "req");
+    const intent = await pay(reference);
+    await logistics.cancelMySend(sender, reference, "req"); // refund sent to Paystack
+    const refundRow = async () => (await sql<{ id: string; status: string }[]>`
+      select r.id, r.status from finance.refunds r join finance.payment_intents i on i.id = r.payment_intent_id where i.provider_reference = ${intent.ref}`)[0]!;
+    expect((await refundRow()).status).toBe("processing");
+
+    // Paystack later says it failed: it no longer sits at "processing" forever.
+    const failed = JSON.stringify({ event: "refund.failed", data: { id: txId(), transaction_reference: intent.ref, amount: Number(intent.amount) } });
+    expect((await logistics.handlePaystackWebhook(failed, sign(failed), "req")).status).toBe(200);
+    const { id: refundId, status } = await refundRow();
+    expect(status).toBe("failed");
+    const payments = await import("@/modules/payments/server");
+    expect((await payments.listFailedRefunds(admin)).map((r) => r.forReference)).toContain(reference);
+    await expect(payments.listFailedRefunds(sender)).rejects.toThrow();
+    await expect(logistics.retryRefund(sender, refundId, "req")).rejects.toThrow();
+    await expect(logistics.retryRefund({ ...admin, mfaVerifiedAt: null }, refundId, "req")).rejects.toThrow(); // fresh two-step sign-in needed
+
+    // Paystack refuses the retry too: it stays failed and is listed again.
+    paystack.refuseRefunds = true;
+    try {
+      expect(await logistics.retryRefund(admin, refundId, "req")).toBe("failed");
+    } finally {
+      paystack.refuseRefunds = false;
+    }
+    expect((await refundRow()).status).toBe("failed");
+
+    const before = paystack.refunds;
+    expect(await logistics.retryRefund(admin, refundId, "req")).toBe("sent");
+    expect(paystack.refunds).toBe(before + 1);
+    expect((await refundRow()).status).toBe("processing");
+    await expect(logistics.retryRefund(admin, refundId, "req")).rejects.toThrow(/nothing to retry/); // no double sending
+    expect(paystack.refunds).toBe(before + 1);
+    const [audited] = await sql<{ n: number }[]>`select count(*)::int as n from platform.audit_log where action = 'payment.refund_retried' and resource_id = ${refundId}`;
+    expect(audited!.n).toBe(2);
+
+    const done = JSON.stringify({ event: "refund.processed", data: { id: txId(), transaction_reference: intent.ref, amount: Number(intent.amount) } });
+    expect((await logistics.handlePaystackWebhook(done, sign(done), "req")).status).toBe(200);
+    expect((await refundRow()).status).toBe("succeeded");
+    expect((await logistics.getMySend(sender, reference)).payment.status).toBe("refunded");
+    expect((await payments.listFailedRefunds(admin)).map((r) => r.forReference)).not.toContain(reference);
   });
 
   it("can't be sent without online payment", async () => {

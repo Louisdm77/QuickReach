@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getActor, getSession } from "@/modules/identity/server";
+import { retryRefund } from "@/modules/logistics/server";
 import { MAX_SHOP_COMMISSION_BPS, recordManualBusinessPayout, recordManualRiderPayout, saveShopCommission } from "@/modules/payments/server";
 import { parseMajor } from "@/platform/money";
 import { currentRequestId } from "@/platform/request";
@@ -71,4 +72,20 @@ export async function saveShopCommissionAction(_prev: FormState, form: FormData)
   }
   revalidatePath("/ops/money");
   return { ok: true, message: `Saved. New shop orders pay ${percent}% commission.`, values };
+}
+
+/** Send a failed refund to Paystack again. Needs a fresh two-step sign-in; audited. */
+export async function retryRefundAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await staffActor();
+  if (!actor) return { error: "Your session has expired. Sign in again." };
+  const refundId = formText(form, "refundId");
+  try {
+    const result = await retryRefund(actor, refundId, await currentRequestId());
+    revalidatePath("/ops/money");
+    return result === "sent"
+      ? { ok: true, message: "Sent to Paystack again. It shows as refunded once Paystack confirms." }
+      : { error: "Paystack refused it again. Refund by bank transfer and note it in the history." };
+  } catch (error) {
+    return errorToFormState(error, { operation: "retry_refund" });
+  }
 }
