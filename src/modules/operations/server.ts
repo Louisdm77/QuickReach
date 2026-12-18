@@ -4,3 +4,17 @@ export { countPeople, countPeopleStatuses, exportPeople, listPeople, PEOPLE_PAGE
 
 export { setAccountStatus, type ManagedAccountStatus } from "./account-status";
 export { addStaffRole, listTeam, removeStaffRole, STAFF_ROLE_LABELS, type StaffGrant, type StaffMember } from "./team";
+export {
+  getDeliveryForOps,
+  getOrderForOps,
+  type LookupHit,
+  type OpsChatMessage,
+  type OpsDeliveryDetail,
+  type OpsOrderDetail,
+  type OpsPayment,
+  type OpsRefund,
+  type OpsTicket,
+  readDeliveryChatForOps,
+  searchOrdersAndDeliveries,
+  type TimelineEntry,
+} from "./lookup";
