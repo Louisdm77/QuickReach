@@ -2,7 +2,8 @@ import "server-only";
 import { type Actor, authorize, platformCityScope } from "@/modules/access";
 import { createRefund, PaystackError } from "@/platform/paystack";
 import { db, withTransaction } from "@/platform/db";
-import { recordAudit } from "@/platform/events";
+import { emitEvent, recordAudit } from "@/platform/events";
+import { queuePush } from "@/modules/notifications/server";
 import { ConflictError, NotFoundError, ValidationError } from "@/platform/errors";
 import { logger } from "@/platform/logging";
 import { parseMajor, type CurrencyCode } from "@/platform/money";
@@ -116,12 +117,12 @@ export async function decidePostHandoffRefund(
 
   const prepared = await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const [row] = await tx<{
-      ticket_id: string; order_id: string; organization_id: string; order_reference: string; order_status: string;
+      ticket_id: string; ticket_reference: string; requester_user_id: string; order_id: string; organization_id: string; order_reference: string; order_status: string;
       branch_id: string; city_id: string; fulfillment_status: string | null; handed_off_at: Date | null;
       intent_id: string | null; payment_status: string | null; provider_reference: string | null;
       currency: string | null; amount_minor: bigint | null; amount_refunded_minor: bigint | null;
     }[]>`
-      select t.id as ticket_id, o.id as order_id, o.organization_id, o.reference as order_reference, o.status as order_status,
+      select t.id as ticket_id, t.reference as ticket_reference, t.requester_user_id, o.id as order_id, o.organization_id, o.reference as order_reference, o.status as order_status,
         o.branch_id, b.city_id, f.status as fulfillment_status, f.handed_off_at,
         i.id as intent_id, i.status as payment_status, i.provider_reference, i.currency, i.amount_minor, i.amount_refunded_minor
       from engagement.support_tickets t
@@ -163,7 +164,7 @@ export async function decidePostHandoffRefund(
         resourceType: "support_ticket", resourceId: row.ticket_id,
         after: { orderReference: row.order_reference, reason },
       });
-      return { decision: "declined" as const, refundId: null, providerReference: null, amountMinor: null };
+      return { decision: "declined" as const, refundId: null, providerReference: null, amountMinor: null, ticketId: row.ticket_id, ticketReference: row.ticket_reference, requesterUserId: row.requester_user_id, merchantReason: reason };
     }
 
     const amount = parseMajor(input.amount, row.currency as CurrencyCode);
@@ -195,10 +196,16 @@ export async function decidePostHandoffRefund(
       resourceType: "refund", resourceId: refund!.id,
       after: { orderReference: row.order_reference, amountMinor: amount.amountMinor.toString(), currency: row.currency, costBearer: input.costBearer, branchId, reason },
     });
-    return { decision: "approved" as const, refundId: refund!.id, providerReference: row.provider_reference, amountMinor: amount.amountMinor, merchantReason: reason };
+    return { decision: "approved" as const, refundId: refund!.id, providerReference: row.provider_reference, amountMinor: amount.amountMinor, ticketId: row.ticket_id, ticketReference: row.ticket_reference, requesterUserId: row.requester_user_id, merchantReason: reason, currency: row.currency };
   });
 
-  if (prepared.decision === "declined") return { decision: "declined", refundStatus: null };
+  if (prepared.decision === "declined") {
+    await notifyRefundDecision(actor.userId, requestId, prepared.ticketId, prepared.ticketReference, prepared.requesterUserId,
+      `We reviewed your order issue and cannot approve a refund. Reason: ${prepared.merchantReason}`);
+    return { decision: "declined", refundStatus: null };
+  }
+  let refundStatus: "processing" | "requested" | "failed";
+  let customerMessage: string;
   try {
     const provider = await createRefund({
       reference: prepared.providerReference!,
@@ -206,15 +213,46 @@ export async function decidePostHandoffRefund(
       merchantNote: `Dehlivar support review: ${prepared.merchantReason.slice(0, 80)}`,
     });
     await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, (tx) => markRefundSent(tx, prepared.refundId!, String(provider.id)));
-    return { decision: "approved", refundStatus: "processing" };
+    refundStatus = "processing";
+    customerMessage = `We reviewed your order issue and approved a refund of ${prepared.amountMinor!.toString()} minor units. The payment provider is processing it; we will update you when it is confirmed.`;
   } catch (error) {
     log.error({ err: error, refundId: prepared.refundId }, "approved post-handoff refund request failed");
     if (error instanceof PaystackError && error.refused) {
       await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, (tx) => markRefundFailed(tx, prepared.refundId!));
-      return { decision: "approved", refundStatus: "failed" };
+      refundStatus = "failed";
+      customerMessage = "We approved your refund, but the payment provider rejected the request. Our support team is reviewing the payment before taking another step.";
+    } else {
+      // A timeout or server error may mean Paystack accepted the request. Leave it pending
+      // for webhook reconciliation; retrying blindly could refund the customer twice.
+      refundStatus = "requested";
+      customerMessage = "We approved your refund. The payment provider did not confirm the request yet, so we are checking its status before retrying. You do not need to submit another request.";
     }
-    // A timeout or server error may mean Paystack accepted the request. Leave it pending
-    // for webhook reconciliation; retrying blindly could refund the customer twice.
-    return { decision: "approved", refundStatus: "requested" };
   }
+  await notifyRefundDecision(actor.userId, requestId, prepared.ticketId, prepared.ticketReference, prepared.requesterUserId, customerMessage);
+  return { decision: "approved", refundStatus };
+}
+
+async function notifyRefundDecision(
+  actorId: string,
+  requestId: string,
+  ticketId: string,
+  ticketReference: string,
+  requesterUserId: string,
+  body: string,
+): Promise<void> {
+  await withTransaction({ actorId, actorType: "user", requestId }, async (tx) => {
+    await tx`insert into engagement.support_messages (ticket_id, author_user_id, author_role, body)
+      values (${ticketId}, ${actorId}, 'agent', ${body})`;
+    await tx`update engagement.support_tickets
+      set status = 'pending_customer', last_message_at = now(), assigned_to = coalesce(assigned_to, ${actorId})
+      where id = ${ticketId}`;
+    const eventId = await emitEvent(tx, {
+      type: "support.agent_replied", aggregateType: "support_ticket", aggregateId: ticketId,
+      organizationId: null, payload: { reference: ticketReference },
+    });
+    await queuePush(tx, {
+      userIds: [requesterUserId], template: "support.reply", sourceEventId: eventId,
+      message: { title: "Dehlivar support replied", body: body.length > 120 ? `${body.slice(0, 117)}...` : body, url: `/help/${ticketReference}` },
+    });
+  });
 }
