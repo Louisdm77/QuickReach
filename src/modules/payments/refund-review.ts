@@ -14,6 +14,7 @@ const log = logger.child({ module: "post-handoff-refund-review" });
 export type PostHandoffRefundContext = {
   eligible: boolean;
   canReview: boolean;
+  pendingRefund: boolean;
   orderReference: string | null;
   orderStatus: string | null;
   fulfillmentStatus: string | null;
@@ -84,7 +85,8 @@ export async function getPostHandoffRefundContext(actor: Actor, ticketReference:
     : row.amount_minor - row.amount_refunded_minor - (row.reserved_minor ?? 0n);
   return {
     canReview,
-    eligible: canReview && handedOff && row.payment_status !== null && row.payment_status !== "refunded" && remaining !== null && remaining > 0n && !row.review_status,
+    pendingRefund: (row.reserved_minor ?? 0n) > 0n,
+    eligible: canReview && (row.reserved_minor ?? 0n) === 0n && handedOff && row.payment_status !== null && row.payment_status !== "refunded" && remaining !== null && remaining > 0n && !row.review_status,
     orderReference: row.order_reference,
     orderStatus: row.order_status,
     fulfillmentStatus: row.fulfillment_status,
@@ -172,7 +174,10 @@ export async function decidePostHandoffRefund(
     const [{ reserved = 0n } = { reserved: 0n }] = await tx<{ reserved: bigint }[]>`
       select coalesce(sum(amount_minor), 0)::bigint as reserved from finance.refunds
       where payment_intent_id = ${row.intent_id} and status in ('requested', 'processing')`;
-    const available = intent.amount_minor - intent.amount_refunded_minor - reserved;
+    if (reserved > 0n) {
+      throw ConflictError("refund.review_pending_refund", "Another refund for this payment is still awaiting confirmation. Wait for it to finish before approving another.");
+    }
+    const available = intent.amount_minor - intent.amount_refunded_minor;
     if (amount.amountMinor > available) {
       throw ConflictError("refund.review_amount_exceeded", "The refund amount exceeds the remaining refundable balance.", {
         remainingMinor: available.toString(), currency: row.currency,
