@@ -830,10 +830,12 @@ export async function decideOrderCancellationRequest(actor: Actor, organizationI
     const [r] = await tx<{ id: string; order_id: string; branch_id: string; status: string; reference: string }[]>`
       select r.id, r.order_id, r.branch_id, r.status, o.reference
       from commerce.order_cancellation_requests r join commerce.orders o on o.id = r.order_id
-      where r.id = ${requestId} and r.organization_id = ${organizationId} for update of r`;
+      where r.id = ${requestId} and r.organization_id = ${organizationId}`;
     if (!r) throw NotFoundError("order_cancellation_request");
     if (r.status !== "pending_business") return null;
     const o = await lockShopOrder(tx, actor, "orders.cancel", organizationId, r.reference);
+    const [lockedRequest] = await tx<{ status: string }[]>`select status from commerce.order_cancellation_requests where id = ${r.id} for update`;
+    if (!lockedRequest || lockedRequest.status !== "pending_business") return null;
     if (o.status === "cancelled") throw ConflictError("order.cancel_request_stale", "This order has already been cancelled.");
     if (decision === "approve") {
       const canCancelReadyPickup = o.status === "ready" && o.fulfillment_method === "pickup";
