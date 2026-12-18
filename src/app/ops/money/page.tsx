@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getActor } from "@/modules/identity/server";
-import { type DayFigures, getMoneyReport, listFailedRefunds, listRecentWithdrawals, shopCommissionBps } from "@/modules/payments/server";
+import { type DayFigures, getMoneyReport, listCardDisputes, listFailedRefunds, listRecentWithdrawals, shopCommissionBps } from "@/modules/payments/server";
 import { type CurrencyCode, format, fromDto, money } from "@/platform/money";
 import { Alert, Card } from "@/ui";
 import { ActionButton } from "../../_components/action-button";
@@ -23,6 +23,7 @@ export default async function OpsMoneyPage() {
   }
   const withdrawals = await listRecentWithdrawals(actor).catch(() => []);
   const failedRefunds = await listFailedRefunds(actor).catch(() => []);
+  const disputes = await listCardDisputes(actor).catch(() => []);
   const commissionPercent = (await shopCommissionBps().catch(() => 0)) / 100;
   const c = report.currency;
   const m = (v: bigint) => format(money(v, c), "en-NG", { hideZeroMinor: true });
@@ -56,6 +57,33 @@ export default async function OpsMoneyPage() {
                   </span>
                 </span>
                 <ActionButton action={retryRefundAction} hidden={{ refundId: r.id }} label="Retry refund" pendingLabel="Sending..." variant="secondary" fullWidth={false} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {disputes.length > 0 && (
+        <section className="flex flex-col gap-2 rounded-[var(--radius-lg)] border border-border bg-bg p-4" aria-labelledby="disputes-h">
+          <h2 id="disputes-h" className="font-semibold">
+            Card disputes ({disputes.filter((d) => d.lastEvent !== "resolved").length} open)
+          </h2>
+          <p className="text-sm text-fg-muted">
+            A customer asked their bank to reverse a card payment. Answer open disputes in the Paystack dashboard before Paystack&apos;s deadline, with the
+            order&apos;s proof (delivery photo, codes, chat). If the customer wins, record the money returned in the history.
+          </p>
+          <ul className="flex flex-col divide-y divide-border text-sm">
+            {disputes.map((d) => (
+              <li key={d.disputeId} className="flex flex-wrap items-start justify-between gap-2 py-2">
+                <span className="flex min-w-0 flex-col">
+                  <span className="font-semibold">
+                    {d.kind === "order" ? "Order" : d.kind === "delivery" ? "Delivery" : "Payment"} {d.forReference ?? "(not found in Dehlivar)"}
+                  </span>
+                  <span className="text-fg-muted">
+                    {d.lastEvent === "resolved" ? `Resolved: ${d.resolution ?? d.status}` : `Open (${d.status})`} · {dateTime.format(d.at)} · Paystack dispute {d.disputeId}
+                  </span>
+                </span>
+                {d.amount && <span className="font-bold tabular-nums">{format(fromDto(d.amount))}</span>}
               </li>
             ))}
           </ul>

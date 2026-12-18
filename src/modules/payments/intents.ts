@@ -360,6 +360,49 @@ export async function listFailedRefunds(actor: Actor): Promise<FailedRefund[]> {
   }));
 }
 
+/** A card dispute (chargeback) Paystack told us about, as last reported. */
+export type CardDispute = {
+  disputeId: string;
+  amount: MoneyDto | null;
+  status: string;
+  /** Paystack's outcome once resolved (for example "declined" or "merchant-accepted"); null while open. */
+  resolution: string | null;
+  lastEvent: "opened" | "reminder" | "resolved";
+  at: Date;
+  forReference: string | null;
+  kind: "order" | "delivery" | null;
+};
+
+/** Card disputes from Paystack's dispute webhooks, newest first (one row per dispute, latest event). */
+export async function listCardDisputes(actor: Actor): Promise<CardDispute[]> {
+  authorize(actor, "payments.view");
+  const rows = await db()<{ dispute_id: string; event_type: string; status: string | null; resolution: string | null; amount: string | null; currency: string | null; received_at: Date; order_ref: string | null; delivery_ref: string | null }[]>`
+    select distinct on (e.payload -> 'data' ->> 'id')
+           e.payload -> 'data' ->> 'id' as dispute_id, e.event_type,
+           e.payload -> 'data' ->> 'status' as status, e.payload -> 'data' ->> 'resolution' as resolution,
+           coalesce(e.payload -> 'data' ->> 'refund_amount', e.payload -> 'data' -> 'transaction' ->> 'amount') as amount,
+           coalesce(e.payload -> 'data' ->> 'currency', e.payload -> 'data' -> 'transaction' ->> 'currency', i.currency) as currency,
+           e.received_at, o.reference as order_ref, d.reference as delivery_ref
+    from platform.webhook_events e
+    left join finance.payment_intents i on i.provider = 'paystack' and i.provider_reference = e.payload -> 'data' -> 'transaction' ->> 'reference'
+    left join commerce.orders o on o.id = i.order_id
+    left join logistics.deliveries d on d.id = i.delivery_id
+    where e.provider = 'paystack' and e.event_type like 'charge.dispute.%' and e.payload -> 'data' ->> 'id' is not null
+    order by e.payload -> 'data' ->> 'id', e.received_at desc`;
+  return rows
+    .map((r) => ({
+      disputeId: r.dispute_id,
+      amount: r.amount && /^\d+$/.test(r.amount) && r.currency && /^[A-Z]{3}$/.test(r.currency) ? toDto(money(BigInt(r.amount), r.currency as CurrencyCode)) : null,
+      status: r.status ?? "unknown",
+      resolution: r.resolution,
+      lastEvent: (r.event_type === "charge.dispute.resolve" ? "resolved" : r.event_type === "charge.dispute.remind" ? "reminder" : "opened") as CardDispute["lastEvent"],
+      at: r.received_at,
+      forReference: r.order_ref ?? r.delivery_ref,
+      kind: (r.order_ref ? "order" : r.delivery_ref ? "delivery" : null) as CardDispute["kind"],
+    }))
+    .sort((a, b) => b.at.getTime() - a.at.getTime());
+}
+
 /**
  * Puts a failed refund back in the queue so it can be sent to the provider
  * again. Only a failed refund can be reopened (a second retry while the first
