@@ -83,7 +83,8 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
             <ActionButton action={payOrderAgainAction} hidden={{ reference: order.reference }} label={`Pay ${format(fromDto(order.total))}`} pendingLabel="Opening payment..." />
             <p className="text-sm text-fg-muted">Orders not paid within an hour are cancelled automatically.</p>
           </>
-        )}        {["awaiting_payment", "awaiting_shop"].includes(order.stage) && (
+        )}
+        {["awaiting_payment", "awaiting_shop"].includes(order.stage) && (
           <div className="flex flex-col gap-2">
             <ActionButton action={cancelMyOrderAction} hidden={{ reference: order.reference }} label="Cancel order" pendingLabel="Cancelling order..." variant="secondary" />
             <p className="text-xs text-fg-muted">You can cancel directly until the business accepts. Any confirmed payment will be refunded.</p>
