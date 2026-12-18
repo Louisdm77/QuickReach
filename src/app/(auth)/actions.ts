@@ -16,6 +16,7 @@ import { coreEnv } from "@/platform/config/env";
 import { logger } from "@/platform/logging";
 import { supabaseServer } from "@/platform/supabase";
 import { FIRST_PAGE, isSignUpRole } from "../_components/role-choices";
+import { limitMfa, limitPasswordReset, limitSignIn, limitSignUp } from "./attempt-limits";
 
 /**
  * Account server actions. Every input is re-validated here (the browser checks
@@ -52,6 +53,8 @@ export async function signUpAction(_prev: FormState, form: FormData): Promise<Fo
   const values = { displayName: text(form, "displayName"), email: text(form, "email") };
   const parsed = signUpSchema.safeParse({ ...values, password: text(form, "password"), confirmPassword: text(form, "confirmPassword") });
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
+  const limited = await limitSignUp();
+  if (limited) return { error: limited, values };
 
   // What they chose before signing up decides where the new account goes first.
   const role = text(form, "role");
@@ -83,6 +86,11 @@ export async function signInAction(_prev: FormState, form: FormData): Promise<Fo
   const values = { email: text(form, "email") };
   const parsed = signInSchema.safeParse({ email: values.email, password: text(form, "password") });
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
+  const limited = await limitSignIn(parsed.data.email);
+  if (limited) {
+    log.info({ operation: "sign_in", code: "attempt_limit" }, "sign in attempt limit reached");
+    return { error: limited, values };
+  }
 
   const supabase = await supabaseServer();
   const { error } = await supabase.auth.signInWithPassword(parsed.data);
@@ -117,6 +125,8 @@ export async function forgotPasswordAction(_prev: FormState, form: FormData): Pr
   const values = { email: text(form, "email") };
   const parsed = forgotPasswordSchema.safeParse(values);
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
+  const limited = await limitPasswordReset(parsed.data.email);
+  if (limited) return { error: limited, values };
 
   const supabase = await supabaseServer();
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, { redirectTo: callbackUrl("/reset-password") });
@@ -194,6 +204,11 @@ export async function verifyTotpAction(_prev: FormState, form: FormData): Promis
   const code = totpCodeSchema.safeParse(text(form, "code"));
   if (!code.success) return { fieldErrors: { code: code.error.issues[0]?.message ?? "Invalid code." } };
 
+  const session = await getSession();
+  if (session) {
+    const limited = await limitMfa(session.userId);
+    if (limited) return { error: limited };
+  }
   const supabase = await supabaseServer();
   const { data: factors } = await supabase.auth.mfa.listFactors();
   const factor = (factors?.totp ?? []).find((f) => f.status === "verified");
