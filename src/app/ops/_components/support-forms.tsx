@@ -67,7 +67,7 @@ export function RefundReviewForm({
       {state.error && <Alert tone="danger">{state.error}</Alert>}
       {state.ok && <Alert tone="success">{state.message ?? "Decision saved."}</Alert>}
       <p className="text-sm text-fg-muted">
-        Maximum remaining refundable amount: <strong>{remaining} {currency}</strong>.
+        Maximum remaining refundable amount: <strong>{remaining}</strong>.
         A decision does not change the order status.
       </p>
       <label className="flex flex-col gap-1 text-sm font-semibold">
