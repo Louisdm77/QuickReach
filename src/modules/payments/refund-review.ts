@@ -1,5 +1,5 @@
 import "server-only";
-import { type Actor, authorize } from "@/modules/access";
+import { type Actor, authorize, platformCityScope } from "@/modules/access";
 import { createRefund, PaystackError } from "@/platform/paystack";
 import { db, withTransaction } from "@/platform/db";
 import { recordAudit } from "@/platform/events";
@@ -12,6 +12,7 @@ const log = logger.child({ module: "post-handoff-refund-review" });
 
 export type PostHandoffRefundContext = {
   eligible: boolean;
+  canReview: boolean;
   orderReference: string | null;
   orderStatus: string | null;
   fulfillmentStatus: string | null;
@@ -39,6 +40,7 @@ export async function getPostHandoffRefundContext(actor: Actor, ticketReference:
     fulfillment_status: string | null;
     handed_off_at: Date | null;
     branch_name: string | null;
+    city_id: string | null;
     amount_minor: bigint | null;
     amount_refunded_minor: bigint | null;
     reserved_minor: bigint | null;
@@ -51,7 +53,7 @@ export async function getPostHandoffRefundContext(actor: Actor, ticketReference:
     refund_status: string | null;
   }[]>`
     select o.reference as order_reference, o.status as order_status, f.status as fulfillment_status, f.handed_off_at,
-      b.name as branch_name, i.amount_minor, i.amount_refunded_minor,
+      b.name as branch_name, b.city_id, i.amount_minor, i.amount_refunded_minor,
       coalesce((select sum(r.amount_minor) from finance.refunds r
         where r.payment_intent_id = i.id and r.status in ('requested', 'processing')), 0)::bigint as reserved_minor,
       i.currency, i.status as payment_status,
@@ -74,11 +76,14 @@ export async function getPostHandoffRefundContext(actor: Actor, ticketReference:
   if (!row) throw NotFoundError("support_ticket");
   if (!row.order_reference) return null;
   const handedOff = row.handed_off_at !== null || row.fulfillment_status === "handed_off" || row.order_status === "fulfilled";
+  const scope = platformCityScope(actor, "refunds.create");
+  const canReview = scope === "all" || (Array.isArray(scope) && row.city_id !== null && scope.includes(row.city_id));
   const remaining = row.amount_minor === null || row.amount_refunded_minor === null
     ? null
     : row.amount_minor - row.amount_refunded_minor - (row.reserved_minor ?? 0n);
   return {
-    eligible: handedOff && row.payment_status !== null && row.payment_status !== "refunded" && remaining !== null && remaining > 0n && !row.review_status,
+    canReview,
+    eligible: canReview && handedOff && row.payment_status !== null && row.payment_status !== "refunded" && remaining !== null && remaining > 0n && !row.review_status,
     orderReference: row.order_reference,
     orderStatus: row.order_status,
     fulfillmentStatus: row.fulfillment_status,
@@ -113,15 +118,16 @@ export async function decidePostHandoffRefund(
   const prepared = await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const [row] = await tx<{
       ticket_id: string; order_id: string; organization_id: string; order_reference: string; order_status: string;
-      branch_id: string; fulfillment_status: string | null; handed_off_at: Date | null;
+      branch_id: string; city_id: string; fulfillment_status: string | null; handed_off_at: Date | null;
       intent_id: string | null; payment_status: string | null; provider_reference: string | null;
       currency: string | null; amount_minor: bigint | null; amount_refunded_minor: bigint | null;
     }[]>`
       select t.id as ticket_id, o.id as order_id, o.organization_id, o.reference as order_reference, o.status as order_status,
-        o.branch_id, f.status as fulfillment_status, f.handed_off_at,
+        o.branch_id, b.city_id, f.status as fulfillment_status, f.handed_off_at,
         i.id as intent_id, i.status as payment_status, i.provider_reference, i.currency, i.amount_minor, i.amount_refunded_minor
       from engagement.support_tickets t
       join commerce.orders o on o.id = t.order_id
+      join org.vendor_branches b on b.id = o.branch_id
       left join commerce.fulfillments f on f.order_id = o.id
       left join lateral (
         select pi.id, pi.status, pi.provider_reference, pi.currency, pi.amount_minor, pi.amount_refunded_minor
@@ -132,6 +138,7 @@ export async function decidePostHandoffRefund(
       order by f.created_at desc nulls last limit 1
       for update of t, o`;
     if (!row) throw NotFoundError("linked_order");
+    authorize(actor, "refunds.create", { cityId: row.city_id });
     if (!(row.handed_off_at || row.fulfillment_status === "handed_off" || row.order_status === "fulfilled")) {
       throw ConflictError("refund.review_before_handoff", "This review is only for an order that has been handed to the rider or fulfilled.");
     }
