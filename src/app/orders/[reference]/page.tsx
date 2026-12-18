@@ -96,7 +96,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
             {" "}<Link className="font-semibold underline" href={`/help?topic=order_issue&ref=${order.reference}#message`}>Request cancellation</Link>
           </Alert>
         )}
-        {["rider_assigned", "rider_to_shop", "rider_arrived", "picked_up", "on_the_way", "rider_waiting", "returning", "delivered"].includes(order.stage) && (
+        {["finding_rider", "rider_assigned", "rider_to_shop", "rider_arrived", "picked_up", "on_the_way", "rider_waiting", "returning", "delivered"].includes(order.stage) && (
           <p className="text-sm text-fg-muted">
             Something wrong with this order? <Link className="font-semibold underline" href={`/help?topic=order_issue&ref=${order.reference}#message`}>Report an issue to support</Link>.
           </p>
