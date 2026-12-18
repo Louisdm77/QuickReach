@@ -387,6 +387,10 @@ export type OrderView = {
   shopName: string;
   shopSlug: string;
   placedAt: Date;
+  /** When the payment was confirmed (null if not paid). */
+  paidAt: Date | null;
+  /** For a paid order the shop hasn't accepted: when it is cancelled and refunded if still not accepted. */
+  acceptBy: Date | null;
   stage: OrderStage;
   prepMinutes: number | null;
   acceptedAt: Date | null;
@@ -447,6 +451,7 @@ type OrderRow = {
   note: string | null;
   cancel_reason: string | null;
   pay_status: string | null;
+  paid_at: Date | null;
   refund_status: string | null;
   delivery_reference: string | null;
   delivery_status: string | null;
@@ -463,6 +468,7 @@ const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
          (select (q.breakdown ->> 'commissionBps')::int from pricing.price_quotes q where q.id = o.price_quote_id) as commission_bps,
          o.recipient_name, o.recipient_phone_e164 as recipient_phone, a.line1, a.area, o.customer_note as note, o.gift_note, o.cancel_reason,
          pi.status as pay_status,
+         pi.succeeded_at as paid_at,
          (select r.status from finance.refunds r where r.payment_intent_id = pi.id order by r.created_at desc limit 1) as refund_status,
          d.reference as delivery_reference, d.status as delivery_status, d.tracking_token,
          (select vb.name from org.vendor_branches vb where vb.id = o.branch_id) as branch_name,
@@ -476,7 +482,7 @@ const ORDER_SELECT = (sql: ReturnType<typeof db>) => sql`
   from commerce.orders o
   join org.organizations org on org.id = o.organization_id
   left join geo.addresses a on a.id = o.delivery_address_id
-  left join lateral (select i.id, i.status from finance.payment_intents i where i.order_id = o.id
+  left join lateral (select i.id, i.status, i.succeeded_at from finance.payment_intents i where i.order_id = o.id
                      order by (i.status in ('successful', 'refunded', 'partially_refunded')) desc, i.created_at desc limit 1) pi on true
   left join lateral (select f.id, f.status from commerce.fulfillments f where f.order_id = o.id order by f.created_at desc limit 1) f on true
   left join logistics.deliveries d on d.fulfillment_id = f.id`;
@@ -528,6 +534,8 @@ function toView(r: OrderRow, items: OrderItemRow[]): OrderView {
     shopName: r.shop,
     shopSlug: r.slug,
     placedAt: r.placed_at,
+    paidAt: r.paid_at,
+    acceptBy: stageOf(r) === "awaiting_shop" && r.paid_at ? new Date(r.paid_at.getTime() + ACCEPT_MINUTES * 60_000) : null,
     stage: stageOf(r),
     prepMinutes: r.prep_minutes,
     acceptedAt: r.accepted_at,
@@ -697,6 +705,59 @@ export async function expireUnpaidOrders(requestId: string, limit = 20, budgetMs
       return true;
     });
     if (done) cancelled++;
+  }
+  return cancelled;
+}
+
+/** How long a shop has to accept a paid order before it is cancelled and refunded. */
+export const ACCEPT_MINUTES = 15;
+
+/**
+ * Paid shop orders the shop hasn't accepted within ACCEPT_MINUTES of payment
+ * are cancelled and refunded in full, so a customer's money is never stuck
+ * with a shop that doesn't answer. Runs from the scheduled dispatch job.
+ */
+export async function expireUnacceptedOrders(requestId: string, limit = 10): Promise<number> {
+  const stale = await db()<{ id: string }[]>`
+    select o.id
+    from commerce.orders o
+    join finance.payment_intents i on i.order_id = o.id and i.status = 'successful'
+    where o.status = 'pending' and o.channel = 'marketplace'
+      and i.succeeded_at < now() - make_interval(mins => ${ACCEPT_MINUTES})
+    order by i.succeeded_at
+    limit ${limit}`;
+  let cancelled = 0;
+  for (const s of stale) {
+    const refund = await withTransaction({ actorId: null, actorType: "system", requestId }, async (tx) => {
+      const [o] = await tx<{ id: string; reference: string; organization_id: string; slug: string; status: string; payer: string | null }[]>`
+        select o.id, o.reference, o.organization_id, org.slug::text as slug, o.status,
+               (select i.payer_user_id from finance.payment_intents i where i.order_id = o.id and i.status = 'successful') as payer
+        from commerce.orders o join org.organizations org on org.id = o.organization_id
+        where o.id = ${s.id} for update of o`;
+      if (!o || o.status !== "pending" || !o.payer) return null; // accepted or cancelled meanwhile
+      const why = `The shop didn't accept the order within ${ACCEPT_MINUTES} minutes`;
+      await moveOrder(tx, o.id, "cancel", "cancelled", why);
+      await tx`update commerce.orders set cancel_reason = ${why} where id = ${o.id}`;
+      await moveFulfillment(tx, o.id, "cancel", "cancelled");
+      await cancelOpenIntents(tx, null, o.id);
+      await recordAudit(tx, { actorType: "system", actorId: null, organizationId: o.organization_id, action: "order.expired_unaccepted", resourceType: "order", resourceId: o.id, reason: why });
+      const eventId = await emitEvent(tx, { type: "order.cancelled", aggregateType: "order", aggregateId: o.id, organizationId: o.organization_id, payload: { reference: o.reference, by: "system", reason: "not_accepted" } });
+      await pushToShopper(tx, o.id, eventId, "order.not_accepted", (shop) => ({
+        title: `Order ${o.reference} cancelled`,
+        body: `${shop} didn't accept your order in time, so we cancelled it. Your money is being refunded in full.`,
+      }));
+      const users = await businessUserIds(tx, o.organization_id);
+      await queuePush(tx, {
+        userIds: users,
+        organizationId: o.organization_id,
+        template: "order.not_accepted_shop",
+        sourceEventId: eventId,
+        message: { title: `Order ${o.reference} was cancelled`, body: `It wasn't accepted within ${ACCEPT_MINUTES} minutes, so the customer was refunded.`, url: `/business/${o.slug}/orders` },
+      });
+      return requestFullRefund(tx, { orderId: o.id, requestedBy: o.payer, reason: why });
+    });
+    if (refund !== null) cancelled++;
+    await sendRefundAfterCancel(refund, requestId);
   }
   return cancelled;
 }

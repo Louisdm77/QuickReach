@@ -10,6 +10,8 @@ export {
   countMyLiveOrders,
   countNewShopOrders,
   newShopOrders,
+  ACCEPT_MINUTES,
+  expireUnacceptedOrders,
   expireUnpaidOrders,
   getMyOrder,
   listMyOrders,

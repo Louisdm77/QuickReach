@@ -664,6 +664,36 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect(unbalanced!.n).toBe(0);
   });
 
+  it("cancels and fully refunds a paid order the shop doesn't accept within 15 minutes", async () => {
+    const waiting = await placePaid(customer, 1);
+    const recent = await placePaid(customer, 1);
+    const accepted = await placePaid(customer, 1);
+    await orders.acceptOrder(branchOperator, orgId, accepted.reference, 10, "req");
+    const view = await orders.getMyOrder(customer, waiting.reference);
+    expect(view.stage).toBe("awaiting_shop");
+    expect(view.acceptBy!.getTime() - view.paidAt!.getTime()).toBe(orders.ACCEPT_MINUTES * 60_000);
+    // 16 minutes pass for two of them (test only: move the payment time back).
+    for (const r of [waiting.reference, accepted.reference]) {
+      await sql`update finance.payment_intents i set succeeded_at = now() - interval '16 minutes' from commerce.orders o where o.id = i.order_id and o.reference = ${r}`;
+    }
+    const before = paystack.refunds;
+    expect(await orders.expireUnacceptedOrders("req")).toBe(1);
+    expect(paystack.refunds).toBe(before + 1);
+    const done = await orders.getMyOrder(customer, waiting.reference);
+    expect(done.stage).toBe("cancelled");
+    expect(done.refund).toBe("pending");
+    expect(done.acceptBy).toBeNull();
+    expect((await orders.getMyOrder(customer, recent.reference)).stage).toBe("awaiting_shop"); // still within its 15 minutes
+    expect((await orders.getMyOrder(customer, accepted.reference)).stage).toBe("preparing"); // accepted orders are never touched
+    const [audited] = await sql<{ n: number }[]>`
+      select count(*)::int as n from platform.audit_log l join commerce.orders o on o.id = l.resource_id
+      where l.action = 'order.expired_unaccepted' and o.reference = ${waiting.reference}`;
+    expect(audited!.n).toBe(1);
+    expect(await orders.expireUnacceptedOrders("req")).toBe(0); // running again changes nothing
+    expect(paystack.refunds).toBe(before + 1);
+    await expect(orders.acceptOrder(branchOperator, orgId, waiting.reference, 10, "req")).rejects.toThrow(); // too late to accept
+  });
+
   it("lets the business cancel an accepted order and refund the customer", async () => {
     const { reference } = await placePaid(customer, 1);
     await orders.acceptOrder(branchOperator, orgId, reference, 10, "req");

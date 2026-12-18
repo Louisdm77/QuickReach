@@ -452,6 +452,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
       const detail = await render(OrderPage({ params: Promise.resolve({ reference: orderRef }), searchParams: Promise.resolve({}) } as never));
       expect(detail).toContain("2 × Screen Test Amala");
       expect(detail).toContain("Screen Buyer");
+      expect(detail).toContain("we&#x27;ll cancel it and refund you in full automatically");
 
       // Home address: asked for on the home page, then shown there and used for orders.
       const { default: AddressPage } = await import("./address/page");
@@ -494,6 +495,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
       expect(fresh).not.toContain("Accept order");
       expect(fresh).toContain("Screen Buyer");
       expect(fresh).toContain("Branch staff handle this order");
+      expect(fresh).toContain("Accept or reject by");
       await expect(orders.acceptOrder(who.actor!, orgId, orderRef, 20, "req_screens")).rejects.toThrow();
 
       await as(adminId);

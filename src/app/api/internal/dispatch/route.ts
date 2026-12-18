@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { advanceDispatch, expireLateRiderArrivals } from "@/modules/logistics/server";
 import { sendQueuedPush, sendQueuedSms } from "@/modules/notifications/server";
+import { expireUnacceptedOrders } from "@/modules/orders/server";
 import { requestId } from "@/platform/ids";
 import { logger } from "@/platform/logging";
 
@@ -27,6 +28,11 @@ export async function POST(request: NextRequest) {
   const id = requestId();
   try {
     await expireLateRiderArrivals(id, 25);
+    // Paid shop orders the shop never accepted: cancel and refund. Kept apart so a
+    // Paystack hiccup here never stops riders being dispatched.
+    await expireUnacceptedOrders(id, 10).catch((error: unknown) => {
+      logger.error({ err: error, module: "orders", requestId: id }, "cancelling unaccepted shop orders failed");
+    });
     // Run independent work together so a slow dispatch batch does not prevent
     // the notification queues from being serviced during this invocation.
     await Promise.all([
