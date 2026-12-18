@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { getActor } from "@/modules/identity/server";
-import { type AdminRefund, type CompletedRefund, type DayFigures, getMoneyReport, listCardDisputes, listCompletedRefunds, listFailedRefunds, listRecentWithdrawals, listRefundsAwaitingConfirmation, shopCommissionBps } from "@/modules/payments/server";
+import { type AdminRefund, type CompletedRefund, type DayFigures, getMoneyReport, listCardDisputes, listCompletedRefunds, listFailedRefunds, listRecentWithdrawals, listRefundsAwaitingConfirmation, listShopCommissions, shopCommissionBps } from "@/modules/payments/server";
 import { type CurrencyCode, format, fromDto, money } from "@/platform/money";
 import { Alert, Card } from "@/ui";
 import { DetailsForm } from "../../account/profile-forms";
 import { CheckRefundForm, RetryRefundForm } from "../_components/refund-forms";
-import { checkRefundAction, retryRefundAction, saveShopCommissionAction } from "../payout-actions";
+import { checkRefundAction, retryRefundAction, saveShopCommissionAction, setShopCommissionAction } from "../payout-actions";
+import { ShopCommissionForm } from "../_components/shop-commission-form";
 
 export const metadata: Metadata = { title: "Money" };
 
@@ -27,6 +28,7 @@ export default async function OpsMoneyPage() {
   const disputes = await listCardDisputes(actor).catch(() => []);
   const completedRefunds = await listCompletedRefunds(actor).catch(() => []);
   const commissionPercent = (await shopCommissionBps().catch(() => 0)) / 100;
+  const shopRates = await listShopCommissions(actor).catch(() => ({ overrides: [], shops: [] }));
   const c = report.currency;
   const m = (v: bigint) => format(money(v, c), "en-NG", { hideZeroMinor: true });
 
@@ -137,6 +139,31 @@ export default async function OpsMoneyPage() {
           action={saveShopCommissionAction}
           fields={[{ name: "commission", label: "Commission on shop sales (%)", value: String(commissionPercent), hint: "For example 10. Use 0 for none." }]}
         />
+        <details className="rounded-[var(--radius-md)] border border-border p-3" open={shopRates.overrides.length > 0}>
+          <summary className="cursor-pointer text-sm font-semibold">
+            Shops with their own rate ({shopRates.overrides.length})
+          </summary>
+          <p className="mt-2 text-sm text-fg-muted">
+            Give a partner shop a different rate. Like the main rate, it only applies to orders placed after you save it. Changes need a reason and are
+            recorded.
+          </p>
+          {shopRates.overrides.length > 0 && (
+            <ul className="mt-2 flex flex-col divide-y divide-border text-sm">
+              {shopRates.overrides.map((o) => (
+                <li key={o.organizationId} className="flex flex-wrap justify-between gap-2 py-2">
+                  <span className="font-medium">{o.shop}</span>
+                  <span className="text-fg-muted">
+                    <strong className="text-fg">{o.bps / 100}%</strong> since {dateTime.format(o.since)}
+                    {o.setBy ? ` · set by ${o.setBy}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="mt-3">
+            <ShopCommissionForm action={setShopCommissionAction} shops={shopRates.shops} mainPercent={commissionPercent} />
+          </div>
+        </details>
       </Card>
 
       <DownloadReport />

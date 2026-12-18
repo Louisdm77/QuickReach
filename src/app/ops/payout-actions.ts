@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getActor, getSession } from "@/modules/identity/server";
-import { checkRefundWithProvider, MAX_SHOP_COMMISSION_BPS, recordManualBusinessPayout, recordManualRiderPayout, retryFailedRefund, saveShopCommission } from "@/modules/payments/server";
+import { checkRefundWithProvider, MAX_SHOP_COMMISSION_BPS, recordManualBusinessPayout, recordManualRiderPayout, retryFailedRefund, saveShopCommission, setShopCommission } from "@/modules/payments/server";
 import { parseMajor } from "@/platform/money";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText } from "../_lib/form-state";
@@ -103,4 +103,28 @@ export async function checkRefundAction(_prev: FormState, form: FormData): Promi
   } catch (error) {
     return errorToFormState(error, { operation: "check_refund" });
   }
+}
+
+/** Give one shop its own commission rate, or put it back on the main rate. Needs a reason; audited. */
+export async function setShopCommissionAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await staffActor();
+  if (!actor) return { error: "Your session has expired. Sign in again." };
+  const values = { organizationId: formText(form, "organizationId"), intent: formText(form, "intent"), commission: formText(form, "commission").trim(), reason: formText(form, "reason") };
+  const reset = values.intent === "reset";
+  if (!values.organizationId) return { fieldErrors: { organizationId: "Choose a shop." }, values };
+  let bps: number | null = null;
+  if (!reset) {
+    const percent = Number(values.commission);
+    if (!/^\d{1,2}(\.\d{1,2})?$/.test(values.commission) || percent > MAX_SHOP_COMMISSION_BPS / 100) {
+      return { fieldErrors: { commission: `Enter a percentage from 0 to ${MAX_SHOP_COMMISSION_BPS / 100}, for example 8.` }, values };
+    }
+    bps = Math.round(percent * 100);
+  }
+  try {
+    await setShopCommission(actor, values.organizationId, bps, values.reason, await currentRequestId());
+  } catch (error) {
+    return errorToFormState(error, { operation: "set_shop_commission", values });
+  }
+  revalidatePath("/ops/money");
+  return { ok: true, message: reset ? "Back on the main rate for new orders." : `Saved. New orders from this shop pay ${bps! / 100}% commission.` };
 }

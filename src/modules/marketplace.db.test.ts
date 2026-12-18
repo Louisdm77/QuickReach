@@ -1115,6 +1115,57 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     }
     expect((await orders.quoteOrder(customer, basket(1), "req")).serviceFee.amount_minor).toBe("0");
   });
+  it("gives one shop its own commission rate, fixed per order like the main rate", async () => {
+    const quotedBps = async (quoteId: string) =>
+      (await sql<{ bps: number }[]>`select (breakdown ->> 'commissionBps')::int as bps from pricing.price_quotes where id = ${quoteId}`)[0]!.bps;
+    const branchId = (await catalog.getShop(slug))!.branches[0]!.id;
+    const basket = (quantity: number) => checkout(quantity, { branchId });
+    try {
+      await payments.saveShopCommission(admin, 1000, "req"); // main rate 10%
+      const manager: Actor = { ...admin, platformRoles: [{ role: "ops_manager", cityIds: null }] };
+      await expect(payments.setShopCommission(manager, orgId, 500, "Launch partner", "req")).rejects.toThrow();
+      await expect(payments.setShopCommission(owner, orgId, 500, "Launch partner", "req")).rejects.toThrow();
+      await expect(payments.setShopCommission({ ...admin, mfaVerifiedAt: null }, orgId, 500, "Launch partner", "req")).rejects.toThrow(/authenticator/);
+      await expect(payments.setShopCommission(admin, orgId, 500, "", "req")).rejects.toThrow(/reason/);
+      await expect(payments.setShopCommission(admin, orgId, 9000, "Launch partner", "req")).rejects.toThrow(/percentage/);
+
+      const before = await orders.quoteOrder(customer, basket(1), "req");
+      expect(await quotedBps(before.quoteId)).toBe(1000);
+      await payments.setShopCommission(admin, orgId, 500, "Launch partner, 5% for 3 months", "req");
+      expect(await payments.shopCommissionBps(undefined, orgId)).toBe(500);
+      expect(await payments.shopCommissionBps()).toBe(1000); // other shops unchanged
+      expect((await payments.listShopCommissions(admin)).overrides).toEqual([expect.objectContaining({ organizationId: orgId, bps: 500 })]);
+      expect((await payments.getBusinessEarnings(owner, orgId)).commissionPercent).toBe(5);
+
+      // An order quoted before keeps 10%; one quoted now gets 5%, and keeps it after the rate is put back.
+      const { reference: oldRef } = await orders.placeOrder(customer, before.quoteId, basket(1), "req");
+      await pay(oldRef);
+      const now = await orders.quoteOrder(customer, basket(2), "req");
+      expect(await quotedBps(now.quoteId)).toBe(500);
+      const { reference } = await orders.placeOrder(customer, now.quoteId, basket(2), "req");
+      await pay(reference);
+      await payments.setShopCommission(admin, orgId, 700, "Renegotiated to 7%", "req");
+      await payments.setShopCommission(admin, orgId, null, "Partner period ended", "req");
+      expect(await payments.shopCommissionBps(undefined, orgId)).toBe(1000);
+      expect((await payments.listShopCommissions(admin)).overrides).toEqual([]);
+      const shopOrders = await orders.listShopOrders(owner, orgId);
+      expect(shopOrders.find((o) => o.reference === oldRef)?.commission.amount_minor).toBe("25000"); // 10% of N2,500
+      expect(shopOrders.find((o) => o.reference === reference)?.commission.amount_minor).toBe("25000"); // 5% of N5,000
+      expect(await quotedBps((await orders.quoteOrder(customer, basket(1), "req")).quoteId)).toBe(1000);
+
+      const history = await sql<{ bps: number; closed: boolean }[]>`
+        select marketplace_commission_bps as bps, effective_to is not null as closed from finance.commission_agreements where organization_id = ${orgId} order by effective_from`;
+      expect(history).toEqual([{ bps: 500, closed: true }, { bps: 700, closed: true }]); // kept, not deleted
+      const audits = await sql<{ action: string; reason: string }[]>`
+        select action, reason from platform.audit_log where resource_id = ${orgId} and action like 'fees.shop_commission_%' order by occurred_at`;
+      expect(audits.map((a) => a.action)).toEqual(["fees.shop_commission_set", "fees.shop_commission_set", "fees.shop_commission_reset"]);
+      for (const r of [oldRef, reference]) await orders.rejectOrder(branchOperator, orgId, r, "Test clean-up", "req");
+    } finally {
+      await payments.setShopCommission(admin, orgId, null, "Test clean-up", "req");
+      await payments.saveShopCommission(admin, 0, "req");
+    }
+  });
+
   it("supports pickup orders without creating a rider delivery", async () => {
     const shop = (await catalog.getShop(slug))!;
     const branchId = shop.branches[0]!.id;

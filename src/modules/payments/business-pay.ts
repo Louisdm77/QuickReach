@@ -82,7 +82,7 @@ export async function getBusinessEarnings(actor: Actor, organizationId: string):
   const currency = await currencyOf(sql, organizationId);
   const [owed, commissionBps, pending, week, branchBalances, sales, payouts] = await Promise.all([
     owedToBusiness(sql, organizationId, currency, branchIds),
-    shopCommissionBps(sql),
+    shopCommissionBps(sql, organizationId),
     sql<{ total: bigint }[]> `
       select coalesce(sum(${SHOP_RECEIVES(sql)}), 0)::bigint as total from commerce.orders o
       left join pricing.price_quotes q on q.id = o.price_quote_id

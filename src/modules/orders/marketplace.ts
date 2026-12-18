@@ -202,7 +202,7 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
       delivery: pricedDelivery.lines.map((l) => ({ kind: l.kind, label: l.label, amount_minor: l.amount.amountMinor.toString() })),
       riderShareBps: delivery.riderShareBps,
       // Dehlivar's commission on the items, fixed at the rate in force now (taken from the shop's money when the order is delivered).
-      commissionBps: await shopCommissionBps(tx),
+      commissionBps: await shopCommissionBps(tx, shop.id),
       sizeClass,
       // Hashes only: never persist raw cart, recipient or coordinate data for diagnostics.
       checkoutInputHashes: fingerprintFieldHashes(customerId, input),
