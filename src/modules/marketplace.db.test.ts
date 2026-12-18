@@ -511,6 +511,35 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     expect((await orders.getMyOrder(customer, reference)).refund).toBe("done");
   });
 
+  it("automatically refunds a shop order paid after it was cancelled", async () => {
+    const input = checkout(1);
+    const quote = await orders.quoteOrder(customer, input, "req");
+    const { reference } = await orders.placeOrder(customer, quote.quoteId, input, "req");
+
+    // The shop cancels while the checkout is still unpaid.
+    await orders.rejectOrder(branchOperator, orgId, reference, "Out of stock", "req");
+    expect((await orders.getMyOrder(customer, reference)).stage).toBe("cancelled");
+    expect((await intentOf(reference)).status).toBe("cancelled");
+
+    const before = paystack.refunds;
+    const body = await pay(reference); // Paystack reports success after cancellation.
+    expect(paystack.refunds).toBe(before + 1);
+    expect((await orders.getMyOrder(customer, reference)).stage).toBe("cancelled");
+    expect((await orders.getMyOrder(customer, reference)).refund).toBe("pending");
+
+    const [refund] = await sql<{ amount: bigint; status: string }[]>
+      `select r.amount_minor as amount, r.status
+       from finance.refunds r
+       join finance.payment_intents i on i.id = r.payment_intent_id
+       join commerce.orders o on o.id = i.order_id
+       where o.reference = ${reference}`;
+    expect(refund?.amount).toBe(BigInt(quote.total.amount_minor));
+    expect(refund?.status).toBe("processing");
+
+    // Replaying the same successful-payment webhook must not create another refund.
+    expect((await logistics.handlePaystackWebhook(body, sign(body), "req")).status).toBe(200);
+    expect(paystack.refunds).toBe(before + 1);
+  });
   it("refunds when the order's delivery is cancelled before pickup", async () => {
     const { reference } = await placePaid(customer, 1);
     await orders.acceptOrder(branchOperator, orgId, reference, 10, "req");
