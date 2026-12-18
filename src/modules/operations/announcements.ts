@@ -189,8 +189,9 @@ export async function stopBanner(actor: Actor, bannerId: string, requestId: stri
 /**
  * The banners this visitor should see: riders see rider banners (their home
  * city), business staff see business banners (their branches' cities),
- * customers and visitors see customer banners (city ones only if their saved
- * address is in that city), and "everyone" banners follow the same city rule.
+ * customers see customer banners (city ones if they've ordered or sent
+ * something there, or their saved address is there), visitors only banners for
+ * every city, and "everyone" banners follow the same city rules.
  * Staff in Admin see none.
  */
 export async function bannersFor(actor: Actor | null): Promise<{ id: string; title: string; body: string }[]> {
@@ -208,8 +209,11 @@ export async function bannersFor(actor: Actor | null): Promise<{ id: string; tit
     cities = (await sql<{ c: string }[]>`
       select distinct city_id as c from org.vendor_branches where organization_id = any(${actor.memberships.map((m) => m.organizationId)}::uuid[])`).map((r) => r.c);
   } else if (actor?.customerId) {
+    // Same rule as the phone notification: where they've ordered or sent something, plus their saved address.
     cities = (await sql<{ c: string }[]>`
-      select a.city_id as c from identity.customers cu join geo.addresses a on a.id = cu.default_address_id where cu.id = ${actor.customerId} and a.city_id is not null`).map((r) => r.c);
+      select a.city_id as c from identity.customers cu join geo.addresses a on a.id = cu.default_address_id where cu.id = ${actor.customerId}
+      union select b.city_id from commerce.orders o join org.vendor_branches b on b.id = o.branch_id where o.customer_id = ${actor.customerId}
+      union select d.city_id from logistics.delivery_requests r join logistics.deliveries d on d.delivery_request_id = r.id where r.sender_customer_id = ${actor.customerId}`).map((r) => r.c);
   }
   return live
     .filter((b) => (b.audience === "everyone" || b.audience === kind) && (b.cityId === null || cities.includes(b.cityId)))

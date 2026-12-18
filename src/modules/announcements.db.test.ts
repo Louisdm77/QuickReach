@@ -101,12 +101,25 @@ describe.skipIf(!url)("announcements (database)", () => {
     expect(await titles(riderActor)).not.toContain(lagosTitle); // another city
     expect(await titles(shopActor)).toContain(everyoneTitle);
     expect(await titles(shopActor)).not.toContain(riderTitle);
+    // A customer with no saved address who ordered in Ibadan sees Ibadan customer banners.
+    const customerTitle = `Banner Ibadan customers ${tag}`;
+    await ops.sendAnnouncement(admin, { audience: "customers", cityId: ibadanId, title: customerTitle, body: "Shops close early today.", push: false, banner: true }, "req");
+    const [c1] = await sql<{ id: string; address: string | null }[]>`select id, default_address_id as address from identity.customers where user_id = ${await id("c1")}`;
+    await sql`update identity.customers set default_address_id = null where id = ${c1!.id}`;
+    const customerActor: Actor = { userId: await id("c1"), platformRoles: [], memberships: [], driverId: null, customerId: c1!.id, mfaVerifiedAt: null };
+    expect(await titles(customerActor)).toEqual(expect.arrayContaining([customerTitle, everyoneTitle]));
+    expect(await titles(customerActor)).not.toContain(riderTitle);
+    const newCustomer = (await sql<{ id: string }[]>`
+      insert into auth.users (id, email, email_confirmed_at) values (gen_random_uuid(), ${`banner-new-${tag}@example.com`}, now()) returning id`)[0]!.id;
+    const [nc] = await sql<{ id: string }[]>`insert into identity.customers (user_id) values (${newCustomer}) returning id`;
+    expect(await titles({ ...customerActor, userId: newCustomer, customerId: nc!.id })).not.toContain(customerTitle); // never ordered in Ibadan
+    if (c1!.address) await sql`update identity.customers set default_address_id = ${c1!.address} where id = ${c1!.id}`;
     expect(await titles(null)).toEqual(expect.arrayContaining([everyoneTitle])); // visitors see "everyone" banners for every city
     expect(await titles(null)).not.toContain(riderTitle);
     expect(await ops.bannersFor(admin)).toEqual([]); // staff see them in Admin instead
 
     const live = await ops.listActiveBanners(admin);
-    expect(live.length).toBe(before + 3);
+    expect(live.length).toBe(before + 4);
     const riderBanner = live.find((b) => b.title === riderTitle)!;
     await expect(ops.stopBanner(staff("ops_manager", [lagosId]), riderBanner.id, "req")).rejects.toThrow(); // not their city
     await ops.stopBanner(admin, riderBanner.id, "req");
