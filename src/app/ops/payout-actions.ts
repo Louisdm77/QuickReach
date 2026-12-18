@@ -82,9 +82,9 @@ export async function retryRefundAction(_prev: FormState, form: FormData): Promi
   try {
     const result = await retryRefund(actor, refundId, await currentRequestId());
     revalidatePath("/ops/money");
-    return result === "sent"
-      ? { ok: true, message: "Sent to Paystack again. It shows as refunded once Paystack confirms." }
-      : { error: "Paystack refused it again. Refund by bank transfer and note it in the history." };
+    if (result === "sent") return { ok: true, message: "Sent to Paystack again. It shows as refunded once Paystack confirms." };
+    if (result === "failed") return { error: "Paystack refused it again. Refund by bank transfer and note it in the history." };
+    return { error: "Paystack didn't give a clear answer, so this refund may still go through. It is no longer marked failed; don't refund it another way until its status is confirmed." };
   } catch (error) {
     return errorToFormState(error, { operation: "retry_refund" });
   }
