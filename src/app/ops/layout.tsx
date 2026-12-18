@@ -30,6 +30,7 @@ export default async function OpsLayout({ children }: LayoutProps<"/ops">) {
         { href: "/ops/business-pay", label: "Business pay" },
         { href: "/ops/money", label: "Money" },
         { href: "/ops/activity", label: "Admin activity" },
+        { href: "/ops/team", label: "Team" },
         { href: "/ops/cities", label: "Cities & prices" },
       ]}
     >

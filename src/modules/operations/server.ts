@@ -3,3 +3,4 @@ export { getOperationsOverview, launchReadiness, type CityReadiness, type Operat
 export { countPeople, countPeopleStatuses, exportPeople, listPeople, PEOPLE_PAGE_SIZE, type PeopleFilter, type PeopleStatusCounts, type Person, PERSON_ROLES, type PersonRole, type PersonStatus } from "./people";
 
 export { setAccountStatus, type ManagedAccountStatus } from "./account-status";
+export { addStaffRole, listTeam, removeStaffRole, STAFF_ROLE_LABELS, type StaffGrant, type StaffMember } from "./team";
