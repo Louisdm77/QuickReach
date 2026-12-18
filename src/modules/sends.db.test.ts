@@ -8,7 +8,7 @@ import type { Actor } from "@/modules/access";
  */
 const url = process.env.TEST_DATABASE_URL;
 const SECRET = "sk_test_quickreach_sends_test";
-const paystack = { refunds: 0, refuseRefunds: false };
+const paystack = { refunds: 0, refuseRefunds: false, refundAnswer: "ok" as "ok" | "timeout" | "server_error" };
 const txId = () => Date.now() * 1000 + Math.floor(Math.random() * 1000);
 const fakeFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
   const u = String(input);
@@ -19,6 +19,8 @@ const fakeFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit
   }
   if (u.endsWith("/refund")) {
     if (paystack.refuseRefunds) return new Response(JSON.stringify({ status: false, message: "Refund could not be processed" }), { status: 400 });
+    if (paystack.refundAnswer === "timeout") throw new TypeError("fetch failed: The operation was aborted due to timeout");
+    if (paystack.refundAnswer === "server_error") return new Response(JSON.stringify({ status: false, message: "Something went wrong" }), { status: 502 });
     paystack.refunds++;
     return json({ id: txId(), status: "pending" });
   }
@@ -286,6 +288,55 @@ describe.skipIf(!url)("sending a package (database)", () => {
     const [unbalanced] = await sql<{ n: number }[]>`
       select count(*)::int as n from (select journal_id from finance.ledger_entries group by journal_id having sum(amount_minor) <> 0) x`;
     expect(unbalanced!.n).toBe(0);
+  });
+
+  it("never treats a timeout or Paystack server error as a failed refund, so it can't be retried twice", async () => {
+    const payments = await import("@/modules/payments/server");
+    for (const answer of ["timeout", "server_error"] as const) {
+      const quote = await logistics.quotePersonalDelivery(sender, send(), "req");
+      const { reference } = await logistics.createPersonalDelivery(sender, quote.quoteId, send(), "req");
+      const intent = await pay(reference);
+      paystack.refundAnswer = answer;
+      try {
+        await logistics.cancelMySend(sender, reference, "req"); // the refund request gets no clear answer
+      } finally {
+        paystack.refundAnswer = "ok";
+      }
+      const [row] = await sql<{ id: string; status: string }[]>`
+        select r.id, r.status from finance.refunds r join finance.payment_intents i on i.id = r.payment_intent_id where i.provider_reference = ${intent.ref}`;
+      expect(row!.status).toBe("requested"); // may still go through at Paystack: not "failed"
+      expect((await payments.listFailedRefunds(admin)).map((r) => r.forReference)).not.toContain(reference);
+      await expect(logistics.retryRefund(admin, row!.id, "req")).rejects.toThrow(/nothing to retry/);
+      expect((await logistics.getMySend(sender, reference)).payment.status).toBe("refund_pending");
+      // Paystack's webhook later settles it as usual.
+      const done = JSON.stringify({ event: "refund.processed", data: { id: txId(), transaction_reference: intent.ref, amount: Number(intent.amount) } });
+      expect((await logistics.handlePaystackWebhook(done, sign(done), "req")).status).toBe(200);
+      expect((await logistics.getMySend(sender, reference)).payment.status).toBe("refunded");
+    }
+  });
+
+  it("reports an unclear answer to an admin retry without marking it failed again", async () => {
+    const quote = await logistics.quotePersonalDelivery(sender, send(), "req");
+    const { reference } = await logistics.createPersonalDelivery(sender, quote.quoteId, send(), "req");
+    const intent = await pay(reference);
+    paystack.refuseRefunds = true; // a clear refusal: failed, retryable
+    try {
+      await logistics.cancelMySend(sender, reference, "req");
+    } finally {
+      paystack.refuseRefunds = false;
+    }
+    const [row] = await sql<{ id: string; status: string }[]>`
+      select r.id, r.status from finance.refunds r join finance.payment_intents i on i.id = r.payment_intent_id where i.provider_reference = ${intent.ref}`;
+    expect(row!.status).toBe("failed");
+    paystack.refundAnswer = "timeout";
+    try {
+      expect(await logistics.retryRefund(admin, row!.id, "req")).toBe("unconfirmed");
+    } finally {
+      paystack.refundAnswer = "ok";
+    }
+    const [after] = await sql<{ status: string }[]>`select status from finance.refunds where id = ${row!.id}`;
+    expect(after!.status).toBe("requested");
+    await expect(logistics.retryRefund(admin, row!.id, "req")).rejects.toThrow(/nothing to retry/); // no second attempt
   });
 
   it("marks refunds Paystack reports as failed, and lets an admin retry them once", async () => {

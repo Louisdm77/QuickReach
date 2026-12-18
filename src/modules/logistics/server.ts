@@ -57,6 +57,7 @@ export {
   type DeliveryPaymentInfo,
   handlePaystackWebhook,
   paymentsRequired,
+  type RefundSendOutcome,
   retryRefund,
   sendRefundAfterCancel,
   startDeliveryCheckout,

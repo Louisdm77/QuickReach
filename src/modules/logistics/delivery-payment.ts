@@ -24,7 +24,7 @@ import { db, type Tx, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
 import { AppError, ConflictError, NotFoundError } from "@/platform/errors";
 import { logger } from "@/platform/logging";
-import { createRefund, initializeTransaction, paystackConfigured, verifyTransaction, verifyWebhookSignature } from "@/platform/paystack";
+import { createRefund, initializeTransaction, PaystackError, paystackConfigured, verifyTransaction, verifyWebhookSignature } from "@/platform/paystack";
 import { offerToNearest } from "./auto-dispatch";
 import { notifyDeliveryReleased } from "./notify";
 import { onOrderDeliveryCancelled, onOrderPaid } from "./order-deliveries";
@@ -163,20 +163,19 @@ async function applyCharge(tx: Tx, charge: Charge, raw: JSONValue, webhookEventI
 }
 
 /**
- * An admin sends a failed refund to Paystack again (fresh two-step sign-in
- * required). Paystack refuses to refund more than was paid, so a retry can
- * never return the money twice.
+ * An admin sends a refund Paystack definitely refused to Paystack again (fresh
+ * two-step sign-in required). Only a refund marked failed can be retried, and a
+ * refund is only marked failed when Paystack clearly refused it, never after a
+ * timeout or server error (that one could still go through).
  */
-export async function retryRefund(actor: Actor, refundId: string, requestId: string): Promise<"sent" | "failed"> {
+export async function retryRefund(actor: Actor, refundId: string, requestId: string): Promise<RefundSendOutcome> {
   authorize(actor, "refunds.create");
   const refund = await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const r = await reopenFailedRefund(tx, refundId);
     await recordAudit(tx, { actorId: actor.userId, organizationId: r.organizationId, action: "payment.refund_retried", resourceType: "refund", resourceId: r.refundId });
     return r;
   });
-  await sendRefund(refund, requestId);
-  const [row] = await db()<{ status: string }[]>`select status from finance.refunds where id = ${refundId}`;
-  return row?.status === "failed" ? "failed" : "sent";
+  return sendRefund(refund, requestId);
 }
 
 /** Refunds need a person on record; for automatic ones we use whoever started the payment. */
@@ -185,13 +184,27 @@ async function systemUser(tx: Tx, intentId: string): Promise<string> {
   return row!.payer;
 }
 
-async function sendRefund(refund: NonNullable<Awaited<ReturnType<typeof requestFullRefund>>>, requestId: string): Promise<void> {
+/**
+ * "sent": Paystack accepted the request. "failed": Paystack clearly refused it, so nothing
+ * happened there and it may be retried. "unconfirmed": no clear answer (timeout or a
+ * Paystack server error): the refund may still go through, so it stays "requested" and
+ * must never be retried until its real status is known.
+ */
+export type RefundSendOutcome = "sent" | "failed" | "unconfirmed";
+
+async function sendRefund(refund: NonNullable<Awaited<ReturnType<typeof requestFullRefund>>>, requestId: string): Promise<RefundSendOutcome> {
   try {
     const r = await createRefund({ reference: refund.reference, amountMinor: refund.amountMinor, merchantNote: "Dehlivar refund" });
     await withTransaction({ actorId: null, actorType: "system", requestId }, (tx) => markRefundSent(tx, refund.refundId, String(r.id)));
+    return "sent";
   } catch (error) {
-    log.error({ err: error, refundId: refund.refundId }, "refund request to Paystack failed");
-    await withTransaction({ actorId: null, actorType: "system", requestId }, (tx) => markRefundFailed(tx, refund.refundId));
+    if (error instanceof PaystackError && error.refused) {
+      log.error({ err: error, refundId: refund.refundId }, "Paystack refused the refund request");
+      await withTransaction({ actorId: null, actorType: "system", requestId }, (tx) => markRefundFailed(tx, refund.refundId));
+      return "failed";
+    }
+    log.error({ err: error, refundId: refund.refundId }, "no clear answer from Paystack to a refund request; left unconfirmed, not retried");
+    return "unconfirmed";
   }
 }
 
