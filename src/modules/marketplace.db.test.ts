@@ -549,6 +549,29 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
       where j.reference_id = ${refund!.id} and j.kind = 'post_handoff_business_refund'
         and a.owner_type = 'branch' and a.owner_id = ${refund!.branch_id} and a.purpose = 'sales_payable'`;
     expect(branchDebit?.amount).toBe(100_000n);
+
+    const platformReference = await deliverPaidOrder();
+    const platformTicket = await support.openTicket(customer.userId, {
+      topic: "order_issue", message: "The package was damaged during the trip.", reference: platformReference,
+    }, "req_platform_refund_ticket");
+    const platformDecision = await payments.decidePostHandoffRefund(admin, platformTicket.reference, {
+      decision: "approve", amount: "500", costBearer: "platform", reason: "The rider handling caused the damage.",
+    }, "req_platform_refund_decision");
+    expect(platformDecision).toEqual({ decision: "approved", refundStatus: "processing" });
+    const [platformRefund] = await sql<{ id: string; provider_refund_id: string }[]>`
+      select r.id, r.provider_refund_id from finance.refunds r
+      join finance.payment_intents i on i.id = r.payment_intent_id
+      join commerce.orders o on o.id = i.order_id where o.reference = ${platformReference}`;
+    const platformPayment = await intentOf(platformReference);
+    const platformBody = JSON.stringify({ event: "refund.processed", data: {
+      id: Number(platformRefund!.provider_refund_id), transaction_reference: platformPayment.ref, amount: 50_000,
+    } });
+    await logistics.handlePaystackWebhook(platformBody, sign(platformBody), "req_platform_refund_processed");
+    const [platformExpense] = await sql<{ amount: bigint }[]>`
+      select b.balance_minor as amount from finance.ledger_accounts a
+      join finance.account_balances b on b.account_id = a.id
+      where a.owner_type = 'platform' and a.owner_id is null and a.purpose = 'refund_expense' and a.currency = 'NGN'`;
+    expect(platformExpense?.amount).toBe(50_000n);
   });
   it("refunds the customer in full when the business can't do the order", async () => {
     const { reference } = await placePaid(customer, 1);
