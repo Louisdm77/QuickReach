@@ -19,6 +19,7 @@ export default async function OpsLayout({ children }: LayoutProps<"/ops">) {
       help={false}
       tabs={[
         { href: "/ops", label: "Overview", exact: true },
+        { href: "/ops/orders", label: "Orders" },
         { href: "/ops/deliveries", label: "Deliveries" },
         { href: "/ops/incidents", label: "Incidents" },
         { href: "/ops/businesses", label: "Businesses" },

@@ -694,6 +694,20 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     await expect(orders.acceptOrder(branchOperator, orgId, waiting.reference, 10, "req")).rejects.toThrow(); // too late to accept
   });
 
+  it("shows admins shop orders in progress, read-only and only to staff", async () => {
+    const paid = await placePaid(customer, 1);
+    const quote = await orders.quoteOrder(customer, checkout(1), "req");
+    const { reference: unpaid } = await orders.placeOrder(customer, quote.quoteId, checkout(1), "req");
+    const open = await orders.listOrdersForOps(admin, "open");
+    const mine = open.find((o) => o.reference === paid.reference);
+    expect(mine).toMatchObject({ status: "pending", payment: "paid", needsAttention: null });
+    expect(mine!.acceptBy).toBeInstanceOf(Date);
+    expect(open.map((o) => o.reference)).not.toContain(unpaid); // unpaid orders aren't the shop's problem yet
+    expect((await orders.listOrdersForOps(admin, "today")).map((o) => o.reference)).toEqual(expect.arrayContaining([paid.reference, unpaid]));
+    await expect(orders.listOrdersForOps(customer, "open")).rejects.toThrow();
+    await expect(orders.listOrdersForOps(branchOperator, "open")).rejects.toThrow();
+  });
+
   it("lets the business cancel an accepted order and refund the customer", async () => {
     const { reference } = await placePaid(customer, 1);
     await orders.acceptOrder(branchOperator, orgId, reference, 10, "req");

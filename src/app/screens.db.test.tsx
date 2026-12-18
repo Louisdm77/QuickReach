@@ -502,6 +502,11 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
       await expect(orders.acceptOrder(who.actor!, orgId, orderRef, 20, "req_screens")).rejects.toThrow();
 
       await as(adminId);
+      const { default: OpsOrders } = await import("./ops/orders/page");
+      const opsOrders = await render(OpsOrders({ searchParams: Promise.resolve({ view: "open" }) } as never));
+      expect(opsOrders).toContain(orderRef);
+      expect(opsOrders).toContain("Waiting for the shop");
+      expect(opsOrders).toContain("shop must accept by");
       const { default: OpsMoney } = await import("./ops/money/page");
       const report = await render(OpsMoney());
       expect(report).toContain("Owed to businesses now");
