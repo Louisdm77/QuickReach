@@ -1,5 +1,5 @@
 import "server-only";
-import { type Actor, authorize, platformCityScope } from "@/modules/access";
+import { type Actor, authorize, PLATFORM_ROLE_PERMISSIONS, platformCityScope } from "@/modules/access";
 import { queuePush } from "@/modules/notifications/server";
 import { db, type Tx, withTransaction } from "@/platform/db";
 import { emitEvent, recordAudit } from "@/platform/events";
@@ -18,6 +18,21 @@ import { SUPPORT_TOPICS, type SupportTopic } from "./topics";
  * WhatsApp and email shown on the help page are kept in platform.settings and
  * changed by staff in the app.
  */
+
+// ------------------------------------------------------------------ staff alerts
+
+/** Platform roles that answer support: every role whose permissions include support.respond. */
+const SUPPORT_ROLES = Object.entries(PLATFORM_ROLE_PERMISSIONS)
+  .filter(([, permissions]) => permissions.includes("support.respond"))
+  .map(([role]) => role);
+
+/** Phone notification to everyone who answers support (only those who turned notifications on get it). */
+async function alertSupportStaff(tx: Tx, eventId: string, template: string, title: string, body: string, reference: string): Promise<void> {
+  const staff = await tx<{ user_id: string }[]>`
+    select distinct user_id from identity.platform_role_grants
+    where revoked_at is null and role_code = any(${SUPPORT_ROLES}::text[])`;
+  await queuePush(tx, { userIds: staff.map((s) => s.user_id), template, sourceEventId: eventId, message: { title, body, url: `/ops/support/${reference}` } });
+}
 
 // ------------------------------------------------------------------ contact
 
@@ -133,7 +148,8 @@ export async function openTicket(
       values (${reference}, ${userId}, ${link.organizationId}, ${link.orderId}, ${link.deliveryId}, ${input.topic}, ${subjectOf(body)}, now(), now())
       returning id`;
     await tx`insert into engagement.support_messages (ticket_id, author_user_id, author_role, body) values (${t!.id}, ${userId}, 'requester', ${body})`;
-    await emitEvent(tx, { type: "support.ticket_opened", aggregateType: "support_ticket", aggregateId: t!.id, organizationId: null, payload: { reference } });
+    const eventId = await emitEvent(tx, { type: "support.ticket_opened", aggregateType: "support_ticket", aggregateId: t!.id, organizationId: null, payload: { reference } });
+    await alertSupportStaff(tx, eventId, "support.staff_new_ticket", `New help request ${reference}`, subjectOf(body), reference);
     return { reference };
   });
 }
@@ -218,18 +234,26 @@ export async function countMyUnreadTickets(userId: string): Promise<number> {
 export async function replyToMyTicket(userId: string, reference: string, message: string, requestId: string): Promise<void> {
   const body = cleanMessage(message);
   await withTransaction({ actorId: userId, actorType: "user", requestId }, async (tx) => {
-    const [t] = await tx<{ id: string; status: TicketStatus }[]>`
-      select id, status from engagement.support_tickets where reference = ${reference.trim().toUpperCase()} and requester_user_id = ${userId} for update`;
+    const [t] = await tx<{ id: string; reference: string; status: TicketStatus }[]>`
+      select id, reference, status from engagement.support_tickets where reference = ${reference.trim().toUpperCase()} and requester_user_id = ${userId} for update`;
     if (!t) throw NotFoundError("support_ticket");
     if (t.status === "closed") throw ConflictError("support.closed", "This conversation is closed. Start a new one below if you still need help.");
     const [{ recent } = { recent: 0 }] = await tx<{ recent: number }[]>`
       select count(*)::int as recent from engagement.support_messages
       where ticket_id = ${t.id} and author_role = 'requester' and created_at > now() - interval '10 minutes'`;
     if (recent >= 10) throw ConflictError("support.slow_down", "You've sent a lot of messages. Please wait for a reply.");
+    const [last] = await tx<{ author_role: string }[]>`
+      select author_role from engagement.support_messages where ticket_id = ${t.id} order by created_at desc limit 1`;
     await tx`insert into engagement.support_messages (ticket_id, author_user_id, author_role, body) values (${t.id}, ${userId}, 'requester', ${body})`;
     await tx`
       update engagement.support_tickets set status = 'open', resolved_at = null, last_message_at = now(), requester_seen_at = now()
       where id = ${t.id}`;
+    // Alert staff when this reply puts the conversation back in their queue (they had answered or closed it),
+    // not for every follow-up while it is already waiting for them.
+    if (last?.author_role !== "requester" || t.status === "resolved") {
+      const eventId = await emitEvent(tx, { type: "support.customer_replied", aggregateType: "support_ticket", aggregateId: t.id, organizationId: null, payload: { reference: t.reference } });
+      await alertSupportStaff(tx, eventId, "support.staff_reply", `New reply on ${t.reference}`, subjectOf(body), t.reference);
+    }
   });
 }
 
