@@ -1,7 +1,17 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { db } from "@/platform/db";
 
-export type RateLimitScope = "maps.place_search" | "orders.quote" | "sends.quote";
+export type RateLimitScope =
+  | "maps.place_search"
+  | "orders.quote"
+  | "sends.quote"
+  | "auth.sign_in.email"
+  | "auth.sign_in.ip"
+  | "auth.sign_up.ip"
+  | "auth.reset.email"
+  | "auth.reset.ip"
+  | "auth.mfa.user";
 
 export type RateLimitResult = {
   allowed: boolean;
@@ -57,4 +67,14 @@ export async function consumeRateLimit(
     remaining: Math.max(0, limit - bucket.request_count),
     retryAfterSeconds,
   };
+}
+
+/**
+ * A stable id for a rate-limit subject that isn't a user id (an email address or
+ * an internet address): a one-way hash shaped as a UUID, so the address itself is
+ * never stored.
+ */
+export function subjectIdFor(kind: string, value: string): string {
+  const h = createHash("sha256").update(`${kind}:${value.trim().toLowerCase()}`).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
