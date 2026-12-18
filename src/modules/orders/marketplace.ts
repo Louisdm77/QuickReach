@@ -821,38 +821,41 @@ export async function listShopCancellationRequests(actor: Actor, organizationId:
 }
 
 /** Branch decision: approval cancels and refunds; decline leaves the order active. */
+/** Branch decision: approval cancels and refunds atomically; decline leaves the order active. */
 export async function decideOrderCancellationRequest(actor: Actor, organizationId: string, requestId: string, decision: "approve" | "decline", reason: string, requestKey: string): Promise<void> {
   const why = reason.trim();
   if (why.length < 3 || why.length > 300) throw ValidationError("order.cancel_decision_reason", "Add a short reason for the customer.", [{ field: "reason", issue: "Required." }]);
-  const [request] = await db()<{ id: string; reference: string; customer_reason: string; status: string }[]>`
-    select r.id, o.reference, r.customer_reason, r.status
-    from commerce.order_cancellation_requests r join commerce.orders o on o.id = r.order_id
-    where r.id = ${requestId} and r.organization_id = ${organizationId}`;
-  if (!request) throw NotFoundError("order_cancellation_request");
-  if (request.status !== "pending_business") return;
-  if (decision === "approve") {
-    await rejectOrder(actor, organizationId, request.reference, "Customer cancellation approved by the business", requestKey);
-    await withTransaction({ actorId: actor.userId, actorType: "user", requestId: requestKey }, async (tx) => {
-      const [r] = await tx<{ id: string; order_id: string; branch_id: string; status: string }[]>`select id, order_id, branch_id, status from commerce.order_cancellation_requests where id = ${request.id} for update`;
-      if (!r || r.status !== "pending_business") return;
-      authorize(actor, "orders.cancel", { organizationId, branchId: r.branch_id });
+  const refund = await withTransaction({ actorId: actor.userId, actorType: "user", requestId: requestKey }, async (tx) => {
+    const [r] = await tx<{ id: string; order_id: string; branch_id: string; status: string; reference: string }[]>`
+      select r.id, r.order_id, r.branch_id, r.status, o.reference
+      from commerce.order_cancellation_requests r join commerce.orders o on o.id = r.order_id
+      where r.id = ${requestId} and r.organization_id = ${organizationId} for update of r`;
+    if (!r) throw NotFoundError("order_cancellation_request");
+    if (r.status !== "pending_business") return null;
+    const o = await lockShopOrder(tx, actor, "orders.cancel", organizationId, r.reference);
+    if (o.status === "cancelled") throw ConflictError("order.cancel_request_stale", "This order has already been cancelled.");
+    if (decision === "approve") {
+      const canCancelReadyPickup = o.status === "ready" && o.fulfillment_method === "pickup";
+      if (!["confirmed", "preparing"].includes(o.status) && !canCancelReadyPickup) throw ConflictError("order.cancel_request_too_late", "This order has progressed too far for the branch to cancel it. Contact Dehlivar support.");
+      await moveOrder(tx, o.id, "cancel", "cancelled", why);
+      await tx`update commerce.orders set cancel_reason = ${why} where id = ${o.id}`;
+      await moveFulfillment(tx, o.id, "cancel", "cancelled");
+      await cancelOpenIntents(tx, null, o.id);
+      await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.cancelled_by_business", resourceType: "order", resourceId: o.id, reason: why, before: { status: o.status } });
+      const eventId = await emitEvent(tx, { type: "order.cancelled", aggregateType: "order", aggregateId: o.id, organizationId, payload: { reference: r.reference, by: "business", cancellationRequestId: r.id } });
+      await pushToShopper(tx, o.id, eventId, "order.cancelled", (shop) => ({ title: `Order ${r.reference} cancelled`, body: `${shop} approved your cancellation request: ${why}. Your money is being refunded.` }));
       await tx`update commerce.order_cancellation_requests set status = 'approved', business_reason = ${why}, decided_by = ${actor.userId}, decided_at = now() where id = ${r.id}`;
-      await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.cancellation_request_approved", resourceType: "order", resourceId: r.order_id, reason: why, after: { cancellationRequestId: r.id } });
-    });
-    return;
-  }
-  await withTransaction({ actorId: actor.userId, actorType: "user", requestId: requestKey }, async (tx) => {
-    const [r] = await tx<{ id: string; order_id: string; branch_id: string; status: string }[]>`select id, order_id, branch_id, status from commerce.order_cancellation_requests where id = ${request.id} for update`;
-    if (!r || r.status !== "pending_business") return;
-    const [o] = await tx<{ status: string }[]>`select status from commerce.orders where id = ${r.order_id} for update`;
-    if (!o || o.status === "cancelled") throw ConflictError("order.cancel_request_stale", "This order has already been cancelled.");
-    authorize(actor, "orders.cancel", { organizationId, branchId: r.branch_id });
+      await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.cancellation_request_approved", resourceType: "order", resourceId: o.id, reason: why, after: { cancellationRequestId: r.id } });
+      return requestFullRefund(tx, { orderId: o.id, requestedBy: actor.userId, reason: `Customer cancellation approved: ${why}` });
+    }
     await tx`update commerce.order_cancellation_requests set status = 'declined', business_reason = ${why}, decided_by = ${actor.userId}, decided_at = now() where id = ${r.id}`;
-    const eventId = await emitEvent(tx, { type: "order.cancellation_request_declined", aggregateType: "order", aggregateId: r.order_id, organizationId, payload: { cancellationRequestId: r.id } });
-    const [customer] = await tx<{ user_id: string }[]>`select c.user_id from commerce.orders o join identity.customers c on c.id = o.customer_id where o.id = ${r.order_id}`;
-    await queuePush(tx, { userIds: customer ? [customer.user_id] : [], organizationId, template: "order.cancellation_request_declined", sourceEventId: eventId, message: { title: "Cancellation request update", body: `The business cannot cancel this order: ${why}. Contact Dehlivar support if you need us to review it.`, url: `/orders/${request.reference}` } });
-    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.cancellation_request_declined", resourceType: "order", resourceId: r.order_id, reason: why, after: { cancellationRequestId: r.id } });
+    const eventId = await emitEvent(tx, { type: "order.cancellation_request_declined", aggregateType: "order", aggregateId: o.id, organizationId, payload: { cancellationRequestId: r.id } });
+    const [customer] = await tx<{ user_id: string }[]>`select c.user_id from commerce.orders o join identity.customers c on c.id = o.customer_id where o.id = ${o.id}`;
+    await queuePush(tx, { userIds: customer ? [customer.user_id] : [], organizationId, template: "order.cancellation_request_declined", sourceEventId: eventId, message: { title: "Cancellation request update", body: `The branch cannot cancel this order: ${why}. Contact Dehlivar support if you need us to review it.`, url: `/orders/${r.reference}` } });
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.cancellation_request_declined", resourceType: "order", resourceId: o.id, reason: why, after: { cancellationRequestId: r.id } });
+    return null;
   });
+  await sendRefundAfterCancel(refund, requestKey);
 }
 /** The order is packed: send a rider. */
 export async function markOrderReady(actor: Actor, organizationId: string, reference: string, requestId: string): Promise<{ deliveryReference: string | null }> {
