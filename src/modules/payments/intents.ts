@@ -16,6 +16,7 @@ const PAYMENT_FEES: AccountKey = { ownerType: "platform", ownerId: null, purpose
 const ORDERS_HELD: AccountKey = { ownerType: "platform", ownerId: null, purpose: "customer_orders_held", kind: "liability" };
 /** Dehlivar's commission on shop sales, earned when the order is delivered. */
 const COMMISSION_REVENUE: AccountKey = { ownerType: "platform", ownerId: null, purpose: "shop_commission", kind: "revenue" };
+const PLATFORM_REFUND_EXPENSE: AccountKey = { ownerType: "platform", ownerId: null, purpose: "refund_expense", kind: "expense" };
 export const businessSalesAccount = (organizationId: string): AccountKey => ({ ownerType: "organization", ownerId: organizationId, purpose: "sales_payable", kind: "liability" });
 export const branchSalesAccount = (branchId: string): AccountKey => ({ ownerType: "branch", ownerId: branchId, purpose: "sales_payable", kind: "liability" });
 
@@ -251,9 +252,11 @@ export async function recordRefundProcessed(tx: Tx, input: { reference: string; 
     select id, organization_id, delivery_id, order_id, status, provider_reference, currency, amount_minor, amount_refunded_minor, checkout_url, expires_at
     from finance.payment_intents where provider = 'paystack' and provider_reference = ${input.reference} for update`;
   if (!intent) throw NotFoundError("payment");
-  const [refund] = await tx<{ id: string; status: string; amount_minor: bigint }[]>`
-    select id, status, amount_minor from finance.refunds
-    where payment_intent_id = ${intent.id} and status in ('requested', 'processing') order by created_at limit 1 for update`;
+  const [refund] = await tx<{ id: string; status: string; amount_minor: bigint; review_id: string | null; cost_bearer: string | null; branch_id: string | null }[]>`
+    select id, status, amount_minor, review_id, cost_bearer, branch_id from finance.refunds
+    where payment_intent_id = ${intent.id} and status in ('requested', 'processing')
+      and (provider_refund_id = ${input.providerRefundId} or provider_refund_id is null)
+    order by created_at limit 1 for update`;
   if (!refund) return; // already recorded
   await tx`update finance.refunds set status = 'succeeded', completed_at = now(), provider_refund_id = coalesce(provider_refund_id, ${input.providerRefundId}) where id = ${refund.id}`;
   const refunded = intent.amount_refunded_minor + refund.amount_minor;
@@ -264,20 +267,44 @@ export async function recordRefundProcessed(tx: Tx, input: { reference: string; 
     where id = ${intent.id}`;
   await tx`select set_config('app.transition_event', '', true)`;
   const c = intent.currency as CurrencyCode;
-  // Orders are refunded before delivery, so the item money is still held; the rest was delivery revenue.
-  const split = intent.order_id ? await orderSplit(tx, intent.order_id) : { items: 0n, delivery: refund.amount_minor };
-  const items = split.items < refund.amount_minor ? split.items : refund.amount_minor;
-  await postJournal(tx, {
-    kind: intent.order_id ? "order_refund" : "delivery_refund",
-    referenceType: "refund",
-    referenceId: refund.id,
-    idempotencyKey: `${intent.order_id ? "order" : "delivery"}_refund:${refund.id}`,
-    entries: [
-      { account: ORDERS_HELD, amount: money(items, c) },
-      { account: DELIVERY_REVENUE, amount: money(refund.amount_minor - items, c) },
-      { account: PAYSTACK_CLEARING, amount: money(-refund.amount_minor, c) },
-    ],
-  });
+  if (refund.review_id) {
+    // Post-handoff refunds are charged to the party selected in the audited decision.
+    if (refund.cost_bearer === "business" && refund.branch_id) {
+      await postJournal(tx, {
+        kind: "post_handoff_business_refund", referenceType: "refund", referenceId: refund.id,
+        idempotencyKey: `post_handoff_refund:${refund.id}`,
+        entries: [
+          { account: branchSalesAccount(refund.branch_id), amount: money(refund.amount_minor, c) },
+          { account: PAYSTACK_CLEARING, amount: money(-refund.amount_minor, c) },
+        ],
+      });
+    } else if (refund.cost_bearer === "platform" && refund.branch_id === null) {
+      await postJournal(tx, {
+        kind: "post_handoff_platform_refund", referenceType: "refund", referenceId: refund.id,
+        idempotencyKey: `post_handoff_refund:${refund.id}`,
+        entries: [
+          { account: PLATFORM_REFUND_EXPENSE, amount: money(refund.amount_minor, c) },
+          { account: PAYSTACK_CLEARING, amount: money(-refund.amount_minor, c) },
+        ],
+      });
+    } else {
+      throw ConflictError("refund.review_accounting_invalid", "The approved refund has an invalid cost allocation.");
+    }
+  } else {
+    // Preserve the established accounting for pre-handoff cancellation and return refunds.
+    const split = intent.order_id ? await orderSplit(tx, intent.order_id) : { items: 0n, delivery: refund.amount_minor };
+    const items = split.items < refund.amount_minor ? split.items : refund.amount_minor;
+    await postJournal(tx, {
+      kind: intent.order_id ? "order_refund" : "delivery_refund",
+      referenceType: "refund", referenceId: refund.id,
+      idempotencyKey: `${intent.order_id ? "order" : "delivery"}_refund:${refund.id}`,
+      entries: [
+        { account: ORDERS_HELD, amount: money(items, c) },
+        { account: DELIVERY_REVENUE, amount: money(refund.amount_minor - items, c) },
+        { account: PAYSTACK_CLEARING, amount: money(-refund.amount_minor, c) },
+      ],
+    });
+  }
 }
 
 /** Stores a verified webhook once. Returns null if this exact event was already received. */
