@@ -333,6 +333,32 @@ describe.skipIf(!url)("sending a package (database)", () => {
     expect((await payments.listFailedRefunds(admin)).map((r) => r.forReference)).not.toContain(reference);
   });
 
+  it("records card disputes from Paystack and lists them for admins only", async () => {
+    const quote = await logistics.quotePersonalDelivery(sender, send(), "req");
+    const { reference } = await logistics.createPersonalDelivery(sender, quote.quoteId, send(), "req");
+    const intent = await pay(reference);
+    const disputeId = txId();
+    const event = (type: string, extra: Record<string, unknown>) =>
+      JSON.stringify({ event: type, data: { id: disputeId, refund_amount: Number(intent.amount), currency: "NGN", transaction: { reference: intent.ref, amount: Number(intent.amount) }, ...extra } });
+    const opened = event("charge.dispute.create", { status: "awaiting-merchant-feedback", resolution: null });
+    expect((await logistics.handlePaystackWebhook(opened, sign(opened), "req")).status).toBe(200);
+    const payments = await import("@/modules/payments/server");
+    let mine = (await payments.listCardDisputes(admin)).find((d) => d.disputeId === String(disputeId));
+    expect(mine).toMatchObject({ lastEvent: "opened", forReference: reference, kind: "delivery", resolution: null });
+    expect(mine!.amount!.amount_minor).toBe(intent.amount.toString());
+    await expect(payments.listCardDisputes(sender)).rejects.toThrow();
+
+    const resolved = event("charge.dispute.resolve", { status: "resolved", resolution: "declined" });
+    expect((await logistics.handlePaystackWebhook(resolved, sign(resolved), "req")).status).toBe(200);
+    mine = (await payments.listCardDisputes(admin)).find((d) => d.disputeId === String(disputeId));
+    expect(mine).toMatchObject({ lastEvent: "resolved", resolution: "declined" });
+    // Nothing about the payment or the send changes on its own.
+    expect((await logistics.getMySend(sender, reference)).payment.status).toBe("paid");
+
+    const stranger = JSON.stringify({ event: "charge.dispute.create", data: { id: txId(), transaction: { reference: "NOT-OURS" } } });
+    expect((await logistics.handlePaystackWebhook(stranger, sign(stranger), "req")).status).toBe(200); // acknowledged, ignored
+  });
+
   it("can't be sent without online payment", async () => {
     vi.stubEnv("PAYSTACK_SECRET_KEY", "");
     try {

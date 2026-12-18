@@ -268,6 +268,17 @@ export async function handlePaystackWebhook(rawBody: string, signature: string |
       if (ref) await recordRefundProcessed(tx, { reference: ref, amountMinor: BigInt(Number(data.amount ?? 0)), providerRefundId: String(data.id ?? "") });
       return finishWebhookEvent(tx, stored, ref ? "processed" : "ignored");
     }
+    if (type.startsWith("charge.dispute.")) {
+      // A card dispute (chargeback). Recorded with this stored event and shown in Admin, Money;
+      // answering it and any money decision happen in the Paystack dashboard.
+      const tr = data.transaction as { reference?: string } | undefined;
+      const ref = typeof tr?.reference === "string" ? tr.reference : null;
+      const known = ref ? (await tx`select 1 from finance.payment_intents where provider = 'paystack' and provider_reference = ${ref}`).length > 0 : false;
+      const details = { reference: ref, disputeId: String(data.id ?? ""), disputeStatus: String(data.status ?? ""), resolution: data.resolution ?? null };
+      if (type === "charge.dispute.remind") log.warn(details, "card dispute still open: answer it in the Paystack dashboard");
+      else if (known) log.error(details, type === "charge.dispute.create" ? "card dispute opened: answer it in the Paystack dashboard" : "card dispute resolved: check the outcome in Admin, Money");
+      return finishWebhookEvent(tx, stored, known ? "processed" : "ignored");
+    }
     if (type === "refund.failed") {
       const ref = (data.transaction_reference ?? (data.transaction as { reference?: string } | undefined)?.reference) as string | undefined;
       const failed = ref ? await recordRefundFailed(tx, { reference: ref, providerRefundId: String(data.id ?? "") }) : null;
