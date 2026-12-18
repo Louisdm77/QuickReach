@@ -255,7 +255,7 @@ export async function recordRefundProcessed(tx: Tx, input: { reference: string; 
   const [refund] = await tx<{ id: string; status: string; amount_minor: bigint; review_id: string | null; cost_bearer: string | null; branch_id: string | null }[]>`
     select id, status, amount_minor, review_id, cost_bearer, branch_id from finance.refunds
     where payment_intent_id = ${intent.id} and status in ('requested', 'processing')
-      and (provider_refund_id = ${input.providerRefundId} or provider_refund_id is null)
+      and (review_id is null or provider_refund_id = ${input.providerRefundId} or provider_refund_id is null)
     order by created_at limit 1 for update`;
   if (!refund) return; // already recorded
   if (refund.amount_minor !== input.amountMinor) {
