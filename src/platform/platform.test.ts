@@ -5,7 +5,7 @@ import { parseCoreEnv, parsePaymentsEnv, supabaseConnection } from "./config/env
 import { AppError, ConflictError, NotFoundError, RateLimitedError, toErrorResponse } from "./errors";
 import { assertValidIdempotencyKey, canonicalJson, decide, fingerprint } from "./idempotency";
 import { isUuid, referenceCode, requestId, uuidv7 } from "./ids";
-import { createLogger, resolveLogLevel } from "./logging";
+import { createLogger, type ErrorReport, resolveLogLevel } from "./logging";
 
 describe("error responses", () => {
   it("never leaks internals from unknown errors", () => {
@@ -103,6 +103,41 @@ describe("logger redaction", () => {
     expect(out).not.toContain("+2348012345678");
     expect(out).not.toContain("Bearer x");
     expect(out).toContain("[redacted]");
+  });
+});
+
+describe("error monitoring", () => {
+  const quietSink = new Writable({ write(_chunk, _enc, cb) { cb(); } });
+
+  it("sends error and fatal lines to monitoring, with the error and only safe ids", () => {
+    const reports: ErrorReport[] = [];
+    const log = createLogger({ level: "info", destination: quietSink, report: (r) => reports.push(r) }).child({ module: "payments", requestId: "req_9" });
+    const failure = new Error("paystack /refund failed (400)");
+    log.error({ err: failure, refundId: "rf_1", phone: "+2348012345678", email: "a@b.c" }, "refund request to Paystack failed");
+    log.fatal("database unreachable");
+    expect(reports).toHaveLength(2);
+    expect(reports[0]!.error).toBe(failure);
+    expect(reports[0]!.message).toBe("refund request to Paystack failed");
+    expect(reports[0]!.context).toEqual({ module: "payments", requestId: "req_9", refundId: "rf_1" });
+    expect(JSON.stringify(reports)).not.toContain("+2348012345678");
+    expect(JSON.stringify(reports)).not.toContain("a@b.c");
+    expect(reports[1]!).toMatchObject({ message: "database unreachable", error: null });
+  });
+
+  it("leaves warnings and info out of monitoring", () => {
+    const reports: ErrorReport[] = [];
+    const log = createLogger({ level: "debug", destination: quietSink, report: (r) => reports.push(r) });
+    log.warn({ err: new Error("slow") }, "retrying");
+    log.info("started");
+    expect(reports).toHaveLength(0);
+  });
+
+  it("still writes the log line through the real reporter when Sentry isn't set up", () => {
+    const lines: string[] = [];
+    const sink = new Writable({ write(chunk, _enc, cb) { lines.push(String(chunk)); cb(); } });
+    const log = createLogger({ level: "info", destination: sink }); // the default Sentry reporter, no DSN in tests
+    expect(() => log.error({ err: new Error("x") }, "kept")).not.toThrow();
+    expect(lines.join("")).toContain("kept");
   });
 });
 

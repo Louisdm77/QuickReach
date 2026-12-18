@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/nextjs";
 import pino, { type Logger } from "pino";
 
 /**
@@ -60,7 +61,48 @@ export function resolveLogLevel(raw: string | undefined): string {
   return (LEVELS as readonly string[]).includes(cleaned) ? cleaned : "info";
 }
 
-export function createLogger(options: { level?: string; destination?: pino.DestinationStream } = {}): Logger {
+/** What an "error" or "fatal" log line sends to error monitoring: never the whole logged object. */
+export type ErrorReport = { message: string; error: Error | null; context: Record<string, string> };
+export type ErrorReporter = (report: ErrorReport) => void;
+
+/** Only these fields of a logged object go to error monitoring (ids, never personal data). */
+const REPORTED_FIELDS = ["module", "operation", "requestId", "actorType", "refundId", "payoutId", "reference", "orderId", "deliveryId"] as const;
+
+/** Sends to Sentry; does nothing when Sentry isn't configured (no DSN), and never throws. */
+export const sentryReporter: ErrorReporter = ({ message, error, context }) => {
+  try {
+    Sentry.withScope((scope) => {
+      scope.setLevel("error");
+      scope.setContext("log", context);
+      for (const [key, value] of Object.entries(context)) if (key === "module" || key === "operation") scope.setTag(key, value);
+      if (error) {
+        scope.setExtra("log_message", message);
+        Sentry.captureException(error);
+      } else {
+        Sentry.captureMessage(message || "error logged");
+      }
+    });
+  } catch {
+    // Monitoring must never break the request that logged the error.
+  }
+};
+
+/** Picks the error and the safe context out of a pino call's arguments. */
+export function toErrorReport(args: unknown[], bindings: Record<string, unknown>): ErrorReport {
+  const [first, ...rest] = args;
+  const obj = first && typeof first === "object" && !(first instanceof Error) ? (first as Record<string, unknown>) : {};
+  const error = first instanceof Error ? first : obj.err instanceof Error ? obj.err : null;
+  const message = typeof first === "string" ? first : typeof rest[0] === "string" ? rest[0] : error?.message ?? "";
+  const context: Record<string, string> = {};
+  for (const key of REPORTED_FIELDS) {
+    const value = obj[key] ?? bindings[key];
+    if (typeof value === "string" || typeof value === "number") context[key] = String(value);
+  }
+  return { message, error, context };
+}
+
+export function createLogger(options: { level?: string; destination?: pino.DestinationStream; report?: ErrorReporter } = {}): Logger {
+  const report = options.report ?? sentryReporter;
   return pino(
     {
       level: resolveLogLevel(options.level ?? process.env.LOG_LEVEL),
@@ -69,6 +111,14 @@ export function createLogger(options: { level?: string; destination?: pino.Desti
       redact: { paths: [...REDACTED_PATHS], censor: "[redacted]" },
       formatters: { level: (label) => ({ level: label }) },
       serializers: { err: pino.stdSerializers.err },
+      hooks: {
+        // "error" and "fatal" lines also go to error monitoring, so handled
+        // failures (webhooks, refunds, withdrawals) raise an alert too.
+        logMethod(args, method, level) {
+          if (level >= 50) report(toErrorReport(args, this.bindings()));
+          method.apply(this, args);
+        },
+      },
     },
     options.destination,
   );
