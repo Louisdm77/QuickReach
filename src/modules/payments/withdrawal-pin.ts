@@ -17,11 +17,40 @@ function validatePin(pin: string): void {
   }
 }
 
-function hashPin(pin: string, salt: Buffer): Buffer {
-  const pepper = process.env.DATABASE_URL;
-  if (!pepper) throw new Error("DATABASE_URL is required to verify withdrawal PINs.");
-  const keyedSalt = createHmac("sha256", pepper).update(salt).digest();
+/**
+ * The secret mixed into every PIN hash. WITHDRAWAL_PIN_PEPPER is the PIN's own
+ * secret (at least 32 characters). Before it is set, the database connection
+ * string is used, as PINs were first made; that is "legacy" because resetting
+ * the database password would invalidate every PIN.
+ */
+function pinSecrets(): { current: string; legacy: string | null } {
+  const pepper = process.env.WITHDRAWAL_PIN_PEPPER?.trim();
+  const databaseUrl = process.env.DATABASE_URL;
+  if (pepper) {
+    if (pepper.length < 32) throw new Error("WITHDRAWAL_PIN_PEPPER must be at least 32 characters.");
+    return { current: pepper, legacy: databaseUrl ?? null };
+  }
+  if (!databaseUrl) throw new Error("DATABASE_URL is required to verify withdrawal PINs.");
+  return { current: databaseUrl, legacy: null };
+}
+
+function hashWith(secret: string, pin: string, salt: Buffer): Buffer {
+  const keyedSalt = createHmac("sha256", secret).update(salt).digest();
   return scryptSync(pin, keyedSalt, PIN_BYTES);
+}
+
+function hashPin(pin: string, salt: Buffer): Buffer {
+  return hashWith(pinSecrets().current, pin, salt);
+}
+
+const same = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqual(a, b);
+
+/** "current" = made with today's secret; "legacy" = made before the PIN secret was set (re-save it). */
+function matchPin(pin: string, hash: Buffer, salt: Buffer): "current" | "legacy" | null {
+  const secrets = pinSecrets();
+  if (same(hashWith(secrets.current, pin, salt), hash)) return "current";
+  if (secrets.legacy && same(hashWith(secrets.legacy, pin, salt), hash)) return "legacy";
+  return null;
 }
 
 export async function hasWithdrawalPin(actor: Actor): Promise<boolean> {
@@ -37,9 +66,8 @@ async function checkPin(tx: Tx, userId: string, pin: string): Promise<PinCheck> 
     from finance.withdrawal_pins where user_id = ${userId} for update`;
   if (!row) return { ok: false, reason: "not_set" };
   if (row.locked_until && row.locked_until.getTime() > Date.now()) return { ok: false, reason: "locked" };
-  const actual = hashPin(pin, row.pin_salt);
-  const valid = actual.length === row.pin_hash.length && timingSafeEqual(actual, row.pin_hash);
-  if (!valid) {
+  const match = matchPin(pin, row.pin_hash, row.pin_salt);
+  if (!match) {
     const attempts = row.locked_until ? 1 : row.failed_attempts + 1;
     await tx`
       update finance.withdrawal_pins
@@ -48,10 +76,18 @@ async function checkPin(tx: Tx, userId: string, pin: string): Promise<PinCheck> 
       where user_id = ${userId}`;
     return { ok: false, reason: "incorrect" };
   }
-  const [updated] = await tx<{ updated_at: Date }[]>`
-    update finance.withdrawal_pins
-    set failed_attempts = 0, locked_until = null, last_used_at = now()
-    where user_id = ${userId} returning updated_at`;
+  // A PIN made before the PIN secret existed is re-saved with it now (same PIN, new salt),
+  // so a later database password change can't lock anyone out.
+  const upgrade = match === "legacy" ? { salt: randomBytes(16) } : null;
+  const [updated] = upgrade
+    ? await tx<{ updated_at: Date }[]>`
+        update finance.withdrawal_pins
+        set failed_attempts = 0, locked_until = null, last_used_at = now(), pin_salt = ${upgrade.salt}, pin_hash = ${hashPin(pin, upgrade.salt)}
+        where user_id = ${userId} returning updated_at`
+    : await tx<{ updated_at: Date }[]>`
+        update finance.withdrawal_pins
+        set failed_attempts = 0, locked_until = null, last_used_at = now()
+        where user_id = ${userId} returning updated_at`;
   return { ok: true, updatedAt: updated!.updated_at };
 }
 

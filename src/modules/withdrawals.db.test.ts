@@ -93,6 +93,39 @@ describe.skipIf(!url)("withdrawals (database)", () => {
     vi.unstubAllEnvs();
   });
 
+  it("moves withdrawal PINs to their own secret without anyone resetting them", async () => {
+    const userId = crypto.randomUUID();
+    await sql`insert into auth.users (id, email, email_confirmed_at) values (${userId}, ${`pin-${userId.slice(0, 8)}@example.com`}, now())`;
+    const person: Actor = { userId, platformRoles: [], memberships: [], driverId: null, customerId: null, mfaVerifiedAt: null };
+    const hashOf = async () => (await sql<{ pin_hash: Buffer }[]>`select pin_hash from finance.withdrawal_pins where user_id = ${userId}`)[0]!.pin_hash.toString("hex");
+    const pepper = "a-long-random-secret-for-withdrawal-pins-0123456789";
+    const pins = await import("@/modules/payments/withdrawal-pin");
+    vi.stubEnv("WITHDRAWAL_PIN_PEPPER", "");
+    try {
+      await payments.saveWithdrawalPin(person, "741852", null, "req_pin_legacy"); // made the old way
+      const legacy = await hashOf();
+
+      vi.stubEnv("WITHDRAWAL_PIN_PEPPER", pepper); // the owner adds the PIN secret
+      await expect(pins.verifyWithdrawalPinForAction(person, "111222", "req")).rejects.toThrow(/incorrect/); // wrong PIN still wrong
+      await expect(pins.verifyWithdrawalPinForAction(person, "741852", "req")).resolves.toBeInstanceOf(Date); // the old PIN still works
+      expect(await hashOf()).not.toBe(legacy); // and was re-saved with the new secret
+
+      // Later the database password is reset: the PIN keeps working.
+      const realUrl = process.env.DATABASE_URL;
+      vi.stubEnv("DATABASE_URL", "postgresql://postgres:a-new-password@localhost:54322/quickreach_test");
+      try {
+        await expect(pins.verifyWithdrawalPinForAction(person, "741852", "req")).resolves.toBeInstanceOf(Date);
+      } finally {
+        vi.stubEnv("DATABASE_URL", realUrl ?? "");
+      }
+
+      vi.stubEnv("WITHDRAWAL_PIN_PEPPER", "too-short");
+      await expect(pins.verifyWithdrawalPinForAction(person, "741852", "req")).rejects.toThrow(/at least 32/); // a bad secret is loud, not silent
+    } finally {
+      vi.stubEnv("WITHDRAWAL_PIN_PEPPER", "");
+    }
+  });
+
   it("checks the account name with the bank and keeps only the last 4 digits", async () => {
     await expect(payments.withdraw(rider, me(), 150_000n, "258369", "req")).rejects.toThrow(/bank account first/);
     await expect(payments.savePayoutAccount(rider, me(), { bankCode: "999", accountNumber: "0123456789" }, "req")).rejects.toThrow(/Choose your bank/);
