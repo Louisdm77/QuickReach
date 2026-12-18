@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { confirmOrderPayment, getMyOrder } from "@/modules/orders/server";
+import { confirmOrderPayment, getMyOrder, getMyOrderCancellationRequest } from "@/modules/orders/server";
 import { orderRatingState } from "@/modules/reviews/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
@@ -20,7 +20,8 @@ import { CodeBox } from "../../_components/tracking-parts";
 import { rateOrderAction } from "../../_lib/rating-actions";
 import { sendTextsSoon } from "../../_lib/send-texts";
 import { payOrderAgainAction } from "../../shop/actions";
-import { cancelMyOrderAction, confirmMyPickupCollectedAction, requestRiderReassignmentAction } from "../actions";
+import { cancelMyOrderAction, confirmMyPickupCollectedAction, requestMyOrderCancellationAction, requestRiderReassignmentAction } from "../actions";
+import { CancellationRequestForm } from "../_components/cancellation-request-form";
 
 export const metadata: Metadata = { title: "Your order" };
 
@@ -48,6 +49,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
       order = await load();
     }
   }
+  const cancellationRequest = await getMyOrderCancellationRequest(actor, reference);
   const live = !["delivered", "returned", "cancelled"].includes(order.stage);
   const readyBy = order.acceptedAt && order.prepMinutes !== null ? new Date(order.acceptedAt.getTime() + order.prepMinutes * 60_000) : null;
   // Reviews are optional page data: if this query fails, the order screen still renders.
@@ -90,11 +92,17 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
             <p className="text-xs text-fg-muted">You can cancel directly until the business accepts. Any confirmed payment will be refunded.</p>
           </div>
         )}
-        {["preparing", "ready_for_pickup"].includes(order.stage) && (
-          <Alert tone="info" title="Need to cancel?">
-            The business has accepted your order. Contact support to request cancellation; the business will confirm whether preparation has started.
-            {" "}<Link className="font-semibold underline" href={`/help?topic=order_issue&ref=${order.reference}#message`}>Request cancellation</Link>
-          </Alert>
+        {(order.stage === "preparing" || (order.stage === "ready_for_pickup" && order.fulfillmentMethod === "pickup")) && (
+          cancellationRequest?.status === "pending_business" ? (
+            <Alert tone="info" title="Cancellation request sent">The branch is checking whether preparation has started. We&apos;ll update you when it responds.</Alert>
+          ) : cancellationRequest?.status === "declined" ? (
+            <Alert tone="warning" title="The branch cannot cancel this order">
+              {cancellationRequest.businessReason ?? "The branch has declined the request."}{" "}
+              <Link className="font-semibold underline" href={`/help?topic=order_issue&ref=${order.reference}#message`}>Ask Dehlivar Support to review</Link>.
+            </Alert>
+          ) : (
+            <CancellationRequestForm action={requestMyOrderCancellationAction} reference={order.reference} />
+          )
         )}
         {["finding_rider", "rider_assigned", "rider_to_shop", "rider_arrived", "picked_up", "on_the_way", "rider_waiting", "returning", "delivered"].includes(order.stage) && (
           <p className="text-sm text-fg-muted">
