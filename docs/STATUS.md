@@ -10,7 +10,7 @@ Last updated: 28 November 2026, riders and customers told about cancelled jobs; 
 | --- | --- | --- |
 | Project | Next.js 16 + TypeScript strict, ESLint (no `any`, no `@ts-ignore`), module boundary checks, CI workflow, Dependabot | CI runs all checks |
 | Money | Integer minor-unit arithmetic, basis-point rates, rounding modes, allocation, NGN formatting, safe wire format | 24 unit tests |
-| Errors | Typed application errors and one safe mapping to HTTP responses (no stack traces or SQL leak) | unit tests |
+| Errors | Typed application errors and one safe mapping to HTTP responses (no stack traces or SQL leak) (18 Dec) Every "error" or "fatal" log line is also sent to Sentry (the error plus safe ids only: module, operation, request id, refund/payout/order/delivery ids; never the logged object), so handled failures such as webhooks, refunds and withdrawals raise alerts. A global error page reports crashes in the main layout. Sentry only sends once SENTRY_DSN (server) and NEXT_PUBLIC_SENTRY_DSN (browser) are set in Vercel. | unit tests |; error and fatal lines reach monitoring with only safe ids, warnings do not, logging never breaks when Sentry is not set up
 | Platform | UUIDv7 and reference codes, idempotency fingerprints and replay decisions, redacting logger, validated environment config | unit tests |
 | State machines | Order, fulfillment, delivery and payment machines with replay-safe transitions | unit tests |
 | Authorization | Permission catalog, platform/organization/driver/customer roles, branch and city scoping, MFA step-up | unit tests |
