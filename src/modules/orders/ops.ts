@@ -23,6 +23,8 @@ export type OpsOrder = {
   cancelReason: string | null;
   cancellationRequested: boolean;
   needsAttention: string | null;
+  /** Paid, still waiting for the shop and past the acceptance deadline: staff may cancel and refund it. */
+  overdue: boolean;
 };
 
 /**
@@ -68,15 +70,16 @@ export async function listOrdersForOps(actor: Actor, view: "open" | "today"): Pr
       : r.refund_status === "requested" || r.refund_status === "processing" ? "refund_pending"
       : paid ? "paid" : "unpaid";
     const acceptBy = r.status === "pending" && r.paid_at ? new Date(r.paid_at.getTime() + ACCEPT_MINUTES * 60_000) : null;
+    const overdue = payment === "paid" && acceptBy !== null && acceptBy.getTime() < Date.now();
     const needsAttention =
       payment === "refund_failed" ? "Refund failed: retry it in Money"
-      : acceptBy && acceptBy.getTime() < Date.now() - 2 * 60_000 ? "Not accepted in time and not yet cancelled"
+      : overdue && acceptBy!.getTime() < Date.now() - 2 * 60_000 ? "Not accepted in time and not yet cancelled"
       : r.cancel_requested ? "Customer asked to cancel: waiting for the shop"
       : null;
     return {
       reference: r.reference, shop: r.shop, branch: r.branch, city: r.city, customer: r.customer ?? "Customer", status: r.status,
       fulfillmentMethod: r.method, total: toDto(money(r.total, r.currency as CurrencyCode)), placedAt: r.placed_at, paidAt: r.paid_at,
-      acceptBy, payment, cancelReason: r.cancel_reason, cancellationRequested: r.cancel_requested, needsAttention,
+      acceptBy, payment, cancelReason: r.cancel_reason, cancellationRequested: r.cancel_requested, needsAttention, overdue,
     };
   });
 }

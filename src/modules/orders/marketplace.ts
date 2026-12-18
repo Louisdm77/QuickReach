@@ -728,38 +728,93 @@ export async function expireUnacceptedOrders(requestId: string, limit = 10): Pro
     limit ${limit}`;
   let cancelled = 0;
   for (const s of stale) {
-    const refund = await withTransaction({ actorId: null, actorType: "system", requestId }, async (tx) => {
-      const [o] = await tx<{ id: string; reference: string; organization_id: string; slug: string; status: string; payer: string | null }[]>`
-        select o.id, o.reference, o.organization_id, org.slug::text as slug, o.status,
-               (select i.payer_user_id from finance.payment_intents i where i.order_id = o.id and i.status = 'successful') as payer
-        from commerce.orders o join org.organizations org on org.id = o.organization_id
-        where o.id = ${s.id} for update of o`;
-      if (!o || o.status !== "pending" || !o.payer) return null; // accepted or cancelled meanwhile
-      const why = `The shop didn't accept the order within ${ACCEPT_MINUTES} minutes`;
-      await moveOrder(tx, o.id, "cancel", "cancelled", why);
-      await tx`update commerce.orders set cancel_reason = ${why} where id = ${o.id}`;
-      await moveFulfillment(tx, o.id, "cancel", "cancelled");
-      await cancelOpenIntents(tx, null, o.id);
-      await recordAudit(tx, { actorType: "system", actorId: null, organizationId: o.organization_id, action: "order.expired_unaccepted", resourceType: "order", resourceId: o.id, reason: why });
-      const eventId = await emitEvent(tx, { type: "order.cancelled", aggregateType: "order", aggregateId: o.id, organizationId: o.organization_id, payload: { reference: o.reference, by: "system", reason: "not_accepted" } });
-      await pushToShopper(tx, o.id, eventId, "order.not_accepted", (shop) => ({
-        title: `Order ${o.reference} cancelled`,
-        body: `${shop} didn't accept your order in time, so we cancelled it. Your money is being refunded in full.`,
-      }));
-      const users = await businessUserIds(tx, o.organization_id);
-      await queuePush(tx, {
-        userIds: users,
-        organizationId: o.organization_id,
-        template: "order.not_accepted_shop",
-        sourceEventId: eventId,
-        message: { title: `Order ${o.reference} was cancelled`, body: `It wasn't accepted within ${ACCEPT_MINUTES} minutes, so the customer was refunded.`, url: `/business/${o.slug}/orders` },
-      });
-      return requestFullRefund(tx, { orderId: o.id, requestedBy: o.payer, reason: why });
-    });
+    const refund = await withTransaction({ actorId: null, actorType: "system", requestId }, (tx) => cancelUnaccepted(tx, s.id, null));
     if (refund !== null) cancelled++;
     await sendRefundAfterCancel(refund, requestId);
   }
   return cancelled;
+}
+
+type UnacceptedOrder = { id: string; reference: string; organization_id: string; slug: string; status: string; payer: string | null; overdue: boolean; city_id: string };
+
+async function lockUnaccepted(tx: Tx, where: { id: string } | { reference: string }): Promise<UnacceptedOrder | undefined> {
+  const [o] = await tx<UnacceptedOrder[]>`
+    select o.id, o.reference, o.organization_id, org.slug::text as slug, o.status, b.city_id,
+           (select i.payer_user_id from finance.payment_intents i where i.order_id = o.id and i.status = 'successful') as payer,
+           coalesce((select i.succeeded_at < now() - make_interval(mins => ${ACCEPT_MINUTES})
+                     from finance.payment_intents i where i.order_id = o.id and i.status = 'successful'), false) as overdue
+    from commerce.orders o
+    join org.organizations org on org.id = o.organization_id
+    join org.vendor_branches b on b.id = o.branch_id
+    where o.channel = 'marketplace' and ${"id" in where ? tx`o.id = ${where.id}` : tx`o.reference = ${where.reference}`}
+    for update of o`;
+  return o;
+}
+
+/**
+ * Cancels a paid order the shop never accepted and asks for a full refund, in
+ * the caller's transaction. `admin` is set when a staff member pressed the
+ * button; otherwise it is the automatic deadline. Returns null if the order was
+ * accepted, cancelled or isn't paid (nothing changes then).
+ */
+async function cancelUnaccepted(tx: Tx, orderId: string, admin: { userId: string; reason: string } | null) {
+  const o = await lockUnaccepted(tx, { id: orderId });
+  if (!o || o.status !== "pending" || !o.payer) return null; // accepted or cancelled meanwhile
+  const why = `The shop didn't accept the order within ${ACCEPT_MINUTES} minutes`;
+  await moveOrder(tx, o.id, "cancel", "cancelled", why);
+  await tx`update commerce.orders set cancel_reason = ${why} where id = ${o.id}`;
+  await moveFulfillment(tx, o.id, "cancel", "cancelled");
+  await cancelOpenIntents(tx, null, o.id);
+  await recordAudit(
+    tx,
+    admin
+      ? { actorId: admin.userId, organizationId: o.organization_id, action: "order.cancelled_by_admin", resourceType: "order", resourceId: o.id, reason: admin.reason, before: { status: o.status }, after: { status: "cancelled", refund: "full" } }
+      : { actorType: "system", actorId: null, organizationId: o.organization_id, action: "order.expired_unaccepted", resourceType: "order", resourceId: o.id, reason: why },
+  );
+  const eventId = await emitEvent(tx, { type: "order.cancelled", aggregateType: "order", aggregateId: o.id, organizationId: o.organization_id, payload: { reference: o.reference, by: admin ? "admin" : "system", reason: "not_accepted" } });
+  await pushToShopper(tx, o.id, eventId, "order.not_accepted", (shop) => ({
+    title: `Order ${o.reference} cancelled`,
+    body: `${shop} didn't accept your order in time, so we cancelled it. Your money is being refunded in full.`,
+  }));
+  const users = await businessUserIds(tx, o.organization_id);
+  await queuePush(tx, {
+    userIds: users,
+    organizationId: o.organization_id,
+    template: "order.not_accepted_shop",
+    sourceEventId: eventId,
+    message: { title: `Order ${o.reference} was cancelled`, body: `It wasn't accepted within ${ACCEPT_MINUTES} minutes, so the customer was refunded.`, url: `/business/${o.slug}/orders` },
+  });
+  return requestFullRefund(tx, { orderId: o.id, requestedBy: admin?.userId ?? o.payer, reason: admin ? `${why}. Cancelled by Dehlivar staff: ${admin.reason}` : why });
+}
+
+/**
+ * Staff cancel a paid order the shop didn't accept in time and refund the
+ * customer in full (the same steps as the automatic deadline, for when it
+ * hasn't run). Needs orders.cancel and refunds.create (fresh MFA) as platform
+ * staff for the order's city. Refused once the shop has accepted it.
+ */
+export async function cancelOverdueOrderAsAdmin(actor: Actor, reference: string, reason: string, requestId: string): Promise<"cancelled" | "already_cancelled"> {
+  const why = reason.trim();
+  if (why.length < 3 || why.length > 300) throw ValidationError("order.reason_required", "Give a short reason (3 to 300 characters).", [{ field: "reason", issue: "Required." }]);
+  const [found] = await db()<{ city_id: string }[]>`
+    select b.city_id from commerce.orders o join org.vendor_branches b on b.id = o.branch_id
+    where o.reference = ${reference} and o.channel = 'marketplace'`;
+  if (!found) throw NotFoundError("order");
+  // Platform staff only: no organizationId, so a shop's own owner can't use this.
+  authorize(actor, "orders.cancel", { cityId: found.city_id });
+  authorize(actor, "refunds.create", { cityId: found.city_id });
+  const result = await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const o = await lockUnaccepted(tx, { reference });
+    if (!o) throw NotFoundError("order");
+    if (o.status === "cancelled") return { refund: null, outcome: "already_cancelled" as const };
+    if (o.status !== "pending") throw ConflictError("order.already_accepted", "The shop has accepted this order, so it can't be cancelled from here.");
+    if (!o.payer) throw ConflictError("order.not_paid", "This order hasn't been paid, so there is nothing to refund.");
+    if (!o.overdue) throw ConflictError("order.not_overdue", `The shop still has time to accept this order (${ACCEPT_MINUTES} minutes from payment).`);
+    const refund = await cancelUnaccepted(tx, o.id, { userId: actor.userId, reason: why });
+    return { refund, outcome: "cancelled" as const };
+  });
+  await sendRefundAfterCancel(result.refund, requestId);
+  return result.outcome;
 }
 
 /** The business can't do the order: cancel it and refund the customer in full. */

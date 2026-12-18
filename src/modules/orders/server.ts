@@ -2,6 +2,7 @@
 export {
   acceptOrder,
   cancelMyOrder,
+  cancelOverdueOrderAsAdmin,
   decideOrderCancellationRequest,
   getMyOrderCancellationRequest,
   listShopCancellationRequests,

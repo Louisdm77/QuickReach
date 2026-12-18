@@ -6,6 +6,7 @@ import { format, fromDto } from "@/platform/money";
 import { Alert } from "@/ui";
 import { AutoRefresh } from "../../_components/action-button";
 import { chooseTab } from "../_components/queue-tabs";
+import { CancelOverdueOrderForm } from "./cancel-form";
 
 export const metadata: Metadata = { title: "Orders" };
 
@@ -32,7 +33,7 @@ const PAYMENT: Record<OpsOrder["payment"], string> = {
   partly_refunded: "Partly refunded",
 };
 
-/** Read-only view of shop orders, so staff can see what is waiting and where money stands. */
+/** Shop orders, so staff can see what is waiting and where money stands, and cancel and refund an overdue paid one. */
 export default async function OpsOrdersPage({ searchParams }: PageProps<"/ops/orders">) {
   const actor = await getActor();
   if (!actor) return null;
@@ -64,7 +65,7 @@ export default async function OpsOrdersPage({ searchParams }: PageProps<"/ops/or
         </div>
       </div>
       <p className="text-sm text-fg-muted">
-        Shop orders, updating every 30 seconds. Paid orders a shop doesn&apos;t accept within 15 minutes are cancelled and refunded automatically. Deliveries for
+        Shop orders, updating every 30 seconds. Paid orders a shop doesn&apos;t accept within 15 minutes are cancelled and refunded automatically; if one is overdue and still here, you can cancel and refund it yourself (needs refund permission and a fresh authenticator code). Deliveries for
         these orders are on the Deliveries page; refunds after handover are decided from the customer&apos;s Support conversation.
       </p>
 
@@ -99,6 +100,7 @@ function List({ title, items, highlight = false }: { title: string; items: OpsOr
             </p>
             {o.cancelReason && <p className="text-fg-muted">Reason: {o.cancelReason}</p>}
             {o.needsAttention && <p className="font-semibold text-danger">{o.needsAttention}</p>}
+            {o.overdue && <CancelOverdueOrderForm reference={o.reference} />}
           </li>
         ))}
       </ul>

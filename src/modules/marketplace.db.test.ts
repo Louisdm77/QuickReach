@@ -694,6 +694,59 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     await expect(orders.acceptOrder(branchOperator, orgId, waiting.reference, 10, "req")).rejects.toThrow(); // too late to accept
   });
 
+  it("lets staff cancel and refund an overdue paid order, once, with a reason and fresh MFA", async () => {
+    const overdue = await placePaid(customer, 1);
+    const early = await placePaid(customer, 1);
+    const accepted = await placePaid(customer, 1);
+    await orders.acceptOrder(branchOperator, orgId, accepted.reference, 10, "req");
+    for (const r of [overdue.reference, accepted.reference]) {
+      await sql`update finance.payment_intents i set succeeded_at = now() - interval '20 minutes' from commerce.orders o where o.id = i.order_id and o.reference = ${r}`;
+    }
+    const listed = await orders.listOrdersForOps(admin, "open");
+    expect(listed.find((o) => o.reference === overdue.reference)?.overdue).toBe(true);
+    expect(listed.find((o) => o.reference === early.reference)?.overdue).toBe(false);
+    const before = paystack.refunds;
+    // Not allowed: no reason, stale MFA, the shop's own owner, an agent without refund permission.
+    await expect(orders.cancelOverdueOrderAsAdmin(admin, overdue.reference, " ", "req")).rejects.toThrow(/reason/);
+    await expect(orders.cancelOverdueOrderAsAdmin({ ...admin, mfaVerifiedAt: new Date(Date.now() - 60 * 60_000) }, overdue.reference, "Shop unreachable", "req")).rejects.toThrow(/authenticator/);
+    await expect(orders.cancelOverdueOrderAsAdmin({ ...owner, mfaVerifiedAt: new Date() }, overdue.reference, "Shop unreachable", "req")).rejects.toThrow();
+    await expect(orders.cancelOverdueOrderAsAdmin({ ...admin, platformRoles: [{ role: "ops_agent", cityIds: null }] }, overdue.reference, "Shop unreachable", "req")).rejects.toThrow();
+    // Not overdue yet, or already accepted: refused.
+    await expect(orders.cancelOverdueOrderAsAdmin(admin, early.reference, "Shop unreachable", "req")).rejects.toThrow(/still has time/);
+    await expect(orders.cancelOverdueOrderAsAdmin(admin, accepted.reference, "Shop unreachable", "req")).rejects.toThrow(/accepted/);
+    expect(paystack.refunds).toBe(before);
+
+    expect(await orders.cancelOverdueOrderAsAdmin(admin, overdue.reference, "Shop unreachable by phone", "req_admin_cancel")).toBe("cancelled");
+    expect(paystack.refunds).toBe(before + 1);
+    expect(await orders.cancelOverdueOrderAsAdmin(admin, overdue.reference, "Shop unreachable by phone", "req_admin_cancel_again")).toBe("already_cancelled");
+    expect(await orders.expireUnacceptedOrders("req")).toBe(0); // the automatic deadline doesn't refund it again
+    expect(paystack.refunds).toBe(before + 1);
+    const view = await orders.getMyOrder(customer, overdue.reference);
+    expect(view.stage).toBe("cancelled");
+    expect(view.refund).toBe("pending");
+    const [audit] = await sql<{ actor_id: string; reason: string }[]>`
+      select l.actor_id, l.reason from platform.audit_log l join commerce.orders o on o.id = l.resource_id
+      where l.action = 'order.cancelled_by_admin' and o.reference = ${overdue.reference}`;
+    expect(audit).toMatchObject({ actor_id: admin.userId, reason: "Shop unreachable by phone" });
+    const [refund] = await sql<{ id: string; provider_refund_id: string; requested_by: string; amount: bigint; status: string }[]>`
+      select r.id, r.provider_refund_id, r.requested_by, r.amount_minor as amount, r.status from finance.refunds r
+      join finance.payment_intents i on i.id = r.payment_intent_id join commerce.orders o on o.id = i.order_id
+      where o.reference = ${overdue.reference}`;
+    expect(refund).toMatchObject({ requested_by: admin.userId, status: "processing" });
+
+    // Once Paystack confirms, it shows under completed refunds with who asked and the history.
+    expect((await payments.listCompletedRefunds(admin)).some((r) => r.id === refund!.id)).toBe(false);
+    const payment = await intentOf(overdue.reference);
+    const body = JSON.stringify({ event: "refund.processed", data: { id: Number(refund!.provider_refund_id), transaction_reference: payment.ref, amount: Number(refund!.amount) } });
+    expect((await logistics.handlePaystackWebhook(body, sign(body), "req_admin_cancel_processed")).status).toBe(200);
+    const completed = (await payments.listCompletedRefunds(admin)).find((r) => r.id === refund!.id);
+    expect(completed).toMatchObject({ forReference: overdue.reference, kind: "order", providerRefundId: refund!.provider_refund_id, attempts: 1 });
+    expect(completed!.completedAt).not.toBeNull();
+    expect(completed!.reason).toContain("Shop unreachable by phone");
+    expect(completed!.history.map((h) => h.action)).toContain("order.cancelled_by_admin");
+    await expect(payments.listCompletedRefunds(customer)).rejects.toThrow();
+  });
+
   it("shows admins shop orders in progress, read-only and only to staff", async () => {
     const paid = await placePaid(customer, 1);
     const quote = await orders.quoteOrder(customer, checkout(1), "req");

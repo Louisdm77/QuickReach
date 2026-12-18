@@ -401,6 +401,71 @@ export async function listRefundsAwaitingConfirmation(actor: Actor): Promise<Adm
   return adminRefunds("waiting");
 }
 
+/** One step in a refund's history, from the audit log. */
+export type RefundHistoryEntry = { at: Date; action: string; by: string; reason: string | null };
+
+/** A refund Paystack confirmed as paid back, for the admin record. */
+export type CompletedRefund = {
+  id: string;
+  amount: MoneyDto;
+  reason: string;
+  completedAt: Date | null;
+  requestedAt: Date;
+  /** Who asked for it: a staff member, the shop, or the customer (automatic refunds are filed under the payer). */
+  requestedBy: string | null;
+  providerRefundId: string | null;
+  refundReference: string | null;
+  paymentReference: string;
+  attempts: number;
+  forReference: string | null;
+  kind: "order" | "delivery";
+  history: RefundHistoryEntry[];
+};
+
+/** Refunds Paystack has confirmed, newest first, with who asked and what happened (read-only). */
+export async function listCompletedRefunds(actor: Actor, limit = 50): Promise<CompletedRefund[]> {
+  authorize(actor, "payments.view");
+  const rows = await db()<{
+    id: string; amount: bigint; currency: string; reason: string; completed_at: Date | null; created_at: Date; requested_by: string | null;
+    provider_refund_id: string | null; provider_reference: string | null; payment_reference: string; attempts: number;
+    order_ref: string | null; delivery_ref: string | null;
+    history: { at: string; action: string; by: string | null; actor_type: string; reason: string | null }[] | null;
+  }[]>`
+    select r.id, r.amount_minor as amount, r.currency, r.reason, r.completed_at, r.created_at, u.display_name as requested_by,
+           r.provider_refund_id, r.provider_reference, i.provider_reference as payment_reference, r.attempts,
+           o.reference as order_ref, d.reference as delivery_ref,
+           (select json_agg(json_build_object('at', a.occurred_at, 'action', a.action, 'by', au.display_name, 'actor_type', a.actor_type, 'reason', a.reason)
+                            order by a.occurred_at)
+            from platform.audit_log a left join identity.users au on au.id = a.actor_id
+            where (a.resource_type = 'refund' and a.resource_id = r.id)
+               or (a.resource_type = 'order' and a.resource_id = i.order_id and a.action in
+                   ('order.cancelled_by_admin', 'order.expired_unaccepted', 'order.rejected', 'order.cancelled_by_business', 'order.cancelled_by_customer', 'order.cancellation_request_approved'))
+               or (a.resource_type = 'delivery' and a.resource_id = i.delivery_id and a.action like '%cancel%')) as history
+    from finance.refunds r
+    join finance.payment_intents i on i.id = r.payment_intent_id
+    left join identity.users u on u.id = r.requested_by
+    left join commerce.orders o on o.id = i.order_id
+    left join logistics.deliveries d on d.id = i.delivery_id
+    where r.status = 'succeeded'
+    order by r.completed_at desc nulls last, r.created_at desc
+    limit ${limit}`;
+  return rows.map((r) => ({
+    id: r.id,
+    amount: toDto(money(r.amount, r.currency as CurrencyCode)),
+    reason: r.reason,
+    completedAt: r.completed_at,
+    requestedAt: r.created_at,
+    requestedBy: r.requested_by,
+    providerRefundId: r.provider_refund_id,
+    refundReference: r.provider_reference,
+    paymentReference: r.payment_reference,
+    attempts: r.attempts,
+    forReference: r.order_ref ?? r.delivery_ref,
+    kind: r.order_ref ? "order" : "delivery",
+    history: (r.history ?? []).map((h) => ({ at: new Date(h.at), action: h.action, by: h.by ?? (h.actor_type === "system" ? "Automatic" : h.actor_type), reason: h.reason })),
+  }));
+}
+
 /** A card dispute (chargeback) Paystack told us about, as last reported. */
 export type CardDispute = {
   disputeId: string;

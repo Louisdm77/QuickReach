@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { getActor } from "@/modules/identity/server";
-import { type AdminRefund, type DayFigures, getMoneyReport, listCardDisputes, listFailedRefunds, listRecentWithdrawals, listRefundsAwaitingConfirmation, shopCommissionBps } from "@/modules/payments/server";
+import { type AdminRefund, type CompletedRefund, type DayFigures, getMoneyReport, listCardDisputes, listCompletedRefunds, listFailedRefunds, listRecentWithdrawals, listRefundsAwaitingConfirmation, shopCommissionBps } from "@/modules/payments/server";
 import { type CurrencyCode, format, fromDto, money } from "@/platform/money";
 import { Alert, Card } from "@/ui";
 import { DetailsForm } from "../../account/profile-forms";
@@ -25,6 +25,7 @@ export default async function OpsMoneyPage() {
   const failedRefunds = await listFailedRefunds(actor).catch(() => []);
   const waitingRefunds = await listRefundsAwaitingConfirmation(actor).catch(() => []);
   const disputes = await listCardDisputes(actor).catch(() => []);
+  const completedRefunds = await listCompletedRefunds(actor).catch(() => []);
   const commissionPercent = (await shopCommissionBps().catch(() => 0)) / 100;
   const c = report.currency;
   const m = (v: bigint) => format(money(v, c), "en-NG", { hideZeroMinor: true });
@@ -82,6 +83,20 @@ export default async function OpsMoneyPage() {
             ))}
           </ul>
         </section>
+      )}
+
+      {completedRefunds.length > 0 && (
+        <details className="group rounded-[var(--radius-lg)] border border-border bg-bg p-4">
+          <summary className="cursor-pointer font-semibold">Completed refunds (latest {completedRefunds.length})</summary>
+          <p className="mt-2 text-sm text-fg-muted">Refunds Paystack has confirmed as paid back, newest first, with who asked for them and what happened.</p>
+          <ul className="mt-2 flex flex-col gap-2">
+            {completedRefunds.map((r) => (
+              <li key={r.id} className="rounded-[var(--radius-md)] border border-border p-3 text-sm">
+                <CompletedRefundDetails r={r} />
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
 
       {disputes.length > 0 && (
@@ -425,6 +440,49 @@ function RefundDetails({ r }: { r: AdminRefund }) {
         {r.refundReference ? ` · refund ref ${r.refundReference}` : ""}
         {r.providerRefundId ? ` · Paystack refund ${r.providerRefundId}` : ""}
       </p>
+    </div>
+  );
+}
+
+const ACTION_LABEL: Record<string, string> = {
+  "payment.refund_requested": "Refund asked for",
+  "payment.refund_retried": "Refund retried",
+  "refund.post_handoff_approved": "Refund approved after handover",
+  "order.cancelled_by_admin": "Order cancelled by staff",
+  "order.expired_unaccepted": "Order cancelled automatically (not accepted in time)",
+  "order.rejected": "Order rejected by the shop",
+  "order.cancelled_by_business": "Order cancelled by the shop",
+  "order.cancelled_by_customer": "Order cancelled by the customer",
+  "order.cancellation_request_approved": "Shop approved the customer's cancellation",
+};
+
+/** One confirmed refund and its history (read-only). */
+function CompletedRefundDetails({ r }: { r: CompletedRefund }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <p className="font-semibold">
+        {format(fromDto(r.amount))} · {r.kind === "order" ? "Order" : "Delivery"} {r.forReference ?? ""}
+      </p>
+      <p className="text-fg-muted">{r.reason}</p>
+      <p className="text-xs text-fg-muted">
+        Refunded {r.completedAt ? dateTime.format(r.completedAt) : "(date not recorded)"} · asked for {dateTime.format(r.requestedAt)}
+        {r.requestedBy ? ` by ${r.requestedBy}` : ""} · attempts: {r.attempts}
+      </p>
+      <p className="break-all font-mono text-xs text-fg-muted">
+        Payment {r.paymentReference}
+        {r.refundReference ? ` · refund ref ${r.refundReference}` : ""}
+        {r.providerRefundId ? ` · Paystack refund ${r.providerRefundId}` : ""}
+      </p>
+      {r.history.length > 0 && (
+        <ol className="mt-1 flex flex-col gap-0.5 border-l-2 border-border pl-3 text-xs text-fg-muted">
+          {r.history.map((h, i) => (
+            <li key={i}>
+              {dateTime.format(h.at)} · {ACTION_LABEL[h.action] ?? h.action} · {h.by}
+              {h.reason ? `: ${h.reason}` : ""}
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   );
 }
