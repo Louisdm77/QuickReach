@@ -31,3 +31,4 @@ export {
 } from "./marketplace";
 export { getMyAddress, type HomeAddress, saveMyAddress } from "./customer-address";
 export { type BranchPerformance, type BusinessDashboard, getBusinessDashboard, type SalesPeriod } from "./dashboard";
+export { listOrdersForOps, type OpsOrder } from "./ops";
