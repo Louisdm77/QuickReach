@@ -496,3 +496,7 @@ applies what is missing).
   push (Capacitor plus Firebase) if needed. Owner needs a Google Play developer
   account (personal accounts need 12 testers for 14 days before release) and
   should settle the final web address first.
+
+## Database migration file names (18 Dec)
+
+The repo's migration files must carry the **same version number the live database recorded**. Applying a migration with the Supabase MCP `apply_migration` tool (or the dashboard) stamps it with the current time, not the file's name, which made the "Supabase Preview" check fail. On 18 Dec five files were renamed or added to match production exactly (same SQL, checked). After applying a migration to production by any route other than the "Deploy database migrations" workflow, list the live versions (`supabase_migrations.schema_migrations`) and rename the file to the recorded version in the same PR.
