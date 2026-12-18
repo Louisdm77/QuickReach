@@ -91,11 +91,13 @@ export default async function OpsTicketPage({ params }: PageProps<"/ops/support/
                 />
               ) : (
                 <p className="text-sm text-fg-muted">
-                  {!refundContext.canReview
-                    ? "Your role does not have permission to approve refunds."
-                    : refundContext.orderStatus !== "fulfilled" && refundContext.fulfillmentStatus !== "handed_off"
-                      ? "This order has not been handed to the rider yet. Use the normal cancellation process before handoff."
-                      : "There is no remaining refundable balance for this order."}
+                  {refundContext.pendingRefund
+                    ? "Another refund is awaiting payment-provider confirmation. Wait for it to finish before approving another."
+                    : !refundContext.canReview
+                      ? "Your role does not have permission to approve refunds."
+                      : refundContext.orderStatus !== "fulfilled" && refundContext.fulfillmentStatus !== "handed_off"
+                        ? "This order has not been handed to the rider yet. Use the normal cancellation process before handoff."
+                        : "There is no remaining refundable balance for this order."}
                 </p>
               )}
             </Card>
