@@ -747,6 +747,60 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     await expect(payments.listCompletedRefunds(customer)).rejects.toThrow();
   });
 
+  it("lets staff find any order or delivery and see everything about it, within their cities and permissions", async () => {
+    const ops = await import("@/modules/operations/server");
+    const orderRef = await deliverPaidOrder();
+    const [link] = await sql<{ delivery: string; payment: string; email: string; city_id: string; rider_user: string }[]>`
+      select d.reference as delivery, i.provider_reference as payment, u.email::text as email, d.city_id, du.user_id as rider_user
+      from commerce.orders o join commerce.fulfillments f on f.order_id = o.id join logistics.deliveries d on d.fulfillment_id = f.id
+      join finance.payment_intents i on i.order_id = o.id join identity.customers c on c.id = o.customer_id join identity.users u on u.id = c.user_id
+      join fleet.drivers du on du.id = d.assigned_driver_id
+      where o.reference = ${orderRef}`;
+    // Found by order, delivery or payment reference, and by the customer's email.
+    for (const q of [orderRef.toLowerCase(), link!.delivery, link!.payment, link!.email]) {
+      const hits = await ops.searchOrdersAndDeliveries(admin, q);
+      expect(hits.map((h) => h.reference)).toEqual(expect.arrayContaining(q === link!.delivery ? [link!.delivery] : [orderRef]));
+    }
+    expect(await ops.searchOrdersAndDeliveries(admin, "ab")).toEqual([]); // too short
+    expect(await ops.searchOrdersAndDeliveries(admin, "%_%")).toEqual([]); // wildcards are literal
+
+    const order = await ops.getOrderForOps(admin, orderRef);
+    expect(order).toMatchObject({ reference: orderRef, delivery: { reference: link!.delivery }, contactsShown: true });
+    expect(order.items).toHaveLength(1);
+    expect(order.payments[0]).toMatchObject({ reference: link!.payment, status: "successful" });
+    expect(order.timeline.map((t) => t.what)).toEqual(expect.arrayContaining(["Order: confirmed", "Payment: successful"]));
+    const delivery = await ops.getDeliveryForOps(admin, link!.delivery);
+    expect(delivery).toMatchObject({ orderReference: orderRef, status: "delivered", canReadChat: true });
+    expect(delivery.stops.map((st) => st.kind)).toEqual(["pickup", "dropoff"]);
+    expect(delivery.rider?.name).toBeTruthy();
+    expect(delivery.proof).not.toBeNull();
+
+    // Finance staff see it but not phone numbers or chats; staff for another city and customers see nothing.
+    const finance: Actor = { ...admin, userId: crypto.randomUUID(), platformRoles: [{ role: "finance_admin", cityIds: null }] };
+    const fd = await ops.getDeliveryForOps(finance, link!.delivery);
+    expect(fd.contactsShown).toBe(false);
+    expect(fd.canReadChat).toBe(false);
+    expect(fd.stops.every((st) => st.phone === null)).toBe(true);
+    expect((await ops.getOrderForOps(finance, orderRef)).customer.email).toBeNull();
+    await expect(ops.readDeliveryChatForOps(finance, link!.delivery, "Checking a complaint", "req")).rejects.toThrow();
+    const elsewhere: Actor = { ...admin, userId: crypto.randomUUID(), platformRoles: [{ role: "ops_agent", cityIds: [crypto.randomUUID()] }] };
+    await expect(ops.getOrderForOps(elsewhere, orderRef)).rejects.toThrow();
+    await expect(ops.getDeliveryForOps(elsewhere, link!.delivery)).rejects.toThrow();
+    expect(await ops.searchOrdersAndDeliveries(elsewhere, orderRef)).toEqual([]);
+    await expect(ops.searchOrdersAndDeliveries(customer, orderRef)).rejects.toThrow();
+
+    // Reading the chat is recorded with who and why.
+    await sql`insert into logistics.delivery_chat_messages (delivery_id, chat_session_id, sender_user_id, body)
+              select d.id, d.chat_session_id, ${link!.rider_user}, 'I am at the gate' from logistics.deliveries d where d.reference = ${link!.delivery}`;
+    const agent: Actor = { ...admin, userId: admin.userId, platformRoles: [{ role: "support_agent", cityIds: null }] };
+    const chat = await ops.readDeliveryChatForOps(agent, link!.delivery, "Customer complaint ST-1", "req");
+    expect(chat).toEqual([expect.objectContaining({ role: "rider", body: "I am at the gate" })]);
+    const [audit] = await sql<{ reason: string }[]>`
+      select a.reason from platform.audit_log a join logistics.deliveries d on d.id = a.resource_id
+      where a.action = 'delivery.chat_viewed' and d.reference = ${link!.delivery}`;
+    expect(audit?.reason).toBe("Customer complaint ST-1");
+  });
+
   it("shows admins shop orders in progress, read-only and only to staff", async () => {
     const paid = await placePaid(customer, 1);
     const quote = await orders.quoteOrder(customer, checkout(1), "req");

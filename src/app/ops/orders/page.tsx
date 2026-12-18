@@ -88,7 +88,7 @@ function List({ title, items, highlight = false }: { title: string; items: OpsOr
         {items.map((o) => (
           <li key={o.reference} className={`flex flex-col gap-1 rounded-[var(--radius-lg)] border bg-bg p-4 text-sm ${highlight ? "border-danger/40" : "border-border"}`}>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="font-mono font-semibold">{o.reference}</span>
+              <Link href={`/ops/lookup/${o.reference}`} className="font-mono font-semibold text-primary">{o.reference}</Link>
               <span className="font-bold tabular-nums">{format(fromDto(o.total))}</span>
             </div>
             <p>

@@ -86,6 +86,9 @@ function List({ title, items, highlight = false }: { title: string; items: OpsDe
                   <Info label="Rider gets" value={d.riderPay ? format(fromDto(d.riderPay)) : "Not set"} />
                   <Info label="Payment" value={PAYMENT_LABEL[d.payment][0]} />
                 </div>
+                <Link href={`/ops/lookup/${d.reference}`} className="font-semibold text-primary">
+                  Full details and history
+                </Link>
                 <DeliveryHelp
                   reference={d.reference}
                   canCancel={["pending", "searching_for_driver", "assigned", "at_pickup"].includes(d.status)}
