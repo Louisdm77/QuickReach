@@ -19,8 +19,12 @@ export {
   type TimelineEntry,
 } from "./lookup";
 export {
+  type ActiveBanner,
   ANNOUNCEMENT_AUDIENCES,
   type AnnouncementAudience,
+  bannersFor,
+  listActiveBanners,
+  stopBanner,
   listAnnouncements,
   previewAnnouncement,
   sendAnnouncement,

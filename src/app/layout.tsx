@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { headers } from "next/headers";
 import "./globals.css";
+import { AnnouncementBanner } from "./_components/announcement-banner";
 import { DeliveryVoiceCallProvider } from "./_components/delivery-voice-call-provider";
 
 // Self-hosted (SIL Open Font License) so builds never depend on a third-party font CDN.
@@ -37,7 +38,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
 
   return (
     <html lang="en" className={`${body.variable} ${display.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col bg-surface text-fg"><DeliveryVoiceCallProvider>{children}</DeliveryVoiceCallProvider></body>
+      <body className="min-h-full flex flex-col bg-surface text-fg"><AnnouncementBanner /><DeliveryVoiceCallProvider>{children}</DeliveryVoiceCallProvider></body>
     </html>
   );
 }

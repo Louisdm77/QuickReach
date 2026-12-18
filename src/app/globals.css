@@ -141,3 +141,20 @@ h1 {
   transition-property: opacity, background-color, border-color, color, transform;
   transition-duration: 120ms;
 }
+
+/* Announcement banner: scrolls right to left forever (two copies make it seamless). */
+@keyframes announcement-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.announcement-track {
+  animation: announcement-scroll 28s linear infinite;
+}
+.announcement-banner:hover .announcement-track {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .announcement-track { animation: none; width: auto; }
+  .announcement-track > span { white-space: normal; }
+  .announcement-track > span + span { display: none; }
+}
