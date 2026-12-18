@@ -7,10 +7,22 @@ import type { FormState } from "../../_lib/form-state";
 type Action = (prev: FormState, form: FormData) => Promise<FormState>;
 
 /** Pause or resume a rider or business, with a required reason (recorded with your name). */
-export function PauseForm({ action, paused, what, effect }: { action: Action; paused: boolean; what: string; effect: string }) {
+export function PauseForm({
+  action,
+  paused,
+  what,
+  effect,
+  labels,
+}: {
+  action: Action;
+  paused: boolean;
+  what: string;
+  effect: string;
+  labels?: { pause: string; resume: string };
+}) {
   const [state, formAction] = useActionState(action, {} as FormState);
   if (state.ok) return <Alert tone="success">{state.message}</Alert>;
-  const label = paused ? `Resume ${what}` : `Pause ${what}`;
+  const label = paused ? (labels?.resume ?? `Resume ${what}`) : (labels?.pause ?? `Pause ${what}`);
   return (
     <details className="text-sm">
       <summary className={`cursor-pointer font-semibold ${paused ? "text-primary" : "text-danger"}`}>{label}</summary>

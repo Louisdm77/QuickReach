@@ -465,6 +465,27 @@ describe.skipIf(!url)("sending a package (database)", () => {
     expect(await notices("refund.completed", refused.reference)).toHaveLength(0);
   });
 
+  it("lets staff hide an abusive rider review (with a reason) so it stops counting, and restore it", async () => {
+    const reviews = await import("@/modules/reviews/server");
+    const [row] = await sql<{ id: string; driver_id: string; user_id: string }[]>`
+      select r.id, r.driver_id, d.user_id from engagement.reviews r join fleet.drivers d on d.id = r.driver_id
+      where r.comment = 'Quick and careful delivery.' and r.status = 'published' order by r.created_at desc limit 1`;
+    const rider: Actor = { userId: row!.user_id, platformRoles: [], memberships: [], driverId: row!.driver_id, customerId: null, mfaVerifiedAt: null };
+    const before = await reviews.getMyRiderReviews(rider);
+    expect((await reviews.listReviewsForStaff(admin, "recent")).map((r) => r.id)).toContain(row!.id);
+    await expect(reviews.setReviewHidden(admin, row!.id, true, "req", "")).rejects.toThrow(/reason/);
+    const agent: Actor = { ...admin, platformRoles: [{ role: "ops_agent", cityIds: null }] };
+    await expect(reviews.setReviewHidden(agent, row!.id, true, "req", "Abusive language")).rejects.toThrow();
+    await expect(reviews.listReviewsForStaff(sender, "recent")).rejects.toThrow();
+    await reviews.setReviewHidden(admin, row!.id, true, "req", "Wrong rider, customer confirmed");
+    expect((await reviews.getMyRiderReviews(rider)).count).toBe(before.count - 1);
+    expect((await reviews.listReviewsForStaff(admin, "hidden")).map((r) => r.id)).toContain(row!.id);
+    const [audit] = await sql<{ reason: string }[]>`select reason from platform.audit_log where action = 'review.hidden' and resource_id = ${row!.id}`;
+    expect(audit?.reason).toBe("Wrong rider, customer confirmed");
+    await reviews.setReviewHidden(admin, row!.id, false, "req", "Hidden by mistake");
+    expect((await reviews.getMyRiderReviews(rider)).count).toBe(before.count);
+  });
+
   it("records card disputes from Paystack and lists them for admins only", async () => {
     const quote = await logistics.quotePersonalDelivery(sender, send(), "req");
     const { reference } = await logistics.createPersonalDelivery(sender, quote.quoteId, send(), "req");
