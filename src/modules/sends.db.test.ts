@@ -123,7 +123,7 @@ describe.skipIf(!url)("sending a package (database)", () => {
     expect(detail.status).toBe("searching_for_driver");
     expect(detail.payment.status).toBe("paid");
     expect(detail.pickupCode).toMatch(/^\d{4}$/);
-    // The receiver may not have Deliverr: the sender gets their code to pass on.
+    // The receiver may not have Dehlivar: the sender gets their code to pass on.
     expect(detail.dropoffCode).toMatch(/^\d{4}$/);
     expect(detail.dropoffCode).not.toBe(detail.pickupCode);
     const [text] = await sql<{ n: number }[]>`
@@ -357,6 +357,34 @@ describe.skipIf(!url)("sending a package (database)", () => {
 
     const stranger = JSON.stringify({ event: "charge.dispute.create", data: { id: txId(), transaction: { reference: "NOT-OURS" } } });
     expect((await logistics.handlePaystackWebhook(stranger, sign(stranger), "req")).status).toBe(200); // acknowledged, ignored
+  });
+
+  it("lets sender and rider chat, but stops one person flooding the chat", async () => {
+    const quote = await logistics.quotePersonalDelivery(sender, send(), "req");
+    const { reference } = await logistics.createPersonalDelivery(sender, quote.quoteId, send(), "req");
+    await pay(reference);
+    const fleet = await import("@/modules/fleet/server");
+    const riderUser = crypto.randomUUID();
+    await sql`insert into auth.users (id, email, email_confirmed_at) values (${riderUser}, ${`chat-${riderUser.slice(0, 8)}@example.com`}, now())`;
+    await fleet.applyAsRider(riderUser, { phone: `+23482${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`, cityId: ibadanId, vehicleType: "motorcycle", plateNumber: `CH${riderUser.slice(0, 6).toUpperCase()}`, make: null, model: null, color: "Red" }, "req");
+    const [driver] = await sql<{ id: string }[]>`select id from fleet.drivers where user_id = ${riderUser}`;
+    await sql`update fleet.drivers set profile_photo_path = ${driver!.id + "/profile-fixture.jpg"} where id = ${driver!.id}`;
+    await fleet.reviewRider(admin, driver!.id, { decision: "approve", note: null, checkedInPerson: true }, "req");
+    const rider: Actor = { userId: riderUser, platformRoles: [], memberships: [], driverId: driver!.id, customerId: null, mfaVerifiedAt: null };
+    await logistics.setRiderOnline(rider, true, "req");
+    try {
+      await logistics.acceptJob(rider, reference, "req");
+      for (let i = 0; i < logistics.CHAT_MESSAGES_PER_MINUTE; i++) await logistics.sendDeliveryChatMessage(sender, reference, `Message ${i + 1}`, "req");
+      await expect(logistics.sendDeliveryChatMessage(sender, reference, "One too many", "req")).rejects.toThrow(/very fast/);
+      // The limit is per person: the rider can still reply.
+      await expect(logistics.sendDeliveryChatMessage(rider, reference, "On my way", "req")).resolves.toMatchObject({ body: "On my way" });
+      // A minute later the sender can write again.
+      await sql`update logistics.delivery_chat_messages m set created_at = m.created_at - interval '2 minutes'
+                from logistics.deliveries d where d.id = m.delivery_id and d.reference = ${reference} and m.sender_user_id = ${sender.userId}`;
+      await expect(logistics.sendDeliveryChatMessage(sender, reference, "Thanks!", "req")).resolves.toMatchObject({ body: "Thanks!" });
+    } finally {
+      await logistics.setRiderOnline(rider, false, "req").catch(() => undefined);
+    }
   });
 
   it("can't be sent without online payment", async () => {

@@ -5,7 +5,7 @@ import { db, withTransaction } from "@/platform/db";
 import { emitEvent } from "@/platform/events";
 import { queuePush } from "@/modules/notifications/server";
 import { publicObjectUrl } from "@/platform/storage";
-import { AppError, NotFoundError, ValidationError } from "@/platform/errors";
+import { AppError, ConflictError, NotFoundError, ValidationError } from "@/platform/errors";
 
 export type DeliveryChatMessage = {
   id: string;
@@ -168,6 +168,9 @@ export async function updateDeliveryChatPresence(actor: Actor, reference: string
       and d.assigned_driver_id = ${delivery.assigned_driver_id} and d.chat_session_id = excluded.chat_session_id)`;
 }
 
+/** Messages one person may send in one delivery chat per minute (stops flooding). */
+export const CHAT_MESSAGES_PER_MINUTE = 20;
+
 export async function sendDeliveryChatMessage(actor: Actor, reference: string, rawBody: string, requestId: string): Promise<DeliveryChatMessage> {
   const body = rawBody.trim();
   if (body.length < 1 || body.length > 2000) throw ValidationError("delivery.chat_message", "Write a message of up to 2,000 characters.");
@@ -180,6 +183,10 @@ export async function sendDeliveryChatMessage(actor: Actor, reference: string, r
       throw new AppError("forbidden", "delivery.chat_closed", "This delivery chat is closed.");
     }
     if (!isSender && actor.driverId && locked.assigned_driver_id !== actor.driverId) throw NotFoundError("delivery");
+    const [{ recent } = { recent: 0 }] = await tx<{ recent: number }[]>`
+      select count(*)::int as recent from logistics.delivery_chat_messages
+      where delivery_id = ${delivery.id} and sender_user_id = ${actor.userId} and created_at > now() - interval '1 minute'`;
+    if (recent >= CHAT_MESSAGES_PER_MINUTE) throw ConflictError("delivery.chat_slow_down", "You're sending messages very fast. Please wait a moment.");
     const [message] = await tx<DeliveryChatMessage[]>`
       insert into logistics.delivery_chat_messages (delivery_id, chat_session_id, sender_user_id, body)
       values (${delivery.id}, ${locked.chat_session_id}, ${actor.userId}, ${body})

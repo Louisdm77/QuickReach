@@ -7,6 +7,7 @@ import { getActor } from "@/modules/identity/server";
 import { isAppError } from "@/platform/errors";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formChecked, formText, formValues, zodFieldErrors } from "../_lib/form-state";
+import { uploadLimitMessage } from "../_lib/upload-limit";
 
 const FIELDS = ["name", "description", "price", "sizeClass", "options"] as const;
 
@@ -87,6 +88,8 @@ type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 export async function startProductPhotoAction(organizationId: string, productId: string, mimeType: string, size: number): Promise<Result<{ uploadUrl: string; path: string }>> {
   const actor = await getActor();
   if (!actor) return { ok: false, error: "Please sign in again." };
+  const limited = await uploadLimitMessage(actor.userId);
+  if (limited) return { ok: false, error: limited };
   try {
     return { ok: true, ...(await startProductImageUpload(actor, organizationId, productId, String(mimeType), Number(size))) };
   } catch (error) {

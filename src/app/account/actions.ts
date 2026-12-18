@@ -7,6 +7,7 @@ import { updateBusinessDetails } from "@/modules/organizations/server";
 import { db } from "@/platform/db";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formValues } from "../_lib/form-state";
+import { uploadLimitMessage } from "../_lib/upload-limit";
 
 /** Your name and phone number. A rider's phone is also the one businesses and customers call. */
 export async function updateProfileAction(_prev: FormState, form: FormData): Promise<FormState> {
@@ -42,6 +43,8 @@ export async function updateBusinessAction(organizationId: string, _prev: FormSt
 export async function startProfilePhotoUploadAction(mimeType: string, size: number) {
   const session = await getSession();
   if (!session) return { ok: false as const, error: "Please sign in again." };
+  const limited = await uploadLimitMessage(session.userId);
+  if (limited) return { ok: false as const, error: limited };
   try {
     return { ok: true as const, ...(await startMyProfilePhotoUpload(session.userId, mimeType, size)) };
   } catch (error) {
