@@ -23,6 +23,8 @@ import { payOrderAgainAction } from "../../shop/actions";
 import { cancelMyOrderAction, confirmMyPickupCollectedAction, requestMyOrderCancellationAction, requestRiderReassignmentAction } from "../actions";
 import { CancellationRequestForm } from "../_components/cancellation-request-form";
 
+const acceptTime = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" });
+
 export const metadata: Metadata = { title: "Your order" };
 
 const time = new Intl.DateTimeFormat("en-NG", { hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" });
@@ -139,7 +141,12 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
             Your rider couldn&apos;t reach you, so the order is going back to the shop. You&apos;ll get the item money back; the delivery fee isn&apos;t refunded.
           </Alert>
         )}
-        {order.stage === "awaiting_shop" && <p className="text-sm text-fg-muted">We&apos;ve told {order.shopName}. You&apos;ll see here when they accept.</p>}
+        {order.stage === "awaiting_shop" && (
+          <p className="text-sm text-fg-muted">
+            We&apos;ve told {order.shopName}. You&apos;ll see here when they accept.
+            {order.acceptBy && <> If they haven&apos;t accepted by {acceptTime.format(order.acceptBy)}, we&apos;ll cancel it and refund you in full automatically.</>}
+          </p>
+        )}
         {order.deliveryCode && <CodeBox label="Your delivery code" hint="Give it to the rider only once you have your order" code={order.deliveryCode} />}
         {order.trackingToken && ["rider_assigned", "rider_to_shop", "rider_arrived", "picked_up", "on_the_way"].includes(order.stage) && (
           <Link href={`/t/${order.trackingToken}`} className={buttonClasses("primary", true)}>

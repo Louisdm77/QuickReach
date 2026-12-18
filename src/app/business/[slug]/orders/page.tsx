@@ -83,6 +83,11 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
       <Section title="New orders" count={fresh.length} empty="No new orders.">
         {fresh.map((o) => (
           <OrderCard key={o.reference} order={o} showBranch={multiBranch} highlight>
+            {o.acceptBy && (
+              <p className="rounded-[var(--radius-md)] bg-warning/15 px-3 py-2 text-sm font-semibold">
+                Accept or reject by {time.format(o.acceptBy)}. After that it&apos;s cancelled and the customer is refunded automatically.
+              </p>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               {canOperateBranchOrders ? <>
                 <AcceptOrderForm action={accept} reference={o.reference} prepTimes={PREP_TIMES} />
