@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { getActor } from "@/modules/identity/server";
-import { type DayFigures, getMoneyReport, listCardDisputes, listFailedRefunds, listRecentWithdrawals, shopCommissionBps } from "@/modules/payments/server";
+import { type AdminRefund, type DayFigures, getMoneyReport, listCardDisputes, listFailedRefunds, listRecentWithdrawals, listRefundsAwaitingConfirmation, shopCommissionBps } from "@/modules/payments/server";
 import { type CurrencyCode, format, fromDto, money } from "@/platform/money";
 import { Alert, Card } from "@/ui";
-import { ActionButton } from "../../_components/action-button";
 import { DetailsForm } from "../../account/profile-forms";
-import { retryRefundAction, saveShopCommissionAction } from "../payout-actions";
+import { CheckRefundForm, RetryRefundForm } from "../_components/refund-forms";
+import { checkRefundAction, retryRefundAction, saveShopCommissionAction } from "../payout-actions";
 
 export const metadata: Metadata = { title: "Money" };
 
@@ -23,6 +23,7 @@ export default async function OpsMoneyPage() {
   }
   const withdrawals = await listRecentWithdrawals(actor).catch(() => []);
   const failedRefunds = await listFailedRefunds(actor).catch(() => []);
+  const waitingRefunds = await listRefundsAwaitingConfirmation(actor).catch(() => []);
   const disputes = await listCardDisputes(actor).catch(() => []);
   const commissionPercent = (await shopCommissionBps().catch(() => 0)) / 100;
   const c = report.currency;
@@ -43,20 +44,40 @@ export default async function OpsMoneyPage() {
           <h2 id="failed-refunds-h" className="font-semibold text-danger">
             Failed refunds ({failedRefunds.length})
           </h2>
-          <p className="text-sm text-fg-muted">Paystack couldn&apos;t send these refunds. Try again; if it fails again, refund by bank transfer and note it in the history.</p>
+          <p className="text-sm text-fg-muted">
+            Paystack definitely refused these, reported them failed, or never received them. Retrying asks Paystack again first and is refused if any refund for
+            the payment is still in progress there. If a retry fails again, refund by bank transfer and note it in the history.
+          </p>
           <ul className="flex flex-col gap-2">
             {failedRefunds.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border bg-bg p-3 text-sm">
-                <span className="flex min-w-0 flex-col">
-                  <span className="font-semibold">
-                    {format(fromDto(r.amount))} · {r.kind === "order" ? "Order" : "Delivery"} {r.forReference ?? ""}
-                  </span>
-                  <span className="text-fg-muted">
-                    {r.reason}
-                    {r.failedAt ? ` · failed ${dateTime.format(r.failedAt)}` : ""}
-                  </span>
-                </span>
-                <ActionButton action={retryRefundAction} hidden={{ refundId: r.id }} label="Retry refund" pendingLabel="Sending..." variant="secondary" fullWidth={false} />
+              <li key={r.id} className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-border bg-bg p-3 text-sm sm:flex-row sm:items-start sm:justify-between">
+                <RefundDetails r={r} />
+                <div className="flex w-full flex-col gap-2 sm:w-72">
+                  <RetryRefundForm action={retryRefundAction} refundId={r.id} />
+                  <CheckRefundForm action={checkRefundAction} refundId={r.id} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {waitingRefunds.length > 0 && (
+        <section className="flex flex-col gap-2 rounded-[var(--radius-lg)] border border-border bg-bg p-4" aria-labelledby="waiting-refunds-h">
+          <h2 id="waiting-refunds-h" className="font-semibold">
+            Refunds awaiting confirmation ({waitingRefunds.length})
+          </h2>
+          <p className="text-sm text-fg-muted">
+            Sent to Paystack but not confirmed yet. They may still go through, so they can&apos;t be retried and must not be refunded another way. We check them
+            with Paystack every few minutes; &quot;needs-attention&quot; means Paystack needs the customer&apos;s bank details: finish it in the Paystack dashboard.
+          </p>
+          <ul className="flex flex-col gap-2">
+            {waitingRefunds.map((r) => (
+              <li key={r.id} className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-border p-3 text-sm sm:flex-row sm:items-start sm:justify-between">
+                <RefundDetails r={r} />
+                <div className="w-full sm:w-56">
+                  <CheckRefundForm action={checkRefundAction} refundId={r.id} />
+                </div>
               </li>
             ))}
           </ul>
@@ -381,5 +402,29 @@ function DownloadReport() {
       </form>
       <p className="text-xs text-fg-muted">The PDF has your company name at the top, the totals, every day in the dates you chose, and the payments and refunds in that time.</p>
     </section>
+  );
+}
+
+/** The facts an admin needs about one refund before acting on it. */
+function RefundDetails({ r }: { r: AdminRefund }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <p className="font-semibold">
+        {format(fromDto(r.amount))} · {r.kind === "order" ? "Order" : "Delivery"} {r.forReference ?? ""}
+      </p>
+      <p className="text-fg-muted">{r.reason}</p>
+      {r.failureReason && <p className="text-danger">Paystack: {r.failureReason}</p>}
+      <p className="text-xs text-fg-muted">
+        Paystack status: {r.providerStatus ?? "not checked yet"} · attempts: {r.attempts} · requested {dateTime.format(r.requestedAt)}
+        {r.lastAttemptAt ? ` · last sent ${dateTime.format(r.lastAttemptAt)}` : ""}
+        {r.checkedAt ? ` · last checked ${dateTime.format(r.checkedAt)}` : ""}
+        {r.failedAt ? ` · failed ${dateTime.format(r.failedAt)}` : ""}
+      </p>
+      <p className="break-all font-mono text-xs text-fg-muted">
+        Payment {r.paymentReference}
+        {r.refundReference ? ` · refund ref ${r.refundReference}` : ""}
+        {r.providerRefundId ? ` · Paystack refund ${r.providerRefundId}` : ""}
+      </p>
+    </div>
   );
 }

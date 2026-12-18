@@ -3,6 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { advanceDispatch, expireLateRiderArrivals } from "@/modules/logistics/server";
 import { sendQueuedPush, sendQueuedSms } from "@/modules/notifications/server";
 import { expireUnacceptedOrders } from "@/modules/orders/server";
+import { reconcileStaleRefunds } from "@/modules/payments/server";
+import { claimInterval } from "@/platform/settings";
 import { requestId } from "@/platform/ids";
 import { logger } from "@/platform/logging";
 
@@ -39,6 +41,10 @@ export async function POST(request: NextRequest) {
       advanceDispatch(id, undefined, 25),
       sendQueuedPush(1),
       sendQueuedSms(1),
+      // Refunds still waiting on Paystack are checked every 2 minutes, two at a time.
+      claimInterval("refunds.reconcile", 120)
+        .then((due) => (due ? reconcileStaleRefunds(id, 2) : 0))
+        .catch((error: unknown) => logger.error({ err: error, module: "payments", requestId: id }, "checking refunds with Paystack failed")),
     ]);
     return NextResponse.json({ ok: true, requestId: id }, { headers: { "x-request-id": id } });
   } catch (error) {

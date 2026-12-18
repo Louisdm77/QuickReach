@@ -327,37 +327,78 @@ export async function recordRefundFailed(tx: Tx, input: { reference: string; pro
   return refund?.id ?? null;
 }
 
-/** A failed refund, for admins to retry. */
-export type FailedRefund = {
+/** A refund that needs an admin's eye: failed (retryable) or still waiting on Paystack. */
+export type AdminRefund = {
   id: string;
   amount: MoneyDto;
   reason: string;
+  status: "requested" | "processing" | "failed";
+  /** What Paystack last said (pending, processing, needs-attention, refused, not_found, unconfirmed...). */
+  providerStatus: string | null;
+  failureReason: string | null;
+  providerRefundId: string | null;
+  refundReference: string | null;
+  paymentReference: string;
+  attempts: number;
+  requestedAt: Date;
+  lastAttemptAt: Date | null;
+  checkedAt: Date | null;
   failedAt: Date | null;
   /** The order or delivery reference it belongs to. */
   forReference: string | null;
   kind: "order" | "delivery";
 };
+/** Kept for callers that only need the failed ones. */
+export type FailedRefund = AdminRefund;
 
-export async function listFailedRefunds(actor: Actor): Promise<FailedRefund[]> {
-  authorize(actor, "payments.view");
-  const rows = await db()<{ id: string; amount: bigint; currency: string; reason: string; completed_at: Date | null; order_ref: string | null; delivery_ref: string | null }[]>`
-    select r.id, r.amount_minor as amount, r.currency, r.reason, r.completed_at,
-           o.reference as order_ref, d.reference as delivery_ref
+async function adminRefunds(where: "failed" | "waiting"): Promise<AdminRefund[]> {
+  const rows = await db()<{
+    id: string; amount: bigint; currency: string; reason: string; status: AdminRefund["status"]; provider_status: string | null; failure_reason: string | null;
+    provider_refund_id: string | null; provider_reference: string | null; payment_reference: string; attempts: number; created_at: Date;
+    last_attempt_at: Date | null; provider_checked_at: Date | null; completed_at: Date | null; order_ref: string | null; delivery_ref: string | null;
+  }[]>`
+    select r.id, r.amount_minor as amount, r.currency, r.reason, r.status, r.provider_status, r.failure_reason, r.provider_refund_id,
+           r.provider_reference, i.provider_reference as payment_reference, r.attempts, r.created_at, r.last_attempt_at,
+           r.provider_checked_at, r.completed_at, o.reference as order_ref, d.reference as delivery_ref
     from finance.refunds r
     join finance.payment_intents i on i.id = r.payment_intent_id
     left join commerce.orders o on o.id = i.order_id
     left join logistics.deliveries d on d.id = i.delivery_id
-    where r.status = 'failed'
-    order by r.completed_at desc nulls last
+    where ${where === "failed"
+      ? db()`r.status = 'failed'`
+      : db()`r.status in ('requested', 'processing') and coalesce(r.last_attempt_at, r.created_at) < now() - interval '10 minutes'`}
+    order by coalesce(r.completed_at, r.last_attempt_at, r.created_at) desc
     limit 100`;
   return rows.map((r) => ({
     id: r.id,
     amount: toDto(money(r.amount, r.currency as CurrencyCode)),
     reason: r.reason,
-    failedAt: r.completed_at,
+    status: r.status,
+    providerStatus: r.provider_status,
+    failureReason: r.failure_reason,
+    providerRefundId: r.provider_refund_id,
+    refundReference: r.provider_reference,
+    paymentReference: r.payment_reference,
+    attempts: r.attempts,
+    requestedAt: r.created_at,
+    lastAttemptAt: r.last_attempt_at,
+    checkedAt: r.provider_checked_at,
+    failedAt: r.status === "failed" ? r.completed_at : null,
     forReference: r.order_ref ?? r.delivery_ref,
     kind: r.order_ref ? "order" : "delivery",
   }));
+}
+
+/** Refunds Paystack definitely refused or reported failed: these can be retried. */
+export async function listFailedRefunds(actor: Actor): Promise<AdminRefund[]> {
+  authorize(actor, "payments.view");
+  return adminRefunds("failed");
+}
+
+/** Refunds sent more than 10 minutes ago and not yet confirmed: checked with Paystack, never retried. */
+export async function listRefundsAwaitingConfirmation(actor: Actor): Promise<AdminRefund[]> {
+  authorize(actor, "payments.view");
+  return adminRefunds("waiting");
 }
 
 /** A card dispute (chargeback) Paystack told us about, as last reported. */
@@ -403,22 +444,6 @@ export async function listCardDisputes(actor: Actor): Promise<CardDispute[]> {
     .sort((a, b) => b.at.getTime() - a.at.getTime());
 }
 
-/**
- * Puts a failed refund back in the queue so it can be sent to the provider
- * again. Only a failed refund can be reopened (a second retry while the first
- * is in flight is refused). The caller audits and sends it.
- */
-export async function reopenFailedRefund(tx: Tx, refundId: string): Promise<{ refundId: string; reference: string; amountMinor: bigint; organizationId: string }> {
-  const [row] = await tx<{ id: string; status: string; amount: bigint; reference: string; organization_id: string }[]>`
-    select r.id, r.status, r.amount_minor as amount, i.provider_reference as reference, r.organization_id
-    from finance.refunds r join finance.payment_intents i on i.id = r.payment_intent_id
-    where r.id = ${refundId} for update of r`;
-  if (!row) throw NotFoundError("refund");
-  if (row.status !== "failed") throw ConflictError("refund.not_failed", "This refund isn't marked as failed, so there is nothing to retry.");
-  await tx`update finance.refunds set status = 'requested', completed_at = null where id = ${row.id}`;
-  return { refundId: row.id, reference: row.reference, amountMinor: row.amount, organizationId: row.organization_id };
-}
-
 /** The provider finished a refund: update the payment and the ledger once. */
 export async function recordRefundProcessed(tx: Tx, input: { reference: string; amountMinor: bigint; providerRefundId: string }): Promise<void> {
   const [intent] = await tx<IntentRow[]>`
@@ -452,7 +477,7 @@ export async function recordRefundProcessed(tx: Tx, input: { reference: string; 
     select id, status, amount_minor, review_id, cost_bearer, branch_id from finance.refunds
     where payment_intent_id = ${intent.id} and status in ('requested', 'processing')
       and (review_id is null or provider_refund_id = ${input.providerRefundId} or provider_refund_id is null)
-    order by created_at limit 1 for update`;
+    order by (provider_refund_id = ${input.providerRefundId}) desc nulls last, created_at limit 1 for update`;
   if (!refund) return; // already recorded
   if (refund.amount_minor !== input.amountMinor) {
     throw ConflictError("refund.provider_amount_mismatch", "The provider-confirmed refund amount does not match the recorded refund.");

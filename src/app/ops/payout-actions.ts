@@ -2,8 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getActor, getSession } from "@/modules/identity/server";
-import { retryRefund } from "@/modules/logistics/server";
-import { MAX_SHOP_COMMISSION_BPS, recordManualBusinessPayout, recordManualRiderPayout, saveShopCommission } from "@/modules/payments/server";
+import { checkRefundWithProvider, MAX_SHOP_COMMISSION_BPS, recordManualBusinessPayout, recordManualRiderPayout, retryFailedRefund, saveShopCommission } from "@/modules/payments/server";
 import { parseMajor } from "@/platform/money";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText } from "../_lib/form-state";
@@ -74,18 +73,34 @@ export async function saveShopCommissionAction(_prev: FormState, form: FormData)
   return { ok: true, message: `Saved. New shop orders pay ${percent}% commission.`, values };
 }
 
-/** Send a failed refund to Paystack again. Needs a fresh two-step sign-in; audited. */
+/** Retry a refund Paystack definitely refused. Asks Paystack first; needs a reason and a fresh two-step sign-in; audited. */
 export async function retryRefundAction(_prev: FormState, form: FormData): Promise<FormState> {
   const actor = await staffActor();
   if (!actor) return { error: "Your session has expired. Sign in again." };
-  const refundId = formText(form, "refundId");
+  const values = { reason: formText(form, "reason") };
+  if (values.reason.trim().length < 3) return { fieldErrors: { reason: "Say why you are retrying this refund." }, values };
   try {
-    const result = await retryRefund(actor, refundId, await currentRequestId());
+    const result = await retryFailedRefund(actor, formText(form, "refundId"), values.reason, await currentRequestId());
     revalidatePath("/ops/money");
     if (result === "sent") return { ok: true, message: "Sent to Paystack again. It shows as refunded once Paystack confirms." };
-    if (result === "failed") return { error: "Paystack refused it again. Refund by bank transfer and note it in the history." };
-    return { error: "Paystack didn't give a clear answer, so this refund may still go through. It is no longer marked failed; don't refund it another way until its status is confirmed." };
+    if (result === "failed") return { error: "Paystack refused it again. Refund by bank transfer and note it in the history.", values };
+    return { error: "Paystack didn't give a clear answer, so this refund may still go through. It is now awaiting confirmation; don't refund it another way.", values };
   } catch (error) {
-    return errorToFormState(error, { operation: "retry_refund" });
+    return errorToFormState(error, { operation: "retry_refund", values });
+  }
+}
+
+/** Ask Paystack about one refund now. */
+export async function checkRefundAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await staffActor();
+  if (!actor) return { error: "Your session has expired. Sign in again." };
+  try {
+    const r = await checkRefundWithProvider(actor, formText(form, "refundId"), await currentRequestId());
+    revalidatePath("/ops/money");
+    const said = r.providerStatus ? `Paystack says: ${r.providerStatus}.` : "Paystack has no record of it yet.";
+    const meaning = r.status === "succeeded" ? "Refunded." : r.status === "failed" ? "It failed, so it can be retried." : "Still in progress.";
+    return { ok: true, message: `${said} ${meaning}` };
+  } catch (error) {
+    return errorToFormState(error, { operation: "check_refund" });
   }
 }

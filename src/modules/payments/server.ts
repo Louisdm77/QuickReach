@@ -19,13 +19,14 @@ export {
   latestDeliveryIntent,
   latestOrderIntent,
   type CardDispute,
+  type AdminRefund,
   type FailedRefund,
   listCardDisputes,
   listFailedRefunds,
+  listRefundsAwaitingConfirmation,
   markRefundFailed,
   markRefundSent,
   recordRefundFailed,
-  reopenFailedRefund,
   recordFailedCharge,
   recordOrderFulfilled,
   recordRefundProcessed,
@@ -63,3 +64,13 @@ export { MAX_SHOP_COMMISSION_BPS, saveShopCommission, shopCommissionBps } from "
 export { hasWithdrawalPin, saveWithdrawalPin } from "./withdrawal-pin";
 
 export { decidePostHandoffRefund, getPostHandoffRefundContext, type PostHandoffRefundContext } from "./refund-review";
+export {
+  checkRefundWithProvider,
+  type ReconcileResult,
+  reconcileRefund,
+  reconcileStaleRefunds,
+  type RefundSendOutcome,
+  retryFailedRefund,
+  sendRefundToProvider,
+  UNCONFIRMED_GRACE_MINUTES,
+} from "./refund-provider";
