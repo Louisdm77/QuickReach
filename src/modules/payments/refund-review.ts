@@ -137,11 +137,17 @@ export async function decidePostHandoffRefund(
       order by f.created_at desc nulls last limit 1
       for update of t, o`;
     if (!row) throw NotFoundError("linked_order");
+    authorize(actor, "support.view");
     authorize(actor, "refunds.create", { cityId: row.city_id });
     if (!(row.handed_off_at || row.fulfillment_status === "handed_off" || row.order_status === "fulfilled")) {
       throw ConflictError("refund.review_before_handoff", "This review is only for an order that has been handed to the rider or fulfilled.");
     }
-    if (!row.intent_id || !row.provider_reference || !row.currency || !row.amount_minor || row.payment_status !== "successful" && row.payment_status !== "partially_refunded") {
+    if (!row.intent_id || !row.provider_reference || !row.currency) {
+      throw ConflictError("refund.review_payment_unavailable", "There is no refundable successful payment for this order.");
+    }
+    const [intent] = await tx<{ status: string; amount_minor: bigint; amount_refunded_minor: bigint }[]>`
+      select status, amount_minor, amount_refunded_minor from finance.payment_intents where id = ${row.intent_id} for update`;
+    if (!intent || (intent.status !== "successful" && intent.status !== "partially_refunded")) {
       throw ConflictError("refund.review_payment_unavailable", "There is no refundable successful payment for this order.");
     }
     const [existing] = await tx<{ id: string }[]>`select id from finance.refund_reviews where support_ticket_id = ${row.ticket_id} for update`;
@@ -165,7 +171,7 @@ export async function decidePostHandoffRefund(
     const [{ reserved = 0n } = { reserved: 0n }] = await tx<{ reserved: bigint }[]>`
       select coalesce(sum(amount_minor), 0)::bigint as reserved from finance.refunds
       where payment_intent_id = ${row.intent_id} and status in ('requested', 'processing')`;
-    const available = row.amount_minor - (row.amount_refunded_minor ?? 0n) - reserved;
+    const available = intent.amount_minor - intent.amount_refunded_minor - reserved;
     if (amount.amountMinor > available) {
       throw ConflictError("refund.review_amount_exceeded", "The refund amount exceeds the remaining refundable balance.", {
         remainingMinor: available.toString(), currency: row.currency,
