@@ -1,6 +1,6 @@
 import "server-only";
 import { type Actor, authorize } from "@/modules/access";
-import { createRefund } from "@/platform/paystack";
+import { createRefund, PaystackError } from "@/platform/paystack";
 import { db, withTransaction } from "@/platform/db";
 import { recordAudit } from "@/platform/events";
 import { ConflictError, NotFoundError, ValidationError } from "@/platform/errors";
@@ -103,7 +103,7 @@ export async function decidePostHandoffRefund(
   ticketReference: string,
   input: { decision: "approve" | "decline"; amount: string; costBearer: "business" | "platform"; reason: string },
   requestId: string,
-): Promise<{ decision: "approved" | "declined"; refundStatus: "processing" | "failed" | null }> {
+): Promise<{ decision: "approved" | "declined"; refundStatus: "processing" | "requested" | "failed" | null }> {
   authorize(actor, "refunds.create");
   const reason = input.reason.trim().replace(/\s+/g, " ");
   if (reason.length < 3 || reason.length > 500) {
@@ -183,7 +183,7 @@ export async function decidePostHandoffRefund(
       resourceType: "refund", resourceId: refund!.id,
       after: { orderReference: row.order_reference, amountMinor: amount.amountMinor.toString(), currency: row.currency, costBearer: input.costBearer, branchId, reason },
     });
-    return { decision: "approved" as const, refundId: refund!.id, providerReference: row.provider_reference, amountMinor: amount.amountMinor };
+    return { decision: "approved" as const, refundId: refund!.id, providerReference: row.provider_reference, amountMinor: amount.amountMinor, merchantReason: reason };
   });
 
   if (prepared.decision === "declined") return { decision: "declined", refundStatus: null };
@@ -191,13 +191,18 @@ export async function decidePostHandoffRefund(
     const provider = await createRefund({
       reference: prepared.providerReference!,
       amountMinor: prepared.amountMinor!,
-      merchantNote: `Dehlivar support review: ${reason.slice(0, 80)}`,
+      merchantNote: `Dehlivar support review: ${prepared.merchantReason.slice(0, 80)}`,
     });
     await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, (tx) => markRefundSent(tx, prepared.refundId!, String(provider.id)));
     return { decision: "approved", refundStatus: "processing" };
   } catch (error) {
     log.error({ err: error, refundId: prepared.refundId }, "approved post-handoff refund request failed");
-    await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, (tx) => markRefundFailed(tx, prepared.refundId!));
-    return { decision: "approved", refundStatus: "failed" };
+    if (error instanceof PaystackError && error.refused) {
+      await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, (tx) => markRefundFailed(tx, prepared.refundId!));
+      return { decision: "approved", refundStatus: "failed" };
+    }
+    // A timeout or server error may mean Paystack accepted the request. Leave it pending
+    // for webhook reconciliation; retrying blindly could refund the customer twice.
+    return { decision: "approved", refundStatus: "requested" };
   }
 }
