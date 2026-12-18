@@ -1,6 +1,10 @@
 // Server-only entry point: customers ordering from businesses.
 export {
   acceptOrder,
+  cancelMyOrder,
+  decideOrderCancellationRequest,
+  getMyOrderCancellationRequest,
+  listShopCancellationRequests,
   becomeCustomer,
   confirmOrderPayment,
   countMyLiveOrders,
@@ -16,8 +20,10 @@ export {
   type OrderQuote,
   type OrderStage,
   type OrderView,
+  type OrderCancellationRequest,
   placeOrder,
   quoteOrder,
+  requestMyOrderCancellation,
   rejectOrder,
   resumeOrderPayment,
 } from "./marketplace";

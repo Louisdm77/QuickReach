@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getActor } from "@/modules/identity/server";
 import { type OrderView, PREP_TIMES } from "@/modules/orders";
-import { listShopOrders } from "@/modules/orders/server";
+import { listShopCancellationRequests, listShopOrders } from "@/modules/orders/server";
 import { getBusinessOverview } from "@/modules/organizations/server";
 import { isAppError } from "@/platform/errors";
 import { format, fromDto } from "@/platform/money";
@@ -11,8 +11,8 @@ import { formatPhoneNational } from "@/platform/phone";
 import { Alert, Card } from "@/ui";
 import { ActionButton, AutoRefresh } from "../../../_components/action-button";
 import { OrderStageBadge } from "../../../_components/order-stage";
-import { AcceptOrderForm, RejectOrderForm } from "../../_components/order-forms";
-import { acceptOrderAction, orderReadyAction, pickupCollectedAction, rejectOrderAction } from "../../order-actions";
+import { AcceptOrderForm, CancellationDecisionForm, RejectOrderForm } from "../../_components/order-forms";
+import { acceptOrderAction, decideOrderCancellationRequestAction, orderReadyAction, pickupCollectedAction, rejectOrderAction } from "../../order-actions";
 
 export const metadata: Metadata = { title: "Orders" };
 
@@ -31,7 +31,7 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
     if (isAppError(error) && error.kind === "not_found") notFound();
     throw error;
   });
-  const orders = await listShopOrders(actor, business.id);
+  const [orders, cancellationRequests] = await Promise.all([listShopOrders(actor, business.id), listShopCancellationRequests(actor, business.id)]);
   const membership = actor.memberships.find((m) => m.organizationId === business.id);
   const canOperateBranchOrders = Boolean(membership && membership.branchIds !== null && membership.branchIds.length > 0);
   // With several branches, each order says which branch makes it (the one nearest the customer).
@@ -61,6 +61,24 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
           .
         </Alert>
       )}
+
+      <Section title="Cancellation requests" count={cancellationRequests.length} empty="No customers are asking to cancel.">
+        {cancellationRequests.map((request) => (
+          <Card key={request.id} className="flex flex-col gap-3">
+            <div>
+              <p className="font-semibold">{request.orderReference} · {request.customerName}</p>
+              <p className="text-sm font-semibold text-primary">Branch: {request.branchName}</p>
+              <p className="mt-1 text-sm">Customer&apos;s reason: {request.customerReason}</p>
+              <p className="text-xs text-fg-muted">Received {day.format(request.createdAt)}</p>
+            </div>
+            {canOperateBranchOrders ? (
+              <CancellationDecisionForm action={decideOrderCancellationRequestAction.bind(null, business.id, business.slug, request.id)} />
+            ) : (
+              <p className="text-sm text-fg-muted">The assigned branch manager must make this decision.</p>
+            )}
+          </Card>
+        ))}
+      </Section>
 
       <Section title="New orders" count={fresh.length} empty="No new orders.">
         {fresh.map((o) => (
@@ -93,9 +111,15 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
         {moving.map((o) => (
           <OrderCard key={o.reference} order={o} showBranch={multiBranch}>
             {o.stage === "ready_for_pickup" && (canOperateBranchOrders ? <ActionButton action={collected} hidden={{ reference: o.reference }} label="Mark as collected" pendingLabel="Completing order..." /> : <p className="text-sm text-fg-muted">The assigned branch confirms collection.</p>)}
+            {o.stage === "ready_for_pickup" && o.fulfillmentMethod === "pickup" && canOperateBranchOrders && <RejectOrderForm action={reject} reference={o.reference} />}
             {o.deliveryReference && (
               <Link className="text-sm font-semibold text-primary" href={`/business/${business.slug}/deliveries/${o.deliveryReference}`}>
                 See the delivery and the rider →
+              </Link>
+            )}
+            {["picked_up", "on_the_way", "rider_waiting", "returning"].includes(o.stage) && (
+              <Link className="text-sm font-semibold text-primary underline" href={`/help?topic=order_issue&ref=${o.reference}#message`}>
+                Report a fulfilment issue / request refund review
               </Link>
             )}
           </OrderCard>
@@ -119,6 +143,7 @@ export default async function BusinessOrdersPage({ params }: PageProps<"/busines
                   </span>
                   {o.branchName && <span className="text-xs text-fg-muted">Branch: {o.branchName}</span>}
                   {o.deliveryReference && <span className="text-xs text-fg-muted">Delivery ref: {o.deliveryReference}</span>}
+                  {["delivered", "returned"].includes(o.stage) && <Link className="text-xs font-semibold text-primary underline" href={`/help?topic=order_issue&ref=${o.reference}#message`}>Report issue / request refund review</Link>}
                 </span>
                 <span className="flex flex-col items-end gap-1">
                   <OrderStageBadge stage={o.stage} who="business" fulfillmentMethod={o.fulfillmentMethod} />

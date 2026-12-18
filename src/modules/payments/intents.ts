@@ -145,7 +145,10 @@ export async function recordSuccessfulCharge(
     // Never accept a payment for a different amount than we asked for.
     throw ConflictError("payment.amount_mismatch", "The amount paid does not match the amount due.", { reference: input.reference });
   }
-  await tx`select set_config('app.transition_event', 'succeed', true)`;
+  // A cancelled shop checkout may still be completed at the provider.
+  // Use a dedicated audited transition only for a verified charge tied to an order.
+  const transitionEvent = intent.order_id && intent.status === "cancelled" ? "late_succeed" : "succeed";
+  await tx`select set_config('app.transition_event', ${transitionEvent}, true)`;
   await tx`update finance.payment_intents set status = 'successful', succeeded_at = ${input.paidAt}, version = version + 1 where id = ${intent.id}`;
   await tx`select set_config('app.transition_event', '', true)`;
   await tx`

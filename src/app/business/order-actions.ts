@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getActor } from "@/modules/identity/server";
-import { acceptOrder, markOrderReady, markPickupCollected, newShopOrders, rejectOrder } from "@/modules/orders/server";
+import { acceptOrder, markOrderReady, markPickupCollected, newShopOrders, rejectOrder, decideOrderCancellationRequest } from "@/modules/orders/server";
 import { currentRequestId } from "@/platform/request";
 import { errorToFormState, type FormState, formText } from "../_lib/form-state";
 import { sendTextsSoon } from "../_lib/send-texts";
@@ -80,4 +80,22 @@ export async function checkNewOrdersAction(organizationId: string): Promise<{ co
   } catch {
     return null;
   }
+}
+
+/** The assigned branch decides whether to approve a customer's cancellation request. */
+export async function decideOrderCancellationRequestAction(organizationId: string, slug: string, cancellationRequestId: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const actor = await getActor();
+  if (!actor) return { error: "Please sign in again." };
+  const decision = formText(form, "decision");
+  const reason = formText(form, "reason");
+  if (decision !== "approve" && decision !== "decline") return { error: "Choose approve or decline." };
+  try {
+    await decideOrderCancellationRequest(actor, organizationId, cancellationRequestId, decision, reason, await currentRequestId());
+  } catch (error) {
+    return errorToFormState(error, { operation: "decide_order_cancellation", values: { reason } });
+  }
+  sendTextsSoon();
+  revalidatePath(`/business/${slug}/orders`);
+  revalidatePath("/orders", "layout");
+  return { ok: true, message: decision === "approve" ? "Order cancelled and refund requested." : "Cancellation request declined. The customer has been notified." };
 }

@@ -41,7 +41,7 @@ export function RejectOrderForm({ action, reference }: { action: Action; referen
         <input type="hidden" name="reference" value={reference} />
         {state.error && <Alert tone="danger">{state.error}</Alert>}
         <Field
-          label="Why? (the customer sees this)"
+          label="Reason for cancellation (the customer sees this)"
           name="reason"
           required
           placeholder="For example: out of stock"
@@ -54,5 +54,27 @@ export function RejectOrderForm({ action, reference }: { action: Action; referen
         </Button>
       </form>
     </details>
+  );
+}
+
+/** Branch decision on a customer's cancellation request. */
+export function CancellationDecisionForm({ action }: { action: Action }) {
+  const [state, formAction, pending] = useActionState(action, {} as FormState);
+  const router = useRouter();
+  useEffect(() => { if (state.ok) router.refresh(); }, [state, router]);
+  return (
+    <form action={formAction} className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-border p-3">
+      {state.error && <Alert tone="danger">{state.error}</Alert>}
+      {state.message && <Alert tone="success">{state.message}</Alert>}
+      <Field label="Decision note (shown to the customer)" name="reason" required placeholder="For example: preparation has already started" defaultValue={state.values?.reason} error={state.fieldErrors?.reason} />
+      <div className="grid grid-cols-2 gap-2">
+        <Button type="submit" name="decision" value="approve" variant="danger" disabled={pending}>
+          {pending ? "Saving..." : "Approve & refund"}
+        </Button>
+        <Button type="submit" name="decision" value="decline" variant="secondary" disabled={pending}>
+          {pending ? "Saving..." : "Decline request"}
+        </Button>
+      </div>
+    </form>
   );
 }

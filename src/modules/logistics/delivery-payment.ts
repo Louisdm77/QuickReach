@@ -129,6 +129,17 @@ async function applyCharge(tx: Tx, charge: Charge, raw: JSONValue, webhookEventI
     webhookEventId,
   });
   if (newlySucceeded && intent.order_id) {
+    const [order] = await tx<{ status: string }[]>
+      `select status from commerce.orders where id = ${intent.order_id}`;
+    if (order?.status === "cancelled") {
+      return {
+        refund: await requestFullRefund(tx, {
+          orderId: intent.order_id,
+          requestedBy: await systemUser(tx, intent.id),
+          reason: "Paid after the shop order was cancelled",
+        }),
+      };
+    }
     await onOrderPaid(tx, intent.order_id);
     return { refund: null };
   }
