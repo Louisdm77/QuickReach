@@ -714,6 +714,7 @@ export async function rejectOrder(actor: Actor, organizationId: string, referenc
     }
     await moveOrder(tx, o.id, "cancel", "cancelled", why);
     await tx`update commerce.orders set cancel_reason = ${why} where id = ${o.id}`;
+    await tx`update commerce.order_cancellation_requests set status = 'approved', business_reason = ${why}, decided_by = ${actor.userId}, decided_at = now() where order_id = ${o.id} and status = 'pending_business'`;
     await moveFulfillment(tx, o.id, "cancel", "cancelled");
     await cancelOpenIntents(tx, null, o.id);
     await recordAudit(tx, { actorId: actor.userId, organizationId, action: o.status === "pending" ? "order.rejected" : "order.cancelled_by_business", resourceType: "order", resourceId: o.id, reason: why, before: { status: o.status } });
@@ -861,6 +862,8 @@ export async function decideOrderCancellationRequest(actor: Actor, organizationI
 export async function markOrderReady(actor: Actor, organizationId: string, reference: string, requestId: string): Promise<{ deliveryReference: string | null }> {
   return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const o = await lockShopOrder(tx, actor, "orders.update_status", organizationId, reference);
+    const [cancellationPending] = await tx`select 1 from commerce.order_cancellation_requests where order_id = ${o.id} and status = 'pending_business'`;
+    if (cancellationPending) throw ConflictError("order.cancellation_request_pending", "Resolve the customer cancellation request before sending this order to a rider.");
     if (o.status !== "confirmed" && o.status !== "preparing" && o.status !== "ready") throw ConflictError("order.cannot_ready", "Accept the order first.");
     const [f] = await tx<{ id: string; status: string }[]>`select id, status from commerce.fulfillments where order_id = ${o.id} and status <> 'cancelled' order by created_at desc limit 1 for update`;
     if (!f) throw ConflictError("order.cannot_ready", "Accept the order first.");
