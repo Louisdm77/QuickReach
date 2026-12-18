@@ -11,7 +11,9 @@ import {
   markRefundFailed,
   markRefundSent,
   recordFailedCharge,
+  recordRefundFailed,
   recordRefundProcessed,
+  reopenFailedRefund,
   recordSuccessfulCharge,
   requestFullRefund,
   setCheckoutUrl,
@@ -160,6 +162,23 @@ async function applyCharge(tx: Tx, charge: Charge, raw: JSONValue, webhookEventI
   return { refund: null };
 }
 
+/**
+ * An admin sends a failed refund to Paystack again (fresh two-step sign-in
+ * required). Paystack refuses to refund more than was paid, so a retry can
+ * never return the money twice.
+ */
+export async function retryRefund(actor: Actor, refundId: string, requestId: string): Promise<"sent" | "failed"> {
+  authorize(actor, "refunds.create");
+  const refund = await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const r = await reopenFailedRefund(tx, refundId);
+    await recordAudit(tx, { actorId: actor.userId, organizationId: r.organizationId, action: "payment.refund_retried", resourceType: "refund", resourceId: r.refundId });
+    return r;
+  });
+  await sendRefund(refund, requestId);
+  const [row] = await db()<{ status: string }[]>`select status from finance.refunds where id = ${refundId}`;
+  return row?.status === "failed" ? "failed" : "sent";
+}
+
 /** Refunds need a person on record; for automatic ones we use whoever started the payment. */
 async function systemUser(tx: Tx, intentId: string): Promise<string> {
   const [row] = await tx<{ payer: string }[]>`select payer_user_id as payer from finance.payment_intents where id = ${intentId}`;
@@ -168,7 +187,7 @@ async function systemUser(tx: Tx, intentId: string): Promise<string> {
 
 async function sendRefund(refund: NonNullable<Awaited<ReturnType<typeof requestFullRefund>>>, requestId: string): Promise<void> {
   try {
-    const r = await createRefund({ reference: refund.reference, amountMinor: refund.amountMinor, merchantNote: "Deliverr delivery cancelled" });
+    const r = await createRefund({ reference: refund.reference, amountMinor: refund.amountMinor, merchantNote: "Dehlivar refund" });
     await withTransaction({ actorId: null, actorType: "system", requestId }, (tx) => markRefundSent(tx, refund.refundId, String(r.id)));
   } catch (error) {
     log.error({ err: error, refundId: refund.refundId }, "refund request to Paystack failed");
@@ -248,6 +267,12 @@ export async function handlePaystackWebhook(rawBody: string, signature: string |
       const ref = (data.transaction_reference ?? (data.transaction as { reference?: string } | undefined)?.reference) as string | undefined;
       if (ref) await recordRefundProcessed(tx, { reference: ref, amountMinor: BigInt(Number(data.amount ?? 0)), providerRefundId: String(data.id ?? "") });
       return finishWebhookEvent(tx, stored, ref ? "processed" : "ignored");
+    }
+    if (type === "refund.failed") {
+      const ref = (data.transaction_reference ?? (data.transaction as { reference?: string } | undefined)?.reference) as string | undefined;
+      const failed = ref ? await recordRefundFailed(tx, { reference: ref, providerRefundId: String(data.id ?? "") }) : null;
+      if (failed) log.error({ refundId: failed, reference: ref }, "Paystack reports a refund failed; it needs retrying from Admin, Money");
+      return finishWebhookEvent(tx, stored, failed ? "processed" : "ignored");
     }
     // Withdrawals to riders' and businesses' bank accounts.
     if ((type === "transfer.success" || type === "transfer.failed" || type === "transfer.reversed") && typeof data.reference === "string") {

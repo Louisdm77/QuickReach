@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { getActor } from "@/modules/identity/server";
-import { type DayFigures, getMoneyReport, listRecentWithdrawals, shopCommissionBps } from "@/modules/payments/server";
+import { type DayFigures, getMoneyReport, listFailedRefunds, listRecentWithdrawals, shopCommissionBps } from "@/modules/payments/server";
 import { type CurrencyCode, format, fromDto, money } from "@/platform/money";
 import { Alert, Card } from "@/ui";
+import { ActionButton } from "../../_components/action-button";
 import { DetailsForm } from "../../account/profile-forms";
-import { saveShopCommissionAction } from "../payout-actions";
+import { retryRefundAction, saveShopCommissionAction } from "../payout-actions";
 
 export const metadata: Metadata = { title: "Money" };
 
@@ -21,6 +22,7 @@ export default async function OpsMoneyPage() {
     return <Alert tone="info">Your role doesn&apos;t include money reports.</Alert>;
   }
   const withdrawals = await listRecentWithdrawals(actor).catch(() => []);
+  const failedRefunds = await listFailedRefunds(actor).catch(() => []);
   const commissionPercent = (await shopCommissionBps().catch(() => 0)) / 100;
   const c = report.currency;
   const m = (v: bigint) => format(money(v, c), "en-NG", { hideZeroMinor: true });
@@ -34,6 +36,31 @@ export default async function OpsMoneyPage() {
           commission on shop sales. The rest of the item money belongs to the business, so it is never counted as kept.
         </p>
       </div>
+
+      {failedRefunds.length > 0 && (
+        <section className="flex flex-col gap-2 rounded-[var(--radius-lg)] border-2 border-danger/40 bg-danger/5 p-4" aria-labelledby="failed-refunds-h">
+          <h2 id="failed-refunds-h" className="font-semibold text-danger">
+            Failed refunds ({failedRefunds.length})
+          </h2>
+          <p className="text-sm text-fg-muted">Paystack couldn&apos;t send these refunds. Try again; if it fails again, refund by bank transfer and note it in the history.</p>
+          <ul className="flex flex-col gap-2">
+            {failedRefunds.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border bg-bg p-3 text-sm">
+                <span className="flex min-w-0 flex-col">
+                  <span className="font-semibold">
+                    {format(fromDto(r.amount))} · {r.kind === "order" ? "Order" : "Delivery"} {r.forReference ?? ""}
+                  </span>
+                  <span className="text-fg-muted">
+                    {r.reason}
+                    {r.failedAt ? ` · failed ${dateTime.format(r.failedAt)}` : ""}
+                  </span>
+                </span>
+                <ActionButton action={retryRefundAction} hidden={{ refundId: r.id }} label="Retry refund" pendingLabel="Sending..." variant="secondary" fullWidth={false} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <Card className="flex flex-col gap-3">
         <h2 className="font-semibold">What Dehlivar charges</h2>
@@ -172,7 +199,7 @@ export default async function OpsMoneyPage() {
                     <span className="text-fg-muted">
                       {dateTime.format(r.at)} · {REFUND_STATUS[r.status] ?? r.status}
                     </span>
-                    {r.stuck && <span className="font-semibold text-danger">Needs you: refund by bank transfer and note it in the history.</span>}
+                    {r.stuck && <span className="font-semibold text-danger">Needs you: retry it under Failed refunds at the top of this page.</span>}
                   </span>
                   <span className="font-bold tabular-nums">{format(fromDto(r.amount))}</span>
                 </li>
