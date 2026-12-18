@@ -48,7 +48,7 @@ export function OverviewView({ base, business, assignedBranches, isOwner, dash, 
       {business.sellsOnMarketplace && dash?.sales && (
         <section aria-labelledby="sales-h" className="flex flex-col gap-3">
           <SectionHeading id="sales-h" title="Sales" detail="Delivered orders, after Deliverr's commission" href={`${base}/money` as Route} linkLabel="Money" />
-          <div className="grid grid-cols-3 gap-2 sm:gap-3">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
             <SalesTile label="Today" period={dash.sales.today} highlight />
             <SalesTile label="This week" period={dash.sales.week} />
             <SalesTile label="This month" period={dash.sales.month} />
@@ -93,7 +93,30 @@ export function OverviewView({ base, business, assignedBranches, isOwner, dash, 
       {business.sellsOnMarketplace && dash && dash.branches.length > 0 && (
         <section aria-labelledby="branches-h" className="flex flex-col gap-3">
           <SectionHeading id="branches-h" title="Branch performance" detail="Sales after commission" href={`${base}/branches` as Route} linkLabel="Branches" />
-          <div className="overflow-x-auto rounded-2xl border border-border bg-bg shadow-sm">
+          <div className="overflow-hidden rounded-2xl border border-border bg-bg shadow-sm">
+            <div className="grid gap-2 p-2 md:hidden">
+              {dash.branches.map((b) => (
+                <article key={b.branchId} className="rounded-xl border border-border bg-surface/60 p-3">
+                  <h3 className="truncate text-sm font-extrabold">{b.branchName}</h3>
+                  <div className="mt-2 grid grid-cols-2 gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-semibold text-fg-muted">Today</p>
+                      <p className="truncate text-sm font-bold tabular-nums">{naira(b.today.sales)}</p>
+                      <p className="text-xs text-fg-muted">{plural(b.today.orders, "order")}</p>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-semibold text-fg-muted">This week</p>
+                      <p className="truncate text-sm font-bold tabular-nums">{naira(b.week.sales)}</p>
+                      <p className="text-xs text-fg-muted">{plural(b.week.orders, "order")}</p>
+                    </div>
+                  </div>
+                  <p className={`mt-2 border-t border-border pt-2 text-xs font-semibold ${b.waiting > 0 ? "text-danger" : "text-fg-muted"}`}>
+                    {b.waiting} waiting
+                  </p>
+                </article>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[22rem] text-sm">
               <thead className="bg-surface text-left text-xs text-fg-muted">
                 <tr>
@@ -120,6 +143,7 @@ export function OverviewView({ base, business, assignedBranches, isOwner, dash, 
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         </section>
       )}
