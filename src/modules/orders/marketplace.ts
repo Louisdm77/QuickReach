@@ -716,11 +716,11 @@ export async function rejectOrder(actor: Actor, organizationId: string, referenc
     await tx`update commerce.orders set cancel_reason = ${why} where id = ${o.id}`;
     await moveFulfillment(tx, o.id, "cancel", "cancelled");
     await cancelOpenIntents(tx, null, o.id);
-    await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.rejected", resourceType: "order", resourceId: o.id, reason: why });
+    await recordAudit(tx, { actorId: actor.userId, organizationId, action: o.status === "pending" ? "order.rejected" : "order.cancelled_by_business", resourceType: "order", resourceId: o.id, reason: why, before: { status: o.status } });
     const eventId = await emitEvent(tx, { type: "order.cancelled", aggregateType: "order", aggregateId: o.id, organizationId, payload: { reference, by: "business" } });
-    await pushToShopper(tx, o.id, eventId, "order.rejected", (shop) => ({
+    await pushToShopper(tx, o.id, eventId, "order.cancelled", (shop) => ({
       title: `Order ${reference} cancelled`,
-      body: `${shop} couldn't take your order: ${why}. Your money is being refunded.`,
+      body: `${shop} cancelled your order: ${why}. Your money is being refunded.`,
     }));
     return requestFullRefund(tx, { orderId: o.id, requestedBy: actor.userId, reason: `Rejected by the shop: ${why}` });
   });
