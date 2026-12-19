@@ -55,7 +55,7 @@ const reasonText = (error: unknown) => (error instanceof Error ? error.message :
  * Sends one requested refund to Paystack. Safe to call for a refund that is no
  * longer "requested" (does nothing and reports "sent").
  */
-export async function sendRefundToProvider(refundId: string, requestId: string, merchantNote = "Dehlivar refund"): Promise<RefundSendOutcome> {
+export async function sendRefundToProvider(refundId: string, requestId: string, merchantNote = "Doorly refund"): Promise<RefundSendOutcome> {
   const attempt = await withTransaction({ actorId: null, actorType: "system", requestId }, async (tx) => {
     const [r] = await tx<{ status: string; attempts: number; amount: bigint; payment_reference: string }[]>`
       select r.status, r.attempts, r.amount_minor as amount, i.provider_reference as payment_reference

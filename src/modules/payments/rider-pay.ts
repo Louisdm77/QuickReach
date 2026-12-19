@@ -10,7 +10,7 @@ import { PLATFORM_BANK, postJournal, RIDER_PAY_EXPENSE, riderEarningsAccount } f
 /**
  * Rider pay. A completed delivery credits the rider's "earnings owed"
  * account; a payout debits it. The balance of that account is what
- * Dehlivar owes the rider, always derived from the ledger.
+ * Doorly owes the rider, always derived from the ledger.
  */
 
 /** Called inside the delivery's own transaction when it is completed. */
@@ -189,7 +189,7 @@ export async function listRiderBalances(actor: Actor): Promise<RiderBalance[]> {
 }
 
 /**
- * Record money Dehlivar paid a rider outside the app (bank transfer during
+ * Record money Doorly paid a rider outside the app (bank transfer during
  * the pilot). Needs payout approval rights and a fresh second factor.
  */
 export async function recordManualRiderPayout(actor: Actor, driverId: string, amountMinor: bigint, note: string, requestId: string): Promise<void> {

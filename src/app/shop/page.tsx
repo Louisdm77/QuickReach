@@ -76,7 +76,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
 
         <div className="relative isolate overflow-hidden rounded-[26px] bg-primary-soft px-5 py-6 sm:px-7 sm:py-8">
           <div className="relative z-[1] max-w-[72%] sm:max-w-[60%]">
-            <p className="mb-2 text-[10px] font-extrabold uppercase tracking-[0.16em] text-primary">Dehlivar marketplace</p>
+            <p className="mb-2 text-[10px] font-extrabold uppercase tracking-[0.16em] text-primary">Doorly marketplace</p>
             <h1 className="text-[32px] leading-[1.04] sm:text-[42px]">Shop Local.<br /><span className="text-primary">Get it Fast.</span></h1>
             <p className="mt-3 text-sm leading-relaxed text-fg-muted sm:text-base">Discover great stores near you and get what you need delivered.</p>
             <Link href="#store-list" className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 text-sm font-bold text-primary-fg shadow-sm">Start shopping <span aria-hidden>→</span></Link>
@@ -126,11 +126,11 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
 
       <section id="store-list" className="flex flex-col gap-5 scroll-mt-28">
         <div className="flex items-end justify-between gap-3">
-          <div><p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-primary">{city?.name ?? "Your area"}</p><h2 className="text-2xl font-extrabold">{search ? `Results for “${search}”` : "Stores near you"}</h2><p className="mt-1 text-xs text-fg-muted">{directory.total ? `Showing ${firstResult}–${lastResult} of ${directory.total} stores` : "Discover local businesses on Dehlivar"}</p></div>
+          <div><p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-primary">{city?.name ?? "Your area"}</p><h2 className="text-2xl font-extrabold">{search ? `Results for “${search}”` : "Stores near you"}</h2><p className="mt-1 text-xs text-fg-muted">{directory.total ? `Showing ${firstResult}–${lastResult} of ${directory.total} stores` : "Discover local businesses on Doorly"}</p></div>
           {search && <Link href={`/shop${cityParam ? `?${cityParam}` : ""}` as Route} className="text-xs font-bold text-primary">Clear search</Link>}
         </div>
 
-        {!city && <p className="rounded-2xl border border-border bg-bg p-5 text-sm text-fg-muted">Dehlivar isn&apos;t delivering in any city yet. Please check back soon.</p>}
+        {!city && <p className="rounded-2xl border border-border bg-bg p-5 text-sm text-fg-muted">Doorly isn&apos;t delivering in any city yet. Please check back soon.</p>}
         {city && shops.length === 0 && <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-border bg-bg p-8 text-center text-sm text-fg-muted"><EmptyBox /><p>{search ? `No stores in ${city.name} match “${search}”. Try another search or category.` : `No stores are listed in ${city.name} yet. Please check back soon.`}</p></div>}
 
         {openShops.length > 0 && <ShopSection title="Open now" subtitle="Ready to take your order" shops={openShops} />}

@@ -70,7 +70,7 @@ export function RiderAccountCard({
         <Row label="Vehicle" value={vehicle} />
         <Row label="Plate number" value={plateNumber} />
         <Row label="Status" value={status} />
-        <p className="text-xs text-fg-muted">To change your vehicle, contact Dehlivar (it needs checking again).</p>
+        <p className="text-xs text-fg-muted">To change your vehicle, contact Doorly (it needs checking again).</p>
       </div>
     </section>
   );

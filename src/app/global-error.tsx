@@ -18,12 +18,12 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
       <body style={{ fontFamily: "system-ui, sans-serif", margin: 0, padding: "40px 16px", background: "#eefaf3", color: "#0f1a14" }}>
         <main style={{ maxWidth: 420, margin: "0 auto", display: "flex", flexDirection: "column", gap: 16 }}>
           <h1 style={{ fontSize: 24, margin: 0 }}>Something went wrong</h1>
-          <p style={{ margin: 0, color: "#5b6b62" }}>Dehlivar couldn&apos;t load. Please try again in a moment.</p>
+          <p style={{ margin: 0, color: "#5b6b62" }}>Doorly couldn&apos;t load. Please try again in a moment.</p>
           {error.digest && (
             <p style={{ margin: 0, padding: 12, background: "#fff", borderRadius: 12, fontSize: 14 }}>
               Reference: <code style={{ fontWeight: 600 }}>{error.digest}</code>
               <br />
-              If this keeps happening, send this reference to Dehlivar support.
+              If this keeps happening, send this reference to Doorly support.
             </p>
           )}
           <button

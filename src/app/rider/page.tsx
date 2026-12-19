@@ -51,7 +51,7 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
   return (
     <>
       {!profile.photoUrl && <Alert tone="warning" title="Selfie required">Take your rider selfie in <Link href="/account" className="font-semibold underline">Account</Link> before going online or receiving new delivery offers.</Alert>}
-      {pushKey && <PushToggle publicKey={pushKey} variant="banner" reason="Hear about new jobs near you straight away, even when Dehlivar is closed." />}
+      {pushKey && <PushToggle publicKey={pushKey} variant="banner" reason="Hear about new jobs near you straight away, even when Doorly is closed." />}
       {query.applied && profile.status === "pending_verification" && <Alert tone="success" title="Application sent">Next, upload your documents below.</Alert>}
       {profile.status === "active" && <Alert tone="success" title="You are approved">Your rider account is active. You can now go online and accept delivery jobs.</Alert>}
       {profile.status === "pending_verification" && <AutoRefresh seconds={30} />}
@@ -73,7 +73,7 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
             <h1 className="text-xl font-bold">{missing > 0 ? "Upload your documents" : "We're checking your documents"}</h1>
             <ol className="flex flex-col gap-2 text-sm">
               <Step n={1}>Upload the documents below (a clear photo of each is fine).</Step>
-              <Step n={2}>Dehlivar checks them and may call you on {profile.phone ? formatPhoneNational(profile.phone) : "your number"}.</Step>
+              <Step n={2}>Doorly checks them and may call you on {profile.phone ? formatPhoneNational(profile.phone) : "your number"}.</Step>
               <Step n={3}>Once approved, you go online here and take jobs.</Step>
             </ol>
           </Card>
@@ -91,7 +91,7 @@ export default async function RiderPage({ searchParams }: PageProps<"/rider">) {
           </Link>
         </Alert>
       )}
-      {profile.status === "suspended" && <Alert tone="danger" title="Suspended">Your rider account is paused. Call Dehlivar.</Alert>}
+      {profile.status === "suspended" && <Alert tone="danger" title="Suspended">Your rider account is paused. Call Doorly.</Alert>}
 
       {justDelivered && (
         <Card className="flex flex-col items-center gap-1 border-success/50 bg-success/5 text-center">

@@ -86,7 +86,7 @@ export function RiderWork({ dashboard, photoReady }: { dashboard: RiderDashboard
             )}
           </>
         ) : (
-          !cityOpen && !online && <p className="text-sm text-fg-muted">Dehlivar deliveries have not opened in your city yet.</p>
+          !cityOpen && !online && <p className="text-sm text-fg-muted">Doorly deliveries have not opened in your city yet.</p>
         )}
       </section>
 

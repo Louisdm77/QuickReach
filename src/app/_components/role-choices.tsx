@@ -2,7 +2,7 @@ import type { Route } from "next";
 import Link from "next/link";
 
 /**
- * The three things people come to Dehlivar for. Chosen before signing up;
+ * The three things people come to Doorly for. Chosen before signing up;
  * each account is one of them.
  */
 export const SIGN_UP_ROLES = ["customer", "business", "rider"] as const;
@@ -25,12 +25,12 @@ export const ROLE_CHOICE: Record<SignUpRole, { title: string; text: string; icon
   },
   business: {
     title: "I have a business",
-    text: "Get riders to deliver your orders from WhatsApp, Instagram or your shop, and sell in the Dehlivar shop.",
+    text: "Get riders to deliver your orders from WhatsApp, Instagram or your shop, and sell in the Doorly shop.",
     icon: <path d="M4 10h24l-2-6H6l-2 6Zm2 0v16h20V10M12 26v-8h8v8" />,
   },
   rider: {
     title: "I want to deliver",
-    text: "Ride with Dehlivar and earn by delivering for people and businesses near you.",
+    text: "Ride with Doorly and earn by delivering for people and businesses near you.",
     icon: (
       <>
         <circle cx="8" cy="22" r="4" />

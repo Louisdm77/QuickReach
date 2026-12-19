@@ -100,7 +100,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
           ) : cancellationRequest?.status === "declined" ? (
             <Alert tone="warning" title="The branch cannot cancel this order">
               {cancellationRequest.businessReason ?? "The branch has declined the request."}{" "}
-              <Link className="font-semibold underline" href={`/help?topic=order_issue&ref=${order.reference}#message`}>Ask Dehlivar Support to review</Link>.
+              <Link className="font-semibold underline" href={`/help?topic=order_issue&ref=${order.reference}#message`}>Ask Doorly Support to review</Link>.
             </Alert>
           ) : (
             <CancellationRequestForm action={requestMyOrderCancellationAction} reference={order.reference} />

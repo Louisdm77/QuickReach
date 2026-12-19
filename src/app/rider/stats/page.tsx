@@ -21,7 +21,7 @@ export default async function RiderStatsPage() {
   const [stats, reviews] = await Promise.all([getRiderStats(actor), getMyRiderReviews(actor)]);
   const { offers, jobs } = stats;
   const tips: string[] = [];
-  if (offers.missed > 0) tips.push("Offers you don't answer in time count as missed. Keep Dehlivar open, or turn on phone alerts, while you're online.");
+  if (offers.missed > 0) tips.push("Offers you don't answer in time count as missed. Keep Doorly open, or turn on phone alerts, while you're online.");
   if (offers.declined > offers.accepted && offers.declined > 2) tips.push("You decline more offers than you accept. Go offline when you can't take jobs, so offers go to riders who can.");
   if (jobs.lateToPickup > 0) tips.push("If you don't reach the pickup in time, the job moves to another rider. Tap \"I'm on my way\" straight after accepting.");
   if (jobs.handedBack > 0) tips.push("Handing jobs back delays the customer. Only accept jobs you can finish.");
@@ -65,7 +65,7 @@ export default async function RiderStatsPage() {
           <span className="text-xs text-fg-muted">All time</span>
         </Card>
         <Card className="flex flex-col gap-1 border border-border">
-          <span className="text-xs font-semibold text-fg-muted">Riding with Dehlivar</span>
+          <span className="text-xs font-semibold text-fg-muted">Riding with Doorly</span>
           <span className="text-base font-extrabold">{since.format(stats.memberSince)}</span>
           <span className="text-xs text-fg-muted">Member since</span>
         </Card>

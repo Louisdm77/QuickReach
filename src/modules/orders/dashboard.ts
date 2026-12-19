@@ -11,7 +11,7 @@ import { authorizeShopOrderAccess } from "./marketplace";
  * their branch(es); the owner and business-wide roles see the whole business,
  * with a line per branch.
  *
- * Sales are what the business earned on delivered orders, after Dehlivar's
+ * Sales are what the business earned on delivered orders, after Doorly's
  * commission: the "order_fulfilled" credits in the ledger, so they match the
  * Money page exactly. Days, weeks (from Monday) and months are Lagos time.
  */

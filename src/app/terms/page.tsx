@@ -10,7 +10,7 @@ export default function TermsPage() {
       <section>
         <h2>About these terms</h2>
         <p>
-          These terms apply when you use Dehlivar to send packages, order from shops, sell as a business or deliver as a rider. By creating an account
+          These terms apply when you use Doorly to send packages, order from shops, sell as a business or deliver as a rider. By creating an account
           you agree to them, and to our{" "}
           <Link href="/privacy" className="font-semibold text-primary">Privacy notice</Link> and{" "}
           <Link href="/refunds" className="font-semibold text-primary">Refund policy</Link>. [Registered company name to be added.]
@@ -21,13 +21,13 @@ export default function TermsPage() {
         <ul>
           <li>Each account is one type: customer, business or rider. Give true details and keep your password private.</li>
           <li>You are responsible for what happens on your account. Contact us if you think someone else has used it.</li>
-          <li>Businesses and riders are checked by Dehlivar before they can sell or take jobs. We can pause or close an account that breaks these terms.</li>
+          <li>Businesses and riders are checked by Doorly before they can sell or take jobs. We can pause or close an account that breaks these terms.</li>
         </ul>
       </section>
       <section>
         <h2>Prices and payment</h2>
         <ul>
-          <li>You see the full price (items, delivery fee and any Dehlivar service fee, each on its own line) before you pay. The price Dehlivar shows is the price you pay.</li>
+          <li>You see the full price (items, delivery fee and any Doorly service fee, each on its own line) before you pay. The price Doorly shows is the price you pay.</li>
           <li>Payments are made through Paystack. A delivery or order only goes ahead once payment is confirmed.</li>
           <li>Unpaid orders and sends are cancelled after one hour.</li>
         </ul>
@@ -53,7 +53,7 @@ export default function TermsPage() {
         <h2>Shops and riders</h2>
         <p>
           Shops are responsible for what they sell, its quality and its description. Riders are responsible for carrying packages with care and following
-          the law on the road. Dehlivar connects customers, shops and riders and handles payment between them. Dehlivar charges shops a commission on
+          the law on the road. Doorly connects customers, shops and riders and handles payment between them. Doorly charges shops a commission on
           sales made through the app; the current rate is shown on each shop&apos;s Money page.
         </p>
       </section>

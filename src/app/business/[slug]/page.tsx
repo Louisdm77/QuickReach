@@ -29,8 +29,8 @@ export default async function BusinessOverviewPage({ params }: PageProps<"/busin
   if (business.status !== "active" && business.status !== "pending_verification") {
     return (
       <>
-        {business.status === "rejected" && <Alert tone="danger" title="Blocked">{business.reviewNote ?? "This business can't operate. Contact Dehlivar."}</Alert>}
-        {business.status === "suspended" && <Alert tone="danger" title="Suspended">Contact Dehlivar.</Alert>}
+        {business.status === "rejected" && <Alert tone="danger" title="Blocked">{business.reviewNote ?? "This business can't operate. Contact Doorly."}</Alert>}
+        {business.status === "suspended" && <Alert tone="danger" title="Suspended">Contact Doorly.</Alert>}
         {business.status === "closed" && <Alert tone="info" title="Closed">This business is closed.</Alert>}
       </>
     );

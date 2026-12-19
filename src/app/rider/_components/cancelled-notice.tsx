@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
-const WHO = { business: "the business", sender: "the sender", deliverr: "Dehlivar" } as const;
+const WHO = { business: "the business", sender: "the sender", deliverr: "Doorly" } as const;
 const KEY = "deliverr.rider.cancelled-seen";
 const CHANGED = "deliverr-cancelled-seen";
 

@@ -50,7 +50,7 @@ export async function alertFreeRiders(tx: Tx, deliveryId: string, sourceEventId:
     userIds: riders.map((r) => r.user_id),
     template: "rider.new_job",
     sourceEventId,
-    message: { title: "New delivery job", body: `A job is waiting near ${d.area ?? d.line1}. Open Dehlivar to accept it.`, url: "/rider" },
+    message: { title: "New delivery job", body: `A job is waiting near ${d.area ?? d.line1}. Open Doorly to accept it.`, url: "/rider" },
   });
 }
 
@@ -68,7 +68,7 @@ const STAGE_TEXT: Record<DeliveryStage, { title: string; body: (who: string) => 
   assigned: { title: "A rider is coming", body: (who) => `${who} is heading to collect the package.` },
   picked_up: { title: "On the way", body: (who) => `${who} has the package and is on the way.` },
   delivered: { title: "Delivered", body: () => "The package has been delivered." },
-  cancelled: { title: "Delivery cancelled", body: () => "This delivery was cancelled. Open Dehlivar for details." },
+  cancelled: { title: "Delivery cancelled", body: () => "This delivery was cancelled. Open Doorly for details." },
   missed: { title: "Couldn't reach the receiver", body: (who) => `${who} is at the drop-off but couldn't reach the receiver. Please call them now. If nobody comes in about 10 minutes, the package comes back to you.` },
   returning: { title: "Coming back to you", body: (who) => `${who} couldn't deliver it and is bringing the package back. Give them your pickup code when they arrive.` },
   returned: { title: "Package returned", body: () => "The rider brought the package back to you." },
@@ -142,7 +142,7 @@ export async function pushDeliveryStage(tx: Tx, deliveryId: string, stage: Deliv
 
 /** Who cancelled a job, as the rider is told. */
 export type CancelledBy = "business" | "sender" | "deliverr";
-const CANCELLED_BY: Record<CancelledBy, string> = { business: "the business", sender: "the sender", deliverr: "Dehlivar" };
+const CANCELLED_BY: Record<CancelledBy, string> = { business: "the business", sender: "the sender", deliverr: "Doorly" };
 
 /**
  * The rider who had accepted a job is told it was cancelled, so they don't

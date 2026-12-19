@@ -28,7 +28,7 @@ export default async function OpsTeamPage() {
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-bold">Team</h1>
         <p className="text-sm text-fg-muted">
-          Who can use Admin and what they can do. Each person signs up on Dehlivar with their own email first (not a business or rider account), then you add
+          Who can use Admin and what they can do. Each person signs up on Doorly with their own email first (not a business or rider account), then you add
           them here. They set up an authenticator app the first time they open Admin. Every change is recorded in Admin activity.
         </p>
       </div>

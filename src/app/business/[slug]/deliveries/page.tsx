@@ -41,17 +41,17 @@ export default async function BusinessHome({ params, searchParams }: PageProps<"
       <>
         {business.status === "rejected" && (
           <Alert tone="danger" title="Blocked">
-            {business.reviewNote ?? "This business can't request deliveries. Contact Dehlivar."}
+            {business.reviewNote ?? "This business can't request deliveries. Contact Doorly."}
           </Alert>
         )}
-        {business.status === "suspended" && <Alert tone="danger" title="Suspended">Contact Dehlivar.</Alert>}
+        {business.status === "suspended" && <Alert tone="danger" title="Suspended">Contact Doorly.</Alert>}
         {business.status === "closed" && <Alert tone="info" title="Closed">This business is closed.</Alert>}
       </>
     );
   }
 
   if (!canDeliver) {
-    return <Alert tone="info">Deliveries are not switched on for this business. Contact Dehlivar.</Alert>;
+    return <Alert tone="info">Deliveries are not switched on for this business. Contact Doorly.</Alert>;
   }
 
   return (
@@ -65,7 +65,7 @@ export default async function BusinessHome({ params, searchParams }: PageProps<"
       )}
       {business.status === "pending_verification" && (
         <Alert tone="info" title="Not verified yet">
-          You can request up to {UNVERIFIED_DAILY_LIMIT} deliveries a day. Dehlivar will call you to verify your business, which removes the limit.
+          You can request up to {UNVERIFIED_DAILY_LIMIT} deliveries a day. Doorly will call you to verify your business, which removes the limit.
         </Alert>
       )}
       <Link href={`${base}/deliveries/new` as Route} className={`${buttonClasses("primary", true)} min-h-14 text-base`}>

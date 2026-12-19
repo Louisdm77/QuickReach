@@ -28,7 +28,7 @@ export const metadata: Metadata = { title: "Account" };
 
 
 const NOTIFY_REASON: Record<"staff" | "business" | "rider" | "customer", string> = {
-  staff: "Get an alert on this device when something needs Dehlivar's attention.",
+  staff: "Get an alert on this device when something needs Doorly's attention.",
   business: "Get an alert when a new order comes in and when your deliveries move along.",
   rider: "Get an alert when a new delivery job comes in near you.",
   customer: "Get an alert when your order or package moves to the next step, and when support replies.",
@@ -100,7 +100,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
                 type: "tel",
                 value: profile?.phone ? formatPhoneNational(profile.phone) : "",
                 autoComplete: "tel",
-                hint: "Riders and Dehlivar call you on this number.",
+                hint: "Riders and Doorly call you on this number.",
               },
             ]}
           />
@@ -125,7 +125,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
               action={updateBusinessAction.bind(null, business.id)}
               fields={[
                 { name: "name", label: "Business name", value: business.name, autoComplete: "organization" },
-                { name: "phone", label: "Business phone", type: "tel", value: business.contactPhone ? formatPhoneNational(business.contactPhone) : "", hint: "Shown to Dehlivar and used for order texts." },
+                { name: "phone", label: "Business phone", type: "tel", value: business.contactPhone ? formatPhoneNational(business.contactPhone) : "", hint: "Shown to Doorly and used for order texts." },
               ]}
             />
           ) : (
@@ -172,7 +172,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
         <Link href="/help" className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4">
           <span className="flex flex-col">
             <span className="font-bold">Help and support{unreadHelp ? <span className="ml-1 text-danger">({unreadHelp})</span> : null}</span>
-            <span className="text-sm text-fg-muted">Chat with Dehlivar, or call, WhatsApp or email us.</span>
+            <span className="text-sm text-fg-muted">Chat with Doorly, or call, WhatsApp or email us.</span>
           </span>
           <span className="shrink-0 whitespace-nowrap font-bold text-primary">Open →</span>
         </Link>

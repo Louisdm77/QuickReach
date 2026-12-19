@@ -74,7 +74,7 @@ export async function addStaffRole(
   return withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
     const [user] = await tx<{ id: string; status: string; other_role: string | null }[]>`
       select id, status, identity.account_role(id, 'staff') as other_role from identity.users where email = ${email} for update`;
-    if (!user) throw new AppError("not_found", "staff.account_not_found", "No account uses that email. Ask them to sign up on Dehlivar first, then add them here.");
+    if (!user) throw new AppError("not_found", "staff.account_not_found", "No account uses that email. Ask them to sign up on Doorly first, then add them here.");
     if (user.status !== "active") throw ConflictError("staff.account_inactive", "That account is suspended or deleted. Reinstate it on People first.");
     if (user.other_role) {
       throw ConflictError("staff.other_role", `That is a ${user.other_role} account. Staff need their own account with a different email.`);

@@ -22,7 +22,7 @@ export async function GET(request: NextRequest, { params }: RouteContext<"/auth/
     options: {
       redirectTo: `${coreEnv().APP_URL}/auth/callback?next=${encodeURIComponent(next)}`,
       skipBrowserRedirect: true,
-      // Signing out of Dehlivar does not sign the browser out of Google.
+      // Signing out of Doorly does not sign the browser out of Google.
       // Ask Google to show its account chooser so users can switch accounts.
       ...(provider === "google" ? { queryParams: { prompt: "select_account" } } : {}),
     },

@@ -2,7 +2,7 @@ import "server-only";
 import { coreEnv } from "../config/env";
 import { logger } from "../logging";
 
-/** Social sign-in providers Dehlivar supports. */
+/** Social sign-in providers Doorly supports. */
 export const OAUTH_PROVIDERS = ["google", "apple"] as const;
 export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
 

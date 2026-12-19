@@ -1,5 +1,5 @@
 /**
- * Dehlivar's own simple line drawings (no photos needed). They take the
+ * Doorly's own simple line drawings (no photos needed). They take the
  * current text colour, so they work on yellow, green and in dark mode.
  */
 type Props = { className?: string };

@@ -21,7 +21,7 @@ export async function updateMyProfile(userId: string, input: { displayName: stri
   }
   await withTransaction({ actorId: userId, actorType: "user", requestId }, async (tx) => {
     const [taken] = phone ? await tx`select 1 from identity.users where phone_e164 = ${phone} and id <> ${userId}` : [];
-    if (taken) throw ConflictError("profile.phone_taken", "That phone number is already on another Dehlivar account.");
+    if (taken) throw ConflictError("profile.phone_taken", "That phone number is already on another Doorly account.");
     const [before] = await tx<{ display_name: string; phone: string | null }[]>`select display_name, phone_e164 as phone from identity.users where id = ${userId} for update`;
     await tx`
       update identity.users

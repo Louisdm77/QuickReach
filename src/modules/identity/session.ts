@@ -76,7 +76,7 @@ export async function requireSession(nextPath: string): Promise<Session> {
 }
 
 /**
- * Pages for Dehlivar staff (the operations center). Requires a platform role
+ * Pages for Doorly staff (the operations center). Requires a platform role
  * AND a second factor in this session (constitution section 36: MFA for
  * privileged users). People without a role get a plain 404, so the admin area
  * does not even reveal that it exists.

@@ -62,7 +62,7 @@ export default async function RiderEarningsPage() {
       <section aria-labelledby="how-h" className="flex flex-col gap-2 rounded-[var(--radius-lg)] border border-border bg-surface p-4 text-sm">
         <h2 id="how-h" className="font-semibold">How your pay works</h2>
         <ul className="flex list-disc flex-col gap-1 pl-5 text-fg-muted">
-          <li>{sharePercent === null ? "You get a fixed share of each delivery fee." : `You get ${sharePercent}% of each delivery fee.`} Dehlivar keeps the rest to run the service. Nothing else is taken off.</li>
+          <li>{sharePercent === null ? "You get a fixed share of each delivery fee." : `You get ${sharePercent}% of each delivery fee.`} Doorly keeps the rest to run the service. Nothing else is taken off.</li>
           <li>You&apos;re paid when you deliver, and also when you bring a package back because the receiver couldn&apos;t be reached.</li>
           <li>New pay settles for 24 hours, then you can withdraw it. The smallest withdrawal is shown above.</li>
         </ul>
@@ -91,7 +91,7 @@ export default async function RiderEarningsPage() {
                   {j.outcome === "returned" && <span className="rounded-full bg-warning/15 px-2 py-0.5 font-semibold text-warning">Brought back</span>}
                   <span>Fee {naira(j.fee)}</span>
                   <span>You {naira(j.pay)}</span>
-                  <span>Dehlivar {naira(j.deliverr)}</span>
+                  <span>Doorly {naira(j.deliverr)}</span>
                   <span className="ml-auto font-mono">{j.reference}</span>
                 </div>
               </li>

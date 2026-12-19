@@ -26,7 +26,7 @@ import type { CheckoutInput } from "./validation";
  *   checkout (server-priced) -> pay online -> business accepts (or rejects,
  *   refund) -> business marks ready -> a rider is sent -> delivered.
  *
- * Dehlivar passes the full item price to the business and keeps the
+ * Doorly passes the full item price to the business and keeps the
  * delivery fee (shared with the rider as usual). Prices, totals and payment
  * status always come from the server.
  */
@@ -140,7 +140,7 @@ export type OrderQuote = {
   lines: { name: string; quantity: number; total: MoneyDto }[];
   subtotal: MoneyDto;
   delivery: MoneyDto;
-  /** Dehlivar's own fee, shown as its own line (zero when none is set). */
+  /** Doorly's own fee, shown as its own line (zero when none is set). */
   serviceFee: MoneyDto;
   total: MoneyDto;
   expiresAt: Date;
@@ -201,7 +201,7 @@ export async function quoteOrder(actor: Actor, input: CheckoutInput, requestId: 
       items: lines.map((l) => ({ variantId: l.variantId, name: l.productName, unitMinor: l.unit.toString(), quantity: l.quantity, lineMinor: l.line.toString() })),
       delivery: pricedDelivery.lines.map((l) => ({ kind: l.kind, label: l.label, amount_minor: l.amount.amountMinor.toString() })),
       riderShareBps: delivery.riderShareBps,
-      // Dehlivar's commission on the items, fixed at the rate in force now (taken from the shop's money when the order is delivered).
+      // Doorly's commission on the items, fixed at the rate in force now (taken from the shop's money when the order is delivered).
       commissionBps: await shopCommissionBps(tx, shop.id),
       sizeClass,
       // Hashes only: never persist raw cart, recipient or coordinate data for diagnostics.
@@ -397,10 +397,10 @@ export type OrderView = {
   items: { name: string; quantity: number; total: MoneyDto }[];
   subtotal: MoneyDto;
   delivery: MoneyDto;
-  /** Dehlivar's own fee to the customer (zero when none). */
+  /** Doorly's own fee to the customer (zero when none). */
   serviceFee: MoneyDto;
   total: MoneyDto;
-  /** Dehlivar's commission on the items, and what the shop receives for them once delivered. */
+  /** Doorly's commission on the items, and what the shop receives for them once delivered. */
   commission: MoneyDto;
   shopReceives: MoneyDto;
   recipientName: string | null;
@@ -784,7 +784,7 @@ async function cancelUnaccepted(tx: Tx, orderId: string, admin: { userId: string
     sourceEventId: eventId,
     message: { title: `Order ${o.reference} was cancelled`, body: `It wasn't accepted within ${ACCEPT_MINUTES} minutes, so the customer was refunded.`, url: `/business/${o.slug}/orders` },
   });
-  return requestFullRefund(tx, { orderId: o.id, requestedBy: admin?.userId ?? o.payer, reason: admin ? `${why}. Cancelled by Dehlivar staff: ${admin.reason}` : why });
+  return requestFullRefund(tx, { orderId: o.id, requestedBy: admin?.userId ?? o.payer, reason: admin ? `${why}. Cancelled by Doorly staff: ${admin.reason}` : why });
 }
 
 /**
@@ -826,7 +826,7 @@ export async function rejectOrder(actor: Actor, organizationId: string, referenc
     if (o.status === "cancelled") return null;
     const canCancelReadyPickup = o.status === "ready" && o.fulfillment_method === "pickup";
     if (!["pending", "confirmed", "preparing"].includes(o.status) && !canCancelReadyPickup) {
-      throw ConflictError("order.cannot_reject", "A rider is already handling this order. Contact Dehlivar if something is wrong.");
+      throw ConflictError("order.cannot_reject", "A rider is already handling this order. Contact Doorly if something is wrong.");
     }
     await moveOrder(tx, o.id, "cancel", "cancelled", why);
     await tx`update commerce.orders set cancel_reason = ${why} where id = ${o.id}`;
@@ -897,7 +897,7 @@ export async function requestMyOrderCancellation(actor: Actor, reference: string
       for update of o`;
     if (!o) throw NotFoundError("order");
     const eligible = o.status === "confirmed" || o.status === "preparing" || (o.status === "ready" && o.fulfillment_method === "pickup");
-    if (!eligible) throw ConflictError("order.cancel_request_closed", "This order can no longer be cancelled through the business. Contact Dehlivar support for help.");
+    if (!eligible) throw ConflictError("order.cancel_request_closed", "This order can no longer be cancelled through the business. Contact Doorly support for help.");
     const [existing] = await tx<{ id: string }[]>`select id from commerce.order_cancellation_requests where order_id = ${o.id} and status = 'pending_business'`;
     if (existing) return;
     const [request] = await tx<{ id: string }[]>`
@@ -955,7 +955,7 @@ export async function decideOrderCancellationRequest(actor: Actor, organizationI
     if (o.status === "cancelled") throw ConflictError("order.cancel_request_stale", "This order has already been cancelled.");
     if (decision === "approve") {
       const canCancelReadyPickup = o.status === "ready" && o.fulfillment_method === "pickup";
-      if (!["confirmed", "preparing"].includes(o.status) && !canCancelReadyPickup) throw ConflictError("order.cancel_request_too_late", "This order has progressed too far for the branch to cancel it. Contact Dehlivar support.");
+      if (!["confirmed", "preparing"].includes(o.status) && !canCancelReadyPickup) throw ConflictError("order.cancel_request_too_late", "This order has progressed too far for the branch to cancel it. Contact Doorly support.");
       await moveOrder(tx, o.id, "cancel", "cancelled", why);
       await tx`update commerce.orders set cancel_reason = ${why} where id = ${o.id}`;
       await moveFulfillment(tx, o.id, "cancel", "cancelled");
@@ -970,7 +970,7 @@ export async function decideOrderCancellationRequest(actor: Actor, organizationI
     await tx`update commerce.order_cancellation_requests set status = 'declined', business_reason = ${why}, decided_by = ${actor.userId}, decided_at = now() where id = ${r.id}`;
     const eventId = await emitEvent(tx, { type: "order.cancellation_request_declined", aggregateType: "order", aggregateId: o.id, organizationId, payload: { cancellationRequestId: r.id } });
     const [customer] = await tx<{ user_id: string }[]>`select c.user_id from commerce.orders o join identity.customers c on c.id = o.customer_id where o.id = ${o.id}`;
-    await queuePush(tx, { userIds: customer ? [customer.user_id] : [], organizationId, template: "order.cancellation_request_declined", sourceEventId: eventId, message: { title: "Cancellation request update", body: `The branch cannot cancel this order: ${why}. Contact Dehlivar support if you need us to review it.`, url: `/orders/${r.reference}` } });
+    await queuePush(tx, { userIds: customer ? [customer.user_id] : [], organizationId, template: "order.cancellation_request_declined", sourceEventId: eventId, message: { title: "Cancellation request update", body: `The branch cannot cancel this order: ${why}. Contact Doorly support if you need us to review it.`, url: `/orders/${r.reference}` } });
     await recordAudit(tx, { actorId: actor.userId, organizationId, action: "order.cancellation_request_declined", resourceType: "order", resourceId: o.id, reason: why, after: { cancellationRequestId: r.id } });
     return null;
   });

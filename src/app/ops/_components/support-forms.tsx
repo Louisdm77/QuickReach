@@ -85,7 +85,7 @@ export function RefundReviewForm({
         Who bears the approved refund?
         <select name="costBearer" defaultValue="business" className="rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2">
           <option value="business">{branchName} (business)</option>
-          <option value="platform">Dehlivar</option>
+          <option value="platform">Doorly</option>
         </select>
       </label>
       <label className="flex flex-col gap-1 text-sm font-semibold">
