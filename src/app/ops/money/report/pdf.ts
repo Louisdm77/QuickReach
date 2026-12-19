@@ -9,7 +9,7 @@ import { format, fromDto, money, type MoneyDto } from "@/platform/money";
  * in that time. Built with the standard PDF fonts, which have no naira sign,
  * so amounts are written "NGN 1,234.00".
  */
-export const COMPANY_NAME = "Dehlivar";
+export const COMPANY_NAME = "Doorly";
 
 const W = 842;
 const H = 595;
@@ -78,7 +78,7 @@ export async function buildMoneyReportPdf(report: MoneyReport, generatedAt = new
   text("Totals for this period", M, y, 13, bold);
   y -= 12;
   const tiles: [string, string][] = [
-    ["Kept by Dehlivar", naira(t.kept)],
+    ["Kept by Doorly", naira(t.kept)],
     ["Delivery fees earned", naira(t.fees)],
     ["Rider pay", naira(t.riderPay)],
     ["Items sold by shops", naira(t.itemSales)],

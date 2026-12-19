@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Actor } from "@/modules/access";
 
 /**
- * Help and support: conversations between people and Dehlivar staff, and
+ * Help and support: conversations between people and Doorly staff, and
  * the contact details on the Help page. Skipped without TEST_DATABASE_URL.
  */
 const url = process.env.TEST_DATABASE_URL;

@@ -202,7 +202,7 @@ function OrderCard({ order: o, highlight = false, showBranch = false, children }
         ))}
         {o.commission.amount_minor !== "0" && (
           <li className="mt-1 flex justify-between gap-3 border-t border-border pt-1 text-fg-muted">
-            <span>Dehlivar commission</span>
+            <span>Doorly commission</span>
             <span className="tabular-nums">- {format(fromDto(o.commission))}</span>
           </li>
         )}

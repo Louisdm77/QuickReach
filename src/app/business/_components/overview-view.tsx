@@ -40,14 +40,14 @@ export function OverviewView({ base, business, assignedBranches, isOwner, dash, 
       </header>
 
       {business.status === "pending_verification" && (
-        <Alert tone="info" title="Verification in progress">You can set up products and branches while Dehlivar reviews your business. Customers can order once it is approved.</Alert>
+        <Alert tone="info" title="Verification in progress">You can set up products and branches while Doorly reviews your business. Customers can order once it is approved.</Alert>
       )}
 
       <Attention base={base} dash={dash} />
 
       {business.sellsOnMarketplace && dash?.sales && (
         <section aria-labelledby="sales-h" className="flex flex-col gap-3">
-          <SectionHeading id="sales-h" title="Sales" detail="Delivered orders, after Dehlivar's commission" href={`${base}/money` as Route} linkLabel="Money" />
+          <SectionHeading id="sales-h" title="Sales" detail="Delivered orders, after Doorly's commission" href={`${base}/money` as Route} linkLabel="Money" />
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
             <SalesTile label="Today" period={dash.sales.today} highlight />
             <SalesTile label="This week" period={dash.sales.week} />

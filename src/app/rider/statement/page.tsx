@@ -64,7 +64,7 @@ export default async function RiderStatementPage({ searchParams }: Partial<PageP
           <Row label={`Earned (${s.paidJobs} paid ${s.paidJobs === 1 ? "job" : "jobs"})`} value={`+ ${naira(s.earned)}`} tone="text-success" />
           <Row label="Withdrawn to your bank" value={`− ${naira(s.withdrawn)}`} />
           {!isZero(s.returned) && <Row label="Failed withdrawals put back" value={`+ ${naira(s.returned)}`} />}
-          {!isZero(s.other) && <Row label="Corrections by Dehlivar" value={BigInt(s.other.amount_minor) < 0n ? `− ${naira({ ...s.other, amount_minor: (-BigInt(s.other.amount_minor)).toString() })}` : `+ ${naira(s.other)}`} />}
+          {!isZero(s.other) && <Row label="Corrections by Doorly" value={BigInt(s.other.amount_minor) < 0n ? `− ${naira({ ...s.other, amount_minor: (-BigInt(s.other.amount_minor)).toString() })}` : `+ ${naira(s.other)}`} />}
         </dl>
         <div className="flex items-baseline justify-between border-t border-border pt-2">
           <span className="font-bold">{s.isCurrentWeek ? "Balance now" : `Balance on ${dayMonth.format(lastDay)}`}</span>

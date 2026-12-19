@@ -22,7 +22,7 @@ export default async function RegisterBusinessPage() {
   const [cities, vendorTypes] = await Promise.all([listCities(), listVendorTypes()]);
   return (
     <AppShell area="Business" homeHref="/home">
-      <PageTitle back={{ href: "/home", label: "Back" }} sub="You can request deliveries as soon as you finish. Dehlivar will call to verify you.">
+      <PageTitle back={{ href: "/home", label: "Back" }} sub="You can request deliveries as soon as you finish. Doorly will call to verify you.">
         Register your business
       </PageTitle>
       <RegisterBusinessForm cities={cities} vendorTypes={vendorTypes} />

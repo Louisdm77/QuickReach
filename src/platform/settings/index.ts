@@ -3,7 +3,7 @@ import type { JSONValue } from "postgres";
 import { db } from "../db";
 
 /**
- * Small settings Dehlivar keeps in the database (platform.settings), such as
+ * Small settings Doorly keeps in the database (platform.settings), such as
  * the support phone number. Server only: the table has no read policies.
  */
 export async function getSetting<T>(key: string): Promise<T | null> {

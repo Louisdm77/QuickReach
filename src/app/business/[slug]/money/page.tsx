@@ -22,7 +22,7 @@ const STATUS: Record<string, string> = {
   refunded: "Refunded",
 };
 
-/** What customers paid for the business's items, and what Dehlivar has sent them. */
+/** What customers paid for the business's items, and what Doorly has sent them. */
 export default async function BusinessMoneyPage({ params }: PageProps<"/business/[slug]/money">) {
   const { slug } = await params;
   const actor = await getActor();
@@ -59,8 +59,8 @@ export default async function BusinessMoneyPage({ params }: PageProps<"/business
         <h1 className="text-2xl font-bold">Money</h1>
         <p className="text-fg-muted">
           {money.commissionPercent > 0
-            ? `When customers order from your shop, you get the price of your items less Dehlivar's ${money.commissionPercent}% commission. The amounts below are what you receive.`
-            : "When customers order from your shop, you get the full price of your items. Dehlivar keeps only the delivery fee."}{" "}
+            ? `When customers order from your shop, you get the price of your items less Doorly's ${money.commissionPercent}% commission. The amounts below are what you receive.`
+            : "When customers order from your shop, you get the full price of your items. Doorly keeps only the delivery fee."}{" "}
           Once an order is delivered, its earnings are assigned to the branch that fulfilled it. Authorized branch users can withdraw to that branch&apos;s bank account.
         </p>
       </div>

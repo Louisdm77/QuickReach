@@ -78,7 +78,7 @@ export default async function OpsTicketPage({ params }: PageProps<"/ops/support/
                   {refundContext.decision.amountMinor && refundContext.currency && (
                     <p><strong>Amount:</strong> {format(money(BigInt(refundContext.decision.amountMinor), refundContext.currency as CurrencyCode))}</p>
                   )}
-                  {refundContext.decision.costBearer && <p><strong>Cost bearer:</strong> {refundContext.decision.costBearer === "business" ? refundContext.branchName : "Dehlivar"}</p>}
+                  {refundContext.decision.costBearer && <p><strong>Cost bearer:</strong> {refundContext.decision.costBearer === "business" ? refundContext.branchName : "Doorly"}</p>}
                   <p><strong>Reason:</strong> {refundContext.decision.reason}</p>
                   {refundContext.decision.refundStatus && <p><strong>Paystack status:</strong> {refundContext.decision.refundStatus}</p>}
                 </div>

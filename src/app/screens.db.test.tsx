@@ -163,7 +163,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     await as(riderId);
     const [city] = await sql<{ id: string }[]>`select id from geo.cities where slug = 'ibadan'`;
     const { default: RiderApply } = await import("./rider/apply/page");
-    expect(await render(RiderApply())).toContain("Ride with Dehlivar");
+    expect(await render(RiderApply())).toContain("Ride with Doorly");
     const { applyAsRider } = await import("@/modules/fleet/server");
     await applyAsRider(riderId, { phone: "+2348030002222", cityId: city!.id, vehicleType: "motorcycle", plateNumber: `SCR-${riderId.slice(0, 5).toUpperCase()}`, make: null, model: null, color: "Red" }, "req_screens");
     await as(riderId);
@@ -210,9 +210,9 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     expect(await render(CityPage({ params: Promise.resolve({ slug: "ibadan" }) } as never))).toContain("500");
 
     const { default: RiderApply } = await import("./rider/apply/page");
-    expect(await render(RiderApply())).toContain("This is a Dehlivar admin account");
+    expect(await render(RiderApply())).toContain("This is a Doorly admin account");
     const { default: Account } = await import("./account/page");
-    expect(await render(Account({ searchParams: Promise.resolve({}) } as never))).toContain("Dehlivar admin");
+    expect(await render(Account({ searchParams: Promise.resolve({}) } as never))).toContain("Doorly admin");
     const { default: AccountLayout } = await import("./account/layout");
     expect(await render(AccountLayout({ children: "page" } as never))).toContain(">Admin<");
   });
@@ -358,7 +358,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const earnings = await render(Earnings());
     expect(earnings).toContain("Withdrawable balance");
     expect(earnings).toContain("Bank withdrawals are not enabled yet"); // no Paystack keys in this test
-    expect(earnings).toContain("Your balance remains recorded safely in Dehlivar.");
+    expect(earnings).toContain("Your balance remains recorded safely in Doorly.");
     expect(earnings).toContain("Screen Test Foods");
     expect(earnings).toContain("How your pay works");
     expect(earnings).toContain("Last 7 days");
@@ -548,7 +548,7 @@ describe.skipIf(!url)("signed-in screens render (database)", () => {
     const { default: Ticket } = await import("./help/[reference]/page");
     const convo = await render(Ticket({ params: Promise.resolve({ reference }), searchParams: Promise.resolve({}) } as never));
     expect(convo).toContain("It&#x27;s on the way now.");
-    expect(convo).toContain("Dehlivar replied");
+    expect(convo).toContain("Doorly replied");
     const { default: Account } = await import("./account/page");
     const account = await render(Account({ searchParams: Promise.resolve({}) } as never));
     expect(account).toContain("Phone notifications");

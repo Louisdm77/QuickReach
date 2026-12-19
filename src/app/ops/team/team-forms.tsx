@@ -7,7 +7,7 @@ import type { FormState } from "../../_lib/form-state";
 type Action = (prev: FormState, form: FormData) => Promise<FormState>;
 const field = "rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 text-sm outline-none focus:border-primary";
 
-/** Add someone to the admin team (they must already have a Dehlivar account). */
+/** Add someone to the admin team (they must already have a Doorly account). */
 export function AddStaffForm({ action, roles, cities }: { action: Action; roles: { value: string; name: string; does: string }[]; cities: { id: string; name: string }[] }) {
   const [state, formAction] = useActionState(action, {} as FormState);
   const v = state.ok ? undefined : state.values;

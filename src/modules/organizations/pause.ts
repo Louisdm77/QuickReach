@@ -21,7 +21,7 @@ export async function setBusinessPaused(actor: Actor, organizationId: string, pa
     const scope = platformCityScope(actor, "platform.vendors.verify");
     const allowed = scope === "all" || (scope !== "none" && org.city_ids.some((c) => scope.includes(c)));
     if (!allowed) throw ForbiddenError("organization.pause_forbidden", { organizationId });
-    if (org.slug === "personal-sends") throw ConflictError("organization.system", "This is Dehlivar's own account for personal sends and can't be paused.");
+    if (org.slug === "personal-sends") throw ConflictError("organization.system", "This is Doorly's own account for personal sends and can't be paused.");
     if (paused && org.status !== "active") throw ConflictError("organization.not_active", org.status === "suspended" ? "This business is already paused." : "Only approved businesses can be paused.");
     if (!paused && org.status !== "suspended") throw ConflictError("organization.not_paused", "This business isn't paused.");
     await tx`update org.organizations set status = ${paused ? "suspended" : "active"} where id = ${org.id}`;
@@ -34,7 +34,7 @@ export async function setBusinessPaused(actor: Actor, organizationId: string, pa
       template: action,
       sourceEventId: eventId,
       message: paused
-        ? { title: "Your business is paused on Dehlivar", body: "Customers can't see your shop for now. Finish any orders already placed. Call Dehlivar for details.", url: `/business/${org.slug}` }
+        ? { title: "Your business is paused on Doorly", body: "Customers can't see your shop for now. Finish any orders already placed. Call Doorly for details.", url: `/business/${org.slug}` }
         : { title: "Your business is live again", body: "Customers can see your shop and order again.", url: `/business/${org.slug}` },
     });
   });

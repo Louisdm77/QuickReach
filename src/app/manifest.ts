@@ -1,15 +1,15 @@
 import type { MetadataRoute } from "next";
 
 /**
- * The web app manifest: lets people add Dehlivar to their home screen, and is
+ * The web app manifest: lets people add Doorly to their home screen, and is
  * what the Android app (a Trusted Web Activity built with PWABuilder) is made
  * from. The Android app opens this site full screen; see docs/ANDROID.md.
  */
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/home",
-    name: "Dehlivar",
-    short_name: "Dehlivar",
+    name: "Doorly",
+    short_name: "Doorly",
     description: "Send a package, order from shops near you, or get riders for your business. See the price upfront and track it to the door.",
     lang: "en-NG",
     start_url: "/home",

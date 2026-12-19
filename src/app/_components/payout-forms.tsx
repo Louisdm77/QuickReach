@@ -124,7 +124,7 @@ export function WithdrawalPinForm({ action, hasPin }: { action: Action; hasPin: 
           <div className="flex items-center justify-between gap-3">
             <div>
               <h3 className="font-semibold">{hasPin ? "Change withdrawal PIN" : "Set your withdrawal PIN"}</h3>
-              <p className="mt-1 text-xs text-fg-muted">This PIN is personal to your Dehlivar login. Never share it with other branch users.</p>
+              <p className="mt-1 text-xs text-fg-muted">This PIN is personal to your Doorly login. Never share it with other branch users.</p>
             </div>
             {hasPin && <button type="button" className="text-sm font-semibold text-primary" onClick={() => setOpen(false)}>Close</button>}
           </div>

@@ -12,7 +12,7 @@ export default function RefundsPage() {
         <ul>
           <li>you cancel a package send before the rider has collected it;</li>
           <li>a shop can&apos;t take your order and cancels it;</li>
-          <li>a delivery is cancelled before the rider collects it, by you, the shop or Dehlivar;</li>
+          <li>a delivery is cancelled before the rider collects it, by you, the shop or Doorly;</li>
           <li>your payment went through after the order or send had already been cancelled.</li>
         </ul>
       </section>

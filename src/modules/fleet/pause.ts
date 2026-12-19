@@ -38,7 +38,7 @@ export async function setRiderPaused(actor: Actor, driverId: string, paused: boo
       template: action,
       sourceEventId: eventId,
       message: paused
-        ? { title: "Your rider account is paused", body: "You won't get new jobs for now. Your earnings are safe and you can still withdraw them. Call Dehlivar for details.", url: "/rider" }
+        ? { title: "Your rider account is paused", body: "You won't get new jobs for now. Your earnings are safe and you can still withdraw them. Call Doorly for details.", url: "/rider" }
         : { title: "You can ride again", body: "Your rider account is active again. Go online to get jobs.", url: "/rider" },
     });
   });

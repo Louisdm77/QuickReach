@@ -6,14 +6,14 @@ import { recordAudit } from "@/platform/events";
 import { NotFoundError, ValidationError } from "@/platform/errors";
 
 /**
- * What Dehlivar charges shops: a commission on the item money of each order
+ * What Doorly charges shops: a commission on the item money of each order
  * placed through the app (deliveries a business books for its own customers
  * have no commission). One rate for every shop, set by an admin, unless a shop
  * has its own rate (a commission agreement, kept with its history). The rate in
  * force when the customer is quoted is written into that quote, so changing it
  * never touches orders already placed.
  *
- * The other thing Dehlivar earns, the service fee per order, is part of each
+ * The other thing Doorly earns, the service fee per order, is part of each
  * city's prices (pricing: the "service_fee" rule).
  */
 const KEY = "fees.shop_commission";

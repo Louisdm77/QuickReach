@@ -66,7 +66,7 @@ export function PayoutPanel({
         </div>
 
         {!enabled ? (
-          <p className="rounded-xl bg-surface p-3 text-sm text-fg-muted">Bank withdrawals are not enabled yet. Your balance remains recorded safely in Dehlivar.</p>
+          <p className="rounded-xl bg-surface p-3 text-sm text-fg-muted">Bank withdrawals are not enabled yet. Your balance remains recorded safely in Doorly.</p>
         ) : (
           <div className="flex flex-col gap-3">
             {account ? (
@@ -122,7 +122,7 @@ export function PayoutPanel({
                   <span className={STATUS[w.status]?.[1] ?? "text-fg-muted"}>{STATUS[w.status]?.[0] ?? w.status}</span>
                   {w.branchName && <span className="text-fg-muted">Branch: {w.branchName}</span>}
                   {w.to && <span className="text-fg-muted">To {w.to}</span>}
-                  {w.note && <span className="text-fg-muted">Bank transfer by Dehlivar: {w.note}</span>}
+                  {w.note && <span className="text-fg-muted">Bank transfer by Doorly: {w.note}</span>}
                 </span>
                 <span className="font-bold tabular-nums">{format(fromDto(w.amount))}</span>
               </li>

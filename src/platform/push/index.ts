@@ -5,7 +5,7 @@ import { getSetting, putSettingOnce } from "../settings";
 /**
  * Phone notifications ("web push"): the browser on a phone or computer gives
  * us an address to post to, and its maker (Google, Apple, Mozilla) shows the
- * message even when Dehlivar is closed.
+ * message even when Doorly is closed.
  *
  * The app signs each message with its own key pair. The pair is made the
  * first time it's needed and kept in platform.settings, so nobody has to copy

@@ -24,7 +24,7 @@ export async function customerOrGate(next: string): Promise<{ actor: Actor; gate
     gate: (
       <Card className="flex flex-col gap-3">
         <h1 className="text-xl font-bold">Order from shops near you</h1>
-        <p className="text-fg-muted">Buy from businesses in your city and a Dehlivar rider brings it to your door. You pay online when you order.</p>
+        <p className="text-fg-muted">Buy from businesses in your city and a Doorly rider brings it to your door. You pay online when you order.</p>
         <ActionButton action={becomeCustomerAction} hidden={{}} label="Start shopping" pendingLabel="Setting up..." />
       </Card>
     ),

@@ -26,7 +26,7 @@ export default async function SignUpPage({ searchParams }: PageProps<"/sign-up">
             <h1 className="text-2xl font-bold">Create your account</h1>
             <p className="text-fg-muted">Continue with Google, or choose the type of account you want to create.</p>
           </div>
-          <AuthShell title="Continue to Dehlivar">
+          <AuthShell title="Continue to Doorly">
             <SocialButtons next="/home" dividerLabel="or choose your account type" />
           </AuthShell>
           <RoleCards hrefFor={(role) => `/sign-up?as=${role}`} customerHref="/sign-up?as=customer" />

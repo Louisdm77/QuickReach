@@ -3,7 +3,7 @@ import type { AccountRole } from "@/modules/identity/server";
 import { buttonClasses, Card } from "@/ui";
 
 const TEXT: Record<AccountRole, { what: string; home: "/ops" | "/home" | "/rider" | "/shop"; label: string }> = {
-  staff: { what: "a Dehlivar admin account", home: "/ops", label: "Go to admin" },
+  staff: { what: "a Doorly admin account", home: "/ops", label: "Go to admin" },
   business: { what: "a business account", home: "/home", label: "Go to your business" },
   rider: { what: "a rider account", home: "/rider", label: "Go to rider page" },
   customer: { what: "a shopping account", home: "/shop", label: "Go to the shop" },

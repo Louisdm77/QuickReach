@@ -198,7 +198,7 @@ export type SimplePriceSettings = {
   expressSurchargeMinor: bigint | null;
   largeSurchargeMinor: bigint | null;
   bulkySurchargeMinor: bigint | null;
-  /** Percentage of the delivery fee charged by Dehlivar (basis points; 500 = 5%). */
+  /** Percentage of the delivery fee charged by Doorly (basis points; 500 = 5%). */
   serviceFeeBps?: number | null;
   /** Legacy fixed fee, retained for old rule sets. */
   serviceFeeMinor?: bigint | null;

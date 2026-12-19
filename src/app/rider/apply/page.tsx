@@ -8,18 +8,18 @@ import { PageTitle } from "../../_components/app-shell";
 import { WrongAccount } from "../../_components/wrong-account";
 import { RiderApplyForm } from "../_components/apply-form";
 
-export const metadata: Metadata = { title: "Ride with Dehlivar" };
+export const metadata: Metadata = { title: "Ride with Doorly" };
 
 export default async function RiderApplyPage() {
   const session = await requireSession("/rider/apply");
   const role = await getAccountRole(db(), session.userId);
-  if (role && role !== "rider") return <WrongAccount role={role} wanted="ride with Dehlivar" />;
+  if (role && role !== "rider") return <WrongAccount role={role} wanted="ride with Doorly" />;
   const profile = await getMyRiderProfile(session.userId);
   if (profile && profile.status !== "rejected") redirect("/rider");
   const [cities, vehicleTypes] = await Promise.all([listCities(), enabledVehicleTypes()]);
   return (
     <>
-      <PageTitle back={{ href: "/start", label: "Back" }} sub="Apply here. We'll call you to check your ID and motorcycle papers, then you can start taking jobs.">Ride with Dehlivar</PageTitle>
+      <PageTitle back={{ href: "/start", label: "Back" }} sub="Apply here. We'll call you to check your ID and motorcycle papers, then you can start taking jobs.">Ride with Doorly</PageTitle>
       <RiderApplyForm cities={cities} vehicleTypes={vehicleTypes} />
     </>
   );

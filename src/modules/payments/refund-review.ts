@@ -215,7 +215,7 @@ export async function decidePostHandoffRefund(
   let refundStatus: "processing" | "requested" | "failed";
   let customerMessage: string;
   // Sent like every other refund: our own reference per attempt, and only a clear refusal counts as failed.
-  const outcome = await sendRefundToProvider(prepared.refundId!, requestId, `Dehlivar support review: ${prepared.merchantReason.slice(0, 80)}`);
+  const outcome = await sendRefundToProvider(prepared.refundId!, requestId, `Doorly support review: ${prepared.merchantReason.slice(0, 80)}`);
   if (outcome === "sent") {
     refundStatus = "processing";
     customerMessage = `We reviewed your order issue and approved a refund of ${format(money(prepared.amountMinor!, prepared.currency as CurrencyCode))}. The payment provider is processing it; we will update you when it is confirmed.`;
@@ -255,7 +255,7 @@ async function notifyRefundDecision(
     });
     await queuePush(tx, {
       userIds: [requesterUserId], template: "support.reply", sourceEventId: eventId,
-      message: { title: "Dehlivar support replied", body: body.length > 120 ? `${body.slice(0, 117)}...` : body, url: `/help/${ticketReference}` },
+      message: { title: "Doorly support replied", body: body.length > 120 ? `${body.slice(0, 117)}...` : body, url: `/help/${ticketReference}` },
     });
   });
 }

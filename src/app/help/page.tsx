@@ -11,7 +11,7 @@ import { NewTicketForm } from "./help-forms";
 
 const TOPICS = Object.entries(SUPPORT_TOPICS).map(([value, label]) => ({ value, label }));
 
-/** Help and support: ways to reach Dehlivar, a message form, and your conversations. */
+/** Help and support: ways to reach Doorly, a message form, and your conversations. */
 export default async function HelpPage({ searchParams }: Partial<PageProps<"/help">> = {}) {
   const session = await requireSession("/help");
   const start = startingValues(searchParams ? await searchParams : {});
@@ -27,7 +27,7 @@ export default async function HelpPage({ searchParams }: Partial<PageProps<"/hel
       <PageTitle sub="We're here to help with orders, deliveries, payments and your account.">Help and support</PageTitle>
 
       {ways.length > 0 && (
-        <section className="flex flex-col gap-2" aria-label="Contact Dehlivar">
+        <section className="flex flex-col gap-2" aria-label="Contact Doorly">
           <div className={`grid gap-2 ${ways.length === 3 ? "sm:grid-cols-3" : ways.length === 2 ? "sm:grid-cols-2" : ""}`}>
             {ways.map((w) => (
               <a key={w.label} href={w.href} className="flex items-center gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-4" {...(w.href.startsWith("https") ? { target: "_blank", rel: "noopener noreferrer" } : {})}>

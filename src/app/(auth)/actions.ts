@@ -106,8 +106,8 @@ export async function signInAction(_prev: FormState, form: FormData): Promise<Fo
     await supabase.auth.signOut({ scope: "local" });
     return {
       error: profile?.status === "suspended"
-        ? "Your Dehlivar account has been suspended. You cannot sign in while this suspension is active. Please contact Dehlivar support if you believe this is a mistake."
-        : "This account is not available. Please contact Dehlivar support.",
+        ? "Your Doorly account has been suspended. You cannot sign in while this suspension is active. Please contact Doorly support if you believe this is a mistake."
+        : "This account is not available. Please contact Doorly support.",
       values,
     };
   }
@@ -170,8 +170,8 @@ export async function startTotpEnrollmentAction(_prev: EnrollmentState): Promise
   const { data, error } = await supabase.auth.mfa.enroll({
     factorType: "totp",
     // Supabase requires a unique name per factor, so include the time.
-    friendlyName: `Dehlivar ${new Date().toISOString().slice(0, 16).replace("T", " ")}`,
-    issuer: "Dehlivar",
+    friendlyName: `Doorly ${new Date().toISOString().slice(0, 16).replace("T", " ")}`,
+    issuer: "Doorly",
   });
   if (error || !data) {
     log.warn({ operation: "mfa_enroll", code: error?.code }, "mfa enroll failed");

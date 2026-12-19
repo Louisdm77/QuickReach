@@ -6,7 +6,7 @@ import { type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money
 
 /**
  * The admin's money view: what came in, what went to riders and businesses,
- * what Dehlivar kept, fees and refunds, per day and in total. Figures come
+ * what Doorly kept, fees and refunds, per day and in total. Figures come
  * from deliveries (fees are earned when a delivery is completed), customers'
  * orders (item money is the business's once delivered) and from recorded
  * payments, refunds and payouts. All days are Lagos calendar days.
@@ -24,7 +24,7 @@ export type DayFigures = {
   paidToRiders: bigint;
   /** Item money from customers' orders delivered that day (the businesses', less the commission). */
   itemSales: bigint;
-  /** Dehlivar's commission on those item sales. */
+  /** Doorly's commission on those item sales. */
   commission: bigint;
   paidToBusinesses: bigint;
 };
@@ -39,7 +39,7 @@ export type MoneyReport = {
   to: string;
   owedToRiders: MoneyDto;
   owedToBusinesses: MoneyDto;
-  /** Paid by customers for orders not delivered yet: not Dehlivar's, not the business's yet. */
+  /** Paid by customers for orders not delivered yet: not Doorly's, not the business's yet. */
   heldForOrders: MoneyDto;
   refundsPending: MoneyDto;
   payouts: { at: Date; to: string; kind: "rider" | "business"; amount: MoneyDto; note: string | null; recordedBy: string | null }[];
@@ -181,7 +181,7 @@ export async function getMoneyReport(actor: Actor, range: ReportRange = 31): Pro
     delivered: r.delivered,
     fees: r.fees,
     riderPay: r.rider_pay,
-    // What Dehlivar keeps: delivery and service fees less riders' pay, plus commission on shop sales.
+    // What Doorly keeps: delivery and service fees less riders' pay, plus commission on shop sales.
     kept: r.fees - r.rider_pay + r.commission,
     collectedOnline: r.collected,
     paymentFees: r.pay_fees,

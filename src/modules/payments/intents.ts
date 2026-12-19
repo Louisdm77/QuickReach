@@ -16,7 +16,7 @@ const DELIVERY_REVENUE: AccountKey = { ownerType: "platform", ownerId: null, pur
 const PAYMENT_FEES: AccountKey = { ownerType: "platform", ownerId: null, purpose: "payment_fees", kind: "expense" };
 /** Customers' money for items, held until the order is delivered. */
 const ORDERS_HELD: AccountKey = { ownerType: "platform", ownerId: null, purpose: "customer_orders_held", kind: "liability" };
-/** Dehlivar's commission on shop sales, earned when the order is delivered. */
+/** Doorly's commission on shop sales, earned when the order is delivered. */
 const COMMISSION_REVENUE: AccountKey = { ownerType: "platform", ownerId: null, purpose: "shop_commission", kind: "revenue" };
 const PLATFORM_REFUND_EXPENSE: AccountKey = { ownerType: "platform", ownerId: null, purpose: "refund_expense", kind: "expense" };
 /** A second payment for something already paid (two checkout pages paid), held until Paystack returns it. */
@@ -81,7 +81,7 @@ async function orderSplit(tx: Tx, orderId: string): Promise<{ items: bigint; del
 }
 
 /**
- * Dehlivar's commission on an order's items, at the rate written into the
+ * Doorly's commission on an order's items, at the rate written into the
  * order's quote when the customer was shown the price (none for orders quoted
  * before commission existed). Rounded half up to a whole kobo.
  */
@@ -97,7 +97,7 @@ export async function orderCommission(tx: Tx, orderId: string): Promise<{ items:
 
 /**
  * The order has been delivered: the item money now belongs to the business,
- * less Dehlivar's commission. Safe to call twice.
+ * less Doorly's commission. Safe to call twice.
  */
 export async function recordOrderFulfilled(tx: Tx, input: { orderId: string; organizationId: string; currency: string }): Promise<void> {
   const { items, commission } = await orderCommission(tx, input.orderId);
