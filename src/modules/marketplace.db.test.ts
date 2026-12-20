@@ -747,6 +747,38 @@ describe.skipIf(!url)("marketplace orders (database)", () => {
     await expect(payments.listCompletedRefunds(customer)).rejects.toThrow();
   });
 
+  it("lets staff cancel and refund an accepted order before handover, once, with a reason and fresh MFA", async () => {
+    const preparing = await placePaid(customer, 1);
+    const waiting = await placePaid(customer, 1);
+    await orders.acceptOrder(branchOperator, orgId, preparing.reference, 10, "req");
+    const before = paystack.refunds;
+    // Not allowed: no reason, stale MFA, the shop's own owner, an agent without refund permission, an order not yet accepted.
+    await expect(orders.cancelAcceptedOrderAsAdmin(admin, preparing.reference, " ", "req")).rejects.toThrow(/reason/);
+    await expect(orders.cancelAcceptedOrderAsAdmin({ ...admin, mfaVerifiedAt: new Date(Date.now() - 60 * 60_000) }, preparing.reference, "Shop unreachable", "req")).rejects.toThrow(/authenticator/);
+    await expect(orders.cancelAcceptedOrderAsAdmin({ ...owner, mfaVerifiedAt: new Date() }, preparing.reference, "Shop unreachable", "req")).rejects.toThrow();
+    await expect(orders.cancelAcceptedOrderAsAdmin({ ...admin, platformRoles: [{ role: "ops_agent", cityIds: null }] }, preparing.reference, "Shop unreachable", "req")).rejects.toThrow();
+    await expect(orders.cancelAcceptedOrderAsAdmin(admin, waiting.reference, "Shop unreachable", "req")).rejects.toThrow(/hasn't accepted/);
+    expect(paystack.refunds).toBe(before);
+
+    expect(await orders.cancelAcceptedOrderAsAdmin(admin, preparing.reference, "Item no longer available", "req_cancel_accepted")).toBe("cancelled");
+    expect(paystack.refunds).toBe(before + 1);
+    expect(await orders.cancelAcceptedOrderAsAdmin(admin, preparing.reference, "Item no longer available", "req_cancel_accepted_again")).toBe("already_cancelled");
+    expect(paystack.refunds).toBe(before + 1);
+    const view = await orders.getMyOrder(customer, preparing.reference);
+    expect(view.stage).toBe("cancelled");
+    expect(view.refund).toBe("pending");
+    const [audit] = await sql<{ actor_id: string; reason: string }[]>`
+      select l.actor_id, l.reason from platform.audit_log l join commerce.orders o on o.id = l.resource_id
+      where l.action = 'order.cancelled_by_admin' and o.reference = ${preparing.reference}`;
+    expect(audit).toMatchObject({ actor_id: admin.userId, reason: "Item no longer available" });
+    const [refund] = await sql<{ requested_by: string; status: string; amount: bigint; total: bigint }[]>`
+      select r.requested_by, r.status, r.amount_minor as amount, i.amount_minor as total from finance.refunds r
+      join finance.payment_intents i on i.id = r.payment_intent_id join commerce.orders o on o.id = i.order_id
+      where o.reference = ${preparing.reference}`;
+    expect(refund).toMatchObject({ requested_by: admin.userId, status: "processing" });
+    expect(refund!.amount).toBe(refund!.total); // in full
+  });
+
   it("lets staff find any order or delivery and see everything about it, within their cities and permissions", async () => {
     const ops = await import("@/modules/operations/server");
     const orderRef = await deliverPaidOrder();

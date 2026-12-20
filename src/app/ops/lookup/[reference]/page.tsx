@@ -14,7 +14,8 @@ import {
 import { format, fromDto, type MoneyDto } from "@/platform/money";
 import { formatPhoneNational } from "@/platform/phone";
 import { Alert, Card } from "@/ui";
-import { readChatAction } from "./actions";
+import { cancelAcceptedOrderAction, readChatAction } from "./actions";
+import { CancelAcceptedOrderForm } from "./cancel-accepted";
 import { DeliveryChat } from "./chat";
 
 export const metadata: Metadata = { title: "Details" };
@@ -68,6 +69,7 @@ function OrderView({ o }: { o: OpsOrderDetail }) {
         </p>
       </div>
       {o.cancelReason && <Alert tone="info">Cancelled: {o.cancelReason}</Alert>}
+      <StaffCancel o={o} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <h2 className="mb-2 font-semibold">Customer</h2>
@@ -119,6 +121,37 @@ function OrderView({ o }: { o: OpsOrderDetail }) {
       <Timeline items={o.timeline} />
     </>
   );
+}
+
+const BEFORE_PICKUP = ["pending", "searching_for_driver", "assigned", "at_pickup"];
+
+/** Accepted but not yet handed over: staff can cancel and refund in full (needs refund permission and a fresh authenticator code). */
+function StaffCancel({ o }: { o: OpsOrderDetail }) {
+  const paid = o.payments.some((p) => p.status === "successful");
+  if (!paid) return null;
+  if (o.status === "confirmed" || o.status === "preparing" || (o.status === "ready" && o.method === "pickup")) {
+    return (
+      <Card>
+        <h2 className="mb-1 font-semibold">Cancel and refund</h2>
+        <p className="mb-3 text-sm text-fg-muted">
+          The shop has accepted this order but not handed it over. Cancelling refunds the customer in full and tells the shop to stop. Needs refund permission and a fresh authenticator code.
+        </p>
+        <CancelAcceptedOrderForm action={cancelAcceptedOrderAction.bind(null, o.reference)} />
+      </Card>
+    );
+  }
+  if (o.status === "ready" && o.delivery && BEFORE_PICKUP.includes(o.delivery.status)) {
+    return (
+      <Alert tone="info">
+        A rider hasn&apos;t collected this order yet. To cancel and refund it in full, cancel its delivery{" "}
+        <Link className="font-mono font-semibold text-primary" href={`/ops/lookup/${o.delivery.reference}`}>
+          {o.delivery.reference}
+        </Link>{" "}
+        from the Deliveries page.
+      </Alert>
+    );
+  }
+  return null;
 }
 
 function DeliveryView({ d }: { d: OpsDeliveryDetail }) {

@@ -817,6 +817,67 @@ export async function cancelOverdueOrderAsAdmin(actor: Actor, reference: string,
   return result.outcome;
 }
 
+/**
+ * Staff cancel a paid order the shop has accepted but not yet handed over (being
+ * prepared, or ready for the customer to collect) and refund the customer in
+ * full, for example when the shop can't be reached. The same stages a shop may
+ * cancel itself; once a rider is involved, staff cancel the delivery instead,
+ * which refunds the order. Platform staff only, with orders.cancel and
+ * refunds.create (fresh MFA) for the order's city.
+ */
+export async function cancelAcceptedOrderAsAdmin(actor: Actor, reference: string, reason: string, requestId: string): Promise<"cancelled" | "already_cancelled"> {
+  const why = reason.trim();
+  if (why.length < 3 || why.length > 300) throw ValidationError("order.reason_required", "Give a short reason (3 to 300 characters).", [{ field: "reason", issue: "Required." }]);
+  const [found] = await db()<{ city_id: string }[]>`
+    select b.city_id from commerce.orders o join org.vendor_branches b on b.id = o.branch_id
+    where o.reference = ${reference} and o.channel = 'marketplace'`;
+  if (!found) throw NotFoundError("order");
+  // Platform staff only: no organizationId, so a shop's own owner can't use this.
+  authorize(actor, "orders.cancel", { cityId: found.city_id });
+  authorize(actor, "refunds.create", { cityId: found.city_id });
+  const result = await withTransaction({ actorId: actor.userId, actorType: "user", requestId }, async (tx) => {
+    const [o] = await tx<{ id: string; organization_id: string; slug: string; status: string; fulfillment_method: string }[]>`
+      select o.id, o.organization_id, org.slug::text as slug, o.status, o.fulfillment_method
+      from commerce.orders o join org.organizations org on org.id = o.organization_id
+      where o.reference = ${reference} and o.channel = 'marketplace'
+      for update of o`;
+    if (!o) throw NotFoundError("order");
+    if (o.status === "cancelled") return { refund: null, outcome: "already_cancelled" as const };
+    if (o.status === "pending") throw ConflictError("order.not_accepted_yet", "The shop hasn't accepted this order yet. Use the overdue cancel on the Orders page once its 15 minutes are up.");
+    const readyPickup = o.status === "ready" && o.fulfillment_method === "pickup";
+    if (!["confirmed", "preparing"].includes(o.status) && !readyPickup) {
+      throw ConflictError("order.cannot_cancel_after_handoff", o.status === "ready"
+        ? "A delivery has been booked for this order. Cancel the delivery from its page instead: that refunds the order in full."
+        : "This order has gone too far to cancel. Use a support refund review instead.");
+    }
+    const [paid] = await tx<{ yes: boolean }[]>`select true as yes from finance.payment_intents where order_id = ${o.id} and status = 'successful'`;
+    if (!paid) throw ConflictError("order.not_paid", "This order has no successful payment to refund.");
+    const note = `Cancelled by Doorly staff: ${why}`;
+    await moveOrder(tx, o.id, "cancel", "cancelled", note);
+    await tx`update commerce.orders set cancel_reason = ${note} where id = ${o.id}`;
+    await tx`update commerce.order_cancellation_requests set status = 'approved', business_reason = ${note}, decided_by = ${actor.userId}, decided_at = now() where order_id = ${o.id} and status = 'pending_business'`;
+    await moveFulfillment(tx, o.id, "cancel", "cancelled");
+    await cancelOpenIntents(tx, null, o.id);
+    await recordAudit(tx, { actorId: actor.userId, organizationId: o.organization_id, action: "order.cancelled_by_admin", resourceType: "order", resourceId: o.id, reason: why, before: { status: o.status }, after: { status: "cancelled", refund: "full" } });
+    const eventId = await emitEvent(tx, { type: "order.cancelled", aggregateType: "order", aggregateId: o.id, organizationId: o.organization_id, payload: { reference, by: "admin" } });
+    await pushToShopper(tx, o.id, eventId, "order.cancelled", () => ({
+      title: `Order ${reference} cancelled`,
+      body: `Doorly cancelled your order: ${why}. Your money is being refunded in full.`,
+    }));
+    await queuePush(tx, {
+      userIds: await businessUserIds(tx, o.organization_id),
+      organizationId: o.organization_id,
+      template: "order.cancelled_by_admin_shop",
+      sourceEventId: eventId,
+      message: { title: `Order ${reference} was cancelled by Doorly`, body: `Reason: ${why}. The customer is being refunded, so please don't prepare it.`, url: `/business/${o.slug}/orders` },
+    });
+    const refund = await requestFullRefund(tx, { orderId: o.id, requestedBy: actor.userId, reason: note });
+    return { refund, outcome: "cancelled" as const };
+  });
+  await sendRefundAfterCancel(result.refund, requestId);
+  return result.outcome;
+}
+
 /** The business can't do the order: cancel it and refund the customer in full. */
 export async function rejectOrder(actor: Actor, organizationId: string, reference: string, reason: string, requestId: string): Promise<void> {
   const why = reason.trim();

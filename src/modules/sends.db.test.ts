@@ -465,6 +465,75 @@ describe.skipIf(!url)("sending a package (database)", () => {
     expect(await notices("refund.completed", refused.reference)).toHaveLength(0);
   });
 
+  it("lets staff refund a collected send after review, charging the rider once Paystack confirms", async () => {
+    const support = await import("@/modules/support/server");
+    const fleet = await import("@/modules/fleet/server");
+    const quote = await logistics.quotePersonalDelivery(sender, send(), "req");
+    const { reference } = await logistics.createPersonalDelivery(sender, quote.quoteId, send(), "req");
+    const intent = await pay(reference);
+    const detail = await logistics.getMySend(sender, reference);
+
+    // Before pickup: no review (the delivery is cancelled instead).
+    const early = await support.openTicket(sender.userId, { topic: "delivery_issue", message: "Where is my rider?", reference }, "req");
+    expect((await payments.getSendRefundContext(admin, early.reference))?.eligible).toBe(false);
+    await expect(payments.decideSendRefund(admin, early.reference, { decision: "approve", amount: "500", costBearer: "platform", reason: "Too early" }, "req")).rejects.toThrow(/hasn't collected/);
+
+    const riderUser = crypto.randomUUID();
+    await sql`insert into auth.users (id, email, email_confirmed_at) values (${riderUser}, ${`rrider-${riderUser.slice(0, 8)}@example.com`}, now())`;
+    await fleet.applyAsRider(riderUser, { phone: `+23483${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`, cityId: ibadanId, vehicleType: "motorcycle", plateNumber: `RR${riderUser.slice(0, 6).toUpperCase()}`, make: null, model: null, color: "Green" }, "req");
+    const [driver] = await sql<{ id: string }[]>`select id from fleet.drivers where user_id = ${riderUser}`;
+    await sql`update fleet.drivers set profile_photo_path = ${driver!.id + "/profile-fixture.jpg"} where id = ${driver!.id}`;
+    await fleet.reviewRider(admin, driver!.id, { decision: "approve", note: null, checkedInPerson: true }, "req");
+    const rider: Actor = { userId: riderUser, platformRoles: [], memberships: [], driverId: driver!.id, customerId: null, mfaVerifiedAt: null };
+    await logistics.setRiderOnline(rider, true, "req");
+    await logistics.acceptJob(rider, reference, "req");
+    await logistics.arriveAtPickup(rider, reference, "req");
+    await logistics.confirmPickup(rider, reference, detail.pickupCode!, "req");
+    await logistics.confirmDropoff(rider, reference, detail.dropoffCode!, "req");
+    await logistics.setRiderOnline(rider, false, "req");
+
+    const owed = async () => {
+      const [row] = await sql<{ balance: bigint }[]>`
+        select b.balance_minor as balance from finance.account_balances b join finance.ledger_accounts a on a.id = b.account_id
+        where a.owner_type = 'driver' and a.owner_id = ${driver!.id} and a.purpose = 'earnings_payable'`;
+      return -(row?.balance ?? 0n);
+    };
+    const earned = await owed();
+    expect(earned).toBeGreaterThan(0n);
+
+    const ticket = await support.openTicket(sender.userId, { topic: "delivery_issue", message: "The charger arrived broken.", reference }, "req");
+    const context = await payments.getSendRefundContext(admin, ticket.reference);
+    expect(context).toMatchObject({ eligible: true, canReview: true, deliveryStatus: "delivered", riderOwedMinor: earned.toString() });
+    expect(await payments.getPostHandoffRefundContext(admin, ticket.reference)).toBeNull(); // not a shop order
+    // Needs refund permission with fresh MFA, a reason, and no more than was paid.
+    await expect(payments.decideSendRefund({ ...admin, platformRoles: [{ role: "ops_agent", cityIds: null }] }, ticket.reference, { decision: "approve", amount: "500", costBearer: "rider", reason: "Broken item" }, "req")).rejects.toThrow();
+    await expect(payments.decideSendRefund({ ...admin, mfaVerifiedAt: new Date(Date.now() - 60 * 60_000) }, ticket.reference, { decision: "approve", amount: "500", costBearer: "rider", reason: "Broken item" }, "req")).rejects.toThrow(/authenticator/);
+    await expect(payments.decideSendRefund(admin, ticket.reference, { decision: "approve", amount: "500", costBearer: "rider", reason: " " }, "req")).rejects.toThrow(/reason/);
+    await expect(payments.decideSendRefund(admin, ticket.reference, { decision: "approve", amount: String(Number(intent.amount) / 100 + 1), costBearer: "rider", reason: "Broken item" }, "req")).rejects.toThrow(/exceeds/);
+
+    const before = paystackRefundsFor(intent.ref).length;
+    expect(await payments.decideSendRefund(admin, ticket.reference, { decision: "approve", amount: "500", costBearer: "rider", reason: "Rider dropped the package" }, "req_send_review"))
+      .toEqual({ decision: "approved", refundStatus: "processing" });
+    expect(paystackRefundsFor(intent.ref)).toHaveLength(before + 1);
+    await expect(payments.decideSendRefund(admin, ticket.reference, { decision: "approve", amount: "500", costBearer: "rider", reason: "Again" }, "req")).rejects.toThrow(/already/);
+    expect(await owed()).toBe(earned); // nothing taken until Paystack confirms
+
+    const id = paystackRefundsFor(intent.ref)[0]!.id;
+    const done = JSON.stringify({ event: "refund.processed", data: { id, transaction_reference: intent.ref, amount: 50_000 } });
+    expect((await logistics.handlePaystackWebhook(done, sign(done), "req")).status).toBe(200);
+    expect((await logistics.handlePaystackWebhook(done, sign(done), "req")).status).toBe(200); // a repeat changes nothing
+    expect(await owed()).toBe(earned - 50_000n);
+    const [refund] = await sql<{ status: string; cost_bearer: string; driver_id: string }[]>`
+      select r.status, r.cost_bearer, r.driver_id from finance.refunds r where r.payment_intent_id = (select id from finance.payment_intents where provider_reference = ${intent.ref})`;
+    expect(refund).toMatchObject({ status: "succeeded", cost_bearer: "rider", driver_id: driver!.id });
+    const [journal] = await sql<{ n: number }[]>`select count(*)::int as n from finance.ledger_journals where kind = 'post_handoff_rider_refund' and reference_id in (select id from finance.refunds where driver_id = ${driver!.id})`;
+    expect(journal!.n).toBe(1);
+    const decided = await payments.getSendRefundContext(admin, ticket.reference);
+    expect(decided?.decision).toMatchObject({ status: "approved", costBearer: "rider", refundStatus: "succeeded" });
+    const [audit] = await sql<{ n: number }[]>`select count(*)::int as n from platform.audit_log where action = 'refund.send_review_approved' and actor_id = ${admin.userId}`;
+    expect(audit!.n).toBeGreaterThanOrEqual(1);
+  });
+
   it("lets staff hide an abusive rider review (with a reason) so it stops counting, and restore it", async () => {
     const reviews = await import("@/modules/reviews/server");
     const [row] = await sql<{ id: string; driver_id: string; user_id: string }[]>`
