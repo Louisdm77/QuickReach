@@ -16,10 +16,12 @@ export default async function PublicRiderPage({ params, searchParams }: PageProp
   const requestedReturn = typeof query.from === "string" ? query.from : "";
   // Only our own delivery pages: a personal send, a tracking link, or a business's delivery.
   const SAFE_RETURNS = [/^\/send\/[A-Za-z0-9_-]+$/, /^\/t\/[A-Za-z0-9_-]+$/, /^\/business\/[a-z0-9-]+\/deliveries\/[A-Za-z0-9_-]+$/];
-  const backHref = SAFE_RETURNS.some((r) => r.test(requestedReturn)) ? requestedReturn : "/send";
+  const fromDelivery = SAFE_RETURNS.some((r) => r.test(requestedReturn));
+  const backHref = fromDelivery ? requestedReturn : "/home";
+  const backLabel = fromDelivery ? "Back to delivery" : "Back to home";
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
-      <Link href={backHref as Route} className="text-sm font-semibold text-primary hover:underline">← Back to delivery</Link>
+      <Link href={backHref as Route} className="text-sm font-semibold text-primary hover:underline">← {backLabel}</Link>
       <Card className="flex flex-col items-center gap-3 py-7 text-center">
         {rider.photoUrl ? (
           <Image src={rider.photoUrl} alt={rider.name} width={112} height={112} unoptimized className="h-28 w-28 rounded-full object-cover" />
@@ -69,7 +71,7 @@ export default async function PublicRiderPage({ params, searchParams }: PageProp
           </div>
         )}
       </section>
-      <Link href={backHref as Route} className={buttonClasses("primary", true)}>Back to delivery</Link>
+      <Link href={backHref as Route} className={buttonClasses("primary", true)}>{backLabel}</Link>
     </div>
   );
 }
