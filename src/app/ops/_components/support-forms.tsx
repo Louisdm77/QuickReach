@@ -55,20 +55,25 @@ export function RefundReviewForm({
   currency,
   remaining,
   branchName,
+  bearers,
+  note = "A decision does not change the order status.",
 }: {
   action: Action;
   currency: string;
   remaining: string;
   branchName: string;
+  /** Who may bear the refund. Defaults to the branch (business) or Doorly, for shop orders. */
+  bearers?: { value: string; label: string }[];
+  note?: string;
 }) {
+  const options = bearers ?? [{ value: "business", label: `${branchName} (business)` }, { value: "platform", label: "Doorly" }];
   const [state, formAction] = useActionState(action, {} as FormState);
   return (
     <form action={formAction} className="flex flex-col gap-3" noValidate>
       {state.error && <Alert tone="danger">{state.error}</Alert>}
       {state.ok && <Alert tone="success">{state.message ?? "Decision saved."}</Alert>}
       <p className="text-sm text-fg-muted">
-        Maximum remaining refundable amount: <strong>{remaining}</strong>.
-        A decision does not change the order status.
+        Maximum remaining refundable amount: <strong>{remaining}</strong>. {note}
       </p>
       <label className="flex flex-col gap-1 text-sm font-semibold">
         Decision
@@ -83,9 +88,12 @@ export function RefundReviewForm({
       </label>
       <label className="flex flex-col gap-1 text-sm font-semibold">
         Who bears the approved refund?
-        <select name="costBearer" defaultValue="business" className="rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2">
-          <option value="business">{branchName} (business)</option>
-          <option value="platform">Doorly</option>
+        <select name="costBearer" defaultValue={options[0]!.value} className="rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2">
+          {options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
         </select>
       </label>
       <label className="flex flex-col gap-1 text-sm font-semibold">

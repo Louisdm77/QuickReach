@@ -4,7 +4,7 @@ import { type Actor, authorize } from "@/modules/access";
 import { db, type Tx } from "@/platform/db";
 import { ConflictError, NotFoundError } from "@/platform/errors";
 import { applyBasisPoints, type CurrencyCode, money, type MoneyDto, toDto } from "@/platform/money";
-import { PAYSTACK_CLEARING, type AccountKey, postJournal } from "./ledger";
+import { PAYSTACK_CLEARING, type AccountKey, postJournal, riderEarningsAccount } from "./ledger";
 import { notifyRefundOutcome } from "./refund-notify";
 
 /**
@@ -541,8 +541,8 @@ export async function recordRefundProcessed(tx: Tx, input: { reference: string; 
     await notifyRefundOutcome(tx, duplicate.id, "succeeded");
     return;
   }
-  const [refund] = await tx<{ id: string; status: string; amount_minor: bigint; review_id: string | null; cost_bearer: string | null; branch_id: string | null }[]>`
-    select id, status, amount_minor, review_id, cost_bearer, branch_id from finance.refunds
+  const [refund] = await tx<{ id: string; status: string; amount_minor: bigint; review_id: string | null; cost_bearer: string | null; branch_id: string | null; driver_id: string | null }[]>`
+    select id, status, amount_minor, review_id, cost_bearer, branch_id, driver_id from finance.refunds
     where payment_intent_id = ${intent.id} and status in ('requested', 'processing')
       and (review_id is null or provider_refund_id = ${input.providerRefundId} or provider_refund_id is null)
     order by (provider_refund_id = ${input.providerRefundId}) desc nulls last, created_at limit 1 for update`;
@@ -570,7 +570,17 @@ export async function recordRefundProcessed(tx: Tx, input: { reference: string; 
           { account: PAYSTACK_CLEARING, amount: money(-refund.amount_minor, c) },
         ],
       });
-    } else if (refund.cost_bearer === "platform" && refund.branch_id === null) {
+    } else if (refund.cost_bearer === "rider" && refund.driver_id && refund.branch_id === null) {
+      // The rider bears it: taken from what Doorly owes them (it may leave them owing Doorly).
+      await postJournal(tx, {
+        kind: "post_handoff_rider_refund", referenceType: "refund", referenceId: refund.id,
+        idempotencyKey: `post_handoff_refund:${refund.id}`,
+        entries: [
+          { account: riderEarningsAccount(refund.driver_id), amount: money(refund.amount_minor, c) },
+          { account: PAYSTACK_CLEARING, amount: money(-refund.amount_minor, c) },
+        ],
+      });
+    } else if (refund.cost_bearer === "platform" && refund.branch_id === null && refund.driver_id === null) {
       await postJournal(tx, {
         kind: "post_handoff_platform_refund", referenceType: "refund", referenceId: refund.id,
         idempotencyKey: `post_handoff_refund:${refund.id}`,
