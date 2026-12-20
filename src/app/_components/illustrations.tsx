@@ -7,7 +7,7 @@ type Props = { className?: string };
 /** The dispatch bike from the Doorly logo, with its delivery box. Body in the current text colour. */
 export function RiderWithParcel({ className = "h-16 w-24" }: Props) {
   return (
-    <svg viewBox="6 22 100 84" className={className} aria-hidden>
+    <svg viewBox="6 22 104 86" className={className} aria-hidden>
       <rect x="12" y="28" width="38" height="32" rx="7" className="fill-primary" />
       <path d="M25 60 V49 a6 6 0 0 1 12 0 V60 Z" className="fill-accent" />
       <path d="M16 71 Q16 62 27 62 H56 Q63 62 65 69 L68 78 H23 Q16 78 16 71 Z" fill="currentColor" />
