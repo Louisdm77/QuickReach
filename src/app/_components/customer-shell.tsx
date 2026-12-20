@@ -8,7 +8,7 @@ export async function CustomerShell({ children }: { children: React.ReactNode })
   const actor = await getActor();
   const [tabs, help] = await Promise.all([customerTabs(actor), helpCount(actor?.userId)]);
   return (
-    <AppShell area="Shop" homeHref="/shop" tabs={tabs} helpCount={help}>
+    <AppShell area="Customer" homeHref="/shop" tabs={tabs} helpCount={help}>
       {children}
     </AppShell>
   );

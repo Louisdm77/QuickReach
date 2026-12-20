@@ -6,13 +6,13 @@ import { ResumeRefresh } from "./resume-refresh";
 
 export { Logo } from "@/ui";
 
-export type Area = "Admin" | "Business" | "Rider" | "Shop";
+export type Area = "Admin" | "Business" | "Rider" | "Customer";
 
 const AREA_STYLE: Record<Area, string> = {
   Admin: "bg-fg text-white",
   Business: "bg-white text-primary",
   Rider: "bg-accent text-accent-fg",
-  Shop: "bg-accent text-accent-fg",
+  Customer: "bg-accent text-accent-fg",
 };
 
 /** Areas with up to this many tabs get the phone tab bar at the bottom. */
