@@ -5,5 +5,5 @@ export const AREA: Record<"staff" | "business" | "rider" | "customer", { area: A
   staff: { area: "Admin", home: "/ops", label: "Back to admin", kind: "Doorly admin" },
   business: { area: "Business", home: "/home", label: "Back to your business", kind: "Business" },
   rider: { area: "Rider", home: "/rider", label: "Back to rider page", kind: "Rider" },
-  customer: { area: "Shop", home: "/shop", label: "Back to the shop", kind: "Customer" },
+  customer: { area: "Customer", home: "/shop", label: "Back to home", kind: "Customer" },
 };
