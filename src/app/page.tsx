@@ -62,7 +62,14 @@ export default async function LandingPage() {
           ))}
         </section>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Link href="/sign-up?as=customer" className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-5">
+            <span className="flex flex-col">
+              <span className="font-bold">Need something delivered?</span>
+              <span className="text-sm text-fg-muted">Send packages and order from shops near you.</span>
+            </span>
+            <span className="font-bold text-primary">Join →</span>
+          </Link>
           <Link href="/sign-up?as=business" className="flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-bg p-5">
             <span className="flex flex-col">
               <span className="font-bold">Have a business?</span>

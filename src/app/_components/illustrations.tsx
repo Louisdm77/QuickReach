@@ -4,17 +4,16 @@
  */
 type Props = { className?: string };
 
-/** A rider on a motorcycle carrying a parcel. */
+/** The dispatch bike from the Doorly logo, with its delivery box. Body in the current text colour. */
 export function RiderWithParcel({ className = "h-16 w-24" }: Props) {
   return (
-    <svg viewBox="0 0 92 64" className={`fill-none stroke-current ${className}`} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <circle cx="18" cy="50" r="10" />
-      <circle cx="72" cy="50" r="10" />
-      <path d="M18 50h14l10-18h18l12 18" />
-      <path d="M42 32l-6-12h-9" />
-      <rect x="48" y="10" width="22" height="18" rx="3" className="fill-bg" />
-      <path d="M48 18h22M59 10v18" />
-      <path d="M2 30h10M4 38h8" />
+    <svg viewBox="6 22 104 86" className={className} aria-hidden>
+      <rect x="12" y="28" width="38" height="32" rx="7" className="fill-primary" />
+      <path d="M25 60 V49 a6 6 0 0 1 12 0 V60 Z" className="fill-accent" />
+      <path d="M16 71 Q16 62 27 62 H56 Q63 62 65 69 L68 78 H23 Q16 78 16 71 Z" fill="currentColor" />
+      <path d="M63 78 L87 67 M93 90 L81 38 M72 38 H90" stroke="currentColor" strokeWidth="8" strokeLinecap="round" fill="none" />
+      <circle cx="30" cy="91" r="12" className="fill-bg" stroke="currentColor" strokeWidth="8" />
+      <circle cx="93" cy="91" r="12" className="fill-bg" stroke="currentColor" strokeWidth="8" />
     </svg>
   );
 }

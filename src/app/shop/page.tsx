@@ -145,7 +145,7 @@ export default async function ShopsPage({ searchParams }: PageProps<"/shop">) {
       </section>
 
       <Link href="/send/new" className="flex items-center gap-3 rounded-2xl border border-border bg-bg p-4">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-fg"><RiderWithParcel /></span>
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-fg"><RiderWithParcel className="h-8 w-8" /></span>
         <span className="min-w-0 flex-1"><strong className="block text-sm">Need to send a package?</strong><span className="text-xs text-fg-muted">Send something to someone nearby.</span></span>
         <span className="text-lg font-bold text-primary" aria-hidden>→</span>
       </Link>
