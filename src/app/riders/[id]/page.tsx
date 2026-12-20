@@ -14,8 +14,9 @@ export default async function PublicRiderPage({ params, searchParams }: PageProp
   const rider = await getPublicRiderProfile(id);
   if (!rider) notFound();
   const requestedReturn = typeof query.from === "string" ? query.from : "";
-  const returnPath = requestedReturn.startsWith("/send/") ? requestedReturn.slice(6) : requestedReturn.startsWith("/t/") ? requestedReturn.slice(3) : "";
-  const backHref = /^[A-Za-z0-9_-]+$/.test(returnPath) && (requestedReturn.startsWith("/send/") || requestedReturn.startsWith("/t/")) ? requestedReturn : "/send";
+  // Only our own delivery pages: a personal send, a tracking link, or a business's delivery.
+  const SAFE_RETURNS = [/^\/send\/[A-Za-z0-9_-]+$/, /^\/t\/[A-Za-z0-9_-]+$/, /^\/business\/[a-z0-9-]+\/deliveries\/[A-Za-z0-9_-]+$/];
+  const backHref = SAFE_RETURNS.some((r) => r.test(requestedReturn)) ? requestedReturn : "/send";
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
       <Link href={backHref as Route} className="text-sm font-semibold text-primary hover:underline">← Back to delivery</Link>
