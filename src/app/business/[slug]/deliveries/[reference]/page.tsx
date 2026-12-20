@@ -150,6 +150,7 @@ export default async function DeliveryPage({ params, searchParams }: PageProps<"
           minutes={REQUEST_RIDER_MINUTES}
           chooseAt={choice.chooseAt}
           canChoose={choice.canChoose}
+          returnTo={`/business/${business.slug}/deliveries/${d.reference}`}
         />
       )}
 

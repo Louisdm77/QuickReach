@@ -22,6 +22,7 @@ export function RiderPicker({
   minutes,
   chooseAt,
   canChoose,
+  returnTo,
 }: {
   riders: AvailableRider[];
   request: RiderRequest;
@@ -31,7 +32,10 @@ export function RiderPicker({
   /** The automatic search goes first: the list opens at this time. */
   chooseAt: Date;
   canChoose: boolean;
+  /** Where "Back to delivery" on a rider's profile returns to. Defaults to the personal send page. */
+  returnTo?: string;
 }) {
+  const back = encodeURIComponent(returnTo ?? `/send/${reference}`);
   if (request?.state === "waiting") {
     return (
       <div className="flex flex-col gap-1 rounded-[var(--radius-lg)] border-2 border-accent bg-bg p-4 text-sm">
@@ -77,7 +81,7 @@ export function RiderPicker({
                 <Image src={r.photoUrl} alt={r.firstName} width={48} height={48} unoptimized className="h-12 w-12 shrink-0 rounded-full object-cover" />
                 <span className="flex min-w-0 flex-col">
                 <span className="flex flex-wrap items-center gap-2 font-bold">
-                  <Link href={`/riders/${r.driverId}?from=${encodeURIComponent(`/send/${reference}`)}`} className="text-primary underline-offset-2 hover:underline focus-visible:underline">
+                  <Link href={`/riders/${r.driverId}?from=${back}`} className="text-primary underline-offset-2 hover:underline focus-visible:underline">
                     {r.firstName}
                   </Link>
                   <RatingBadge average={r.ratingAverage} count={r.ratingCount} />
@@ -86,7 +90,7 @@ export function RiderPicker({
                   {r.vehicle} · {r.deliveries} {r.deliveries === 1 ? "delivery" : "deliveries"} done
                   {r.distanceKm !== null ? ` · ${r.distanceKm} km away` : ""}
                 </span>
-                <Link href={`/riders/${r.driverId}?from=${encodeURIComponent(`/send/${reference}`)}`} className="mt-1 text-xs font-semibold text-primary hover:underline">
+                <Link href={`/riders/${r.driverId}?from=${back}`} className="mt-1 text-xs font-semibold text-primary hover:underline">
                   View rider profile →
                 </Link>
                 </span>
