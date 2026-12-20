@@ -1,4 +1,5 @@
 import "server-only";
+import { deliveryPageFor } from "./delivery-link";
 
 import { createHmac, randomUUID } from "node:crypto";
 import { authorize, type Actor } from "@/modules/access";
@@ -19,14 +20,16 @@ type VoiceAccess = {
   driver_user_id: string | null;
   assigned_driver_id: string | null;
   order_reference: string | null;
+  org_slug: string | null;
 };
 
 async function authorizeVoice(actor: Actor, reference: string): Promise<VoiceAccess> {
   const [row] = await db()<VoiceAccess[]>`
     select d.id, d.status, d.organization_id,
       coalesce(c.user_id, request.requested_by_user_id) as sender_user_id,
-      rider.user_id as driver_user_id, d.assigned_driver_id, o.reference as order_reference
+      rider.user_id as driver_user_id, d.assigned_driver_id, o.reference as order_reference, owner_org.slug::text as org_slug
     from logistics.deliveries d
+    left join org.organizations owner_org on owner_org.id = d.organization_id
     left join commerce.fulfillments f on f.id = d.fulfillment_id
     left join commerce.orders o on o.id = f.order_id
     left join identity.customers c on c.id = o.customer_id
@@ -105,7 +108,7 @@ export async function getDeliveryVoiceCall(actor: Actor, reference: string, requ
         message: {
           title: "Missed delivery call",
           body: "The other participant didn't answer your call.",
-          url: access.order_reference ? "/orders/" + access.order_reference : "/send/" + reference,
+          url: deliveryPageFor(call.caller_user_id, { reference, ...access }),
         },
       });
     }
@@ -187,7 +190,7 @@ export async function startDeliveryVoiceCall(actor: Actor, reference: string, re
       userIds: [calleeUserId],
       template: "delivery.voice_call",
       sourceEventId: eventId,
-      message: { title: "Incoming Doorly call", body: "Someone is calling you about a delivery.", url: access.order_reference ? "/orders/" + access.order_reference : "/send/" + reference },
+      message: { title: "Incoming Doorly call", body: "Someone is calling you about a delivery.", url: deliveryPageFor(calleeUserId, { reference, ...access }) },
     });
     return created!;
   });

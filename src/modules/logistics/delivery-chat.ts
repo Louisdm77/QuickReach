@@ -1,4 +1,5 @@
 import "server-only";
+import { deliveryPageFor } from "./delivery-link";
 
 import { authorize, type Actor } from "@/modules/access";
 import { db, withTransaction } from "@/platform/db";
@@ -25,6 +26,7 @@ type ChatAccess = {
   assigned_driver_id: string | null;
   chat_session_id: string;
   order_reference: string | null;
+  org_slug: string | null;
   other_user_id: string;
   other_name: string;
   other_avatar_url: string | null;
@@ -35,11 +37,11 @@ const ACTIVE_STATUSES = ["assigned", "at_pickup", "picked_up", "in_transit", "fa
 
 async function authorizeChat(actor: Actor, reference: string): Promise<ChatAccess> {
   const [row] = await db()<{
-    id: string; organization_id: string; status: string; order_reference: string | null; sender_user_id: string | null;
+    id: string; organization_id: string; status: string; order_reference: string | null; org_slug: string | null; sender_user_id: string | null;
     driver_user_id: string | null; assigned_driver_id: string | null; chat_session_id: string;
     sender_name: string | null; driver_name: string | null; driver_photo_path: string | null; sender_photo_path: string | null; sender_avatar: string | null; driver_avatar: string | null;
   }[]>`
-    select d.id, d.organization_id, d.status, d.chat_session_id, o.reference as order_reference,
+    select d.id, d.organization_id, d.status, d.chat_session_id, o.reference as order_reference, owner_org.slug::text as org_slug,
       coalesce(c.user_id, request.requested_by_user_id) as sender_user_id,
       rider.user_id as driver_user_id, d.assigned_driver_id,
       sender.display_name as sender_name, driver_user.display_name as driver_name,
@@ -57,6 +59,7 @@ async function authorizeChat(actor: Actor, reference: string): Promise<ChatAcces
     left join identity.users driver_user on driver_user.id = rider.user_id
     left join auth.users sender_auth on sender_auth.id = coalesce(c.user_id, request.requested_by_user_id)
     left join auth.users driver_auth on driver_auth.id = rider.user_id
+    left join org.organizations owner_org on owner_org.id = d.organization_id
     where d.reference = ${reference}`;
   if (!row) throw NotFoundError("delivery");
   const isSender = Boolean(row.sender_user_id && actor.userId === row.sender_user_id);
@@ -74,7 +77,7 @@ async function authorizeChat(actor: Actor, reference: string): Promise<ChatAcces
   const avatarUrl = riderPhotoUrl ?? userPhotoUrl ?? safeSocialAvatar;
   return {
     id: row.id, organization_id: row.organization_id, status: row.status,
-    order_reference: row.order_reference,
+    order_reference: row.order_reference, org_slug: row.org_slug,
     sender_user_id: row.sender_user_id, driver_user_id: row.driver_user_id,
     assigned_driver_id: row.assigned_driver_id, chat_session_id: row.chat_session_id,
     other_user_id: isSender ? row.driver_user_id! : row.sender_user_id!,
@@ -197,7 +200,7 @@ export async function sendDeliveryChatMessage(actor: Actor, reference: string, r
       ? await tx<{ user_id: string }[]>`select user_id from fleet.drivers where id = ${locked.assigned_driver_id}`
       : [];
     const recipientUserId = isSender ? currentRider?.user_id : delivery.sender_user_id;
-    if (recipientUserId) await queuePush(tx, { userIds: [recipientUserId], template: "delivery.chat_message", sourceEventId: eventId, message: { title: "New delivery message", body: body.length > 120 ? body.slice(0, 117) + "..." : body, url: isSender ? "/rider" : delivery.order_reference ? "/orders/" + delivery.order_reference : "/send/" + reference } });
+    if (recipientUserId) await queuePush(tx, { userIds: [recipientUserId], template: "delivery.chat_message", sourceEventId: eventId, message: { title: "New delivery message", body: body.length > 120 ? body.slice(0, 117) + "..." : body, url: deliveryPageFor(recipientUserId, { reference, driver_user_id: currentRider?.user_id ?? delivery.driver_user_id, order_reference: delivery.order_reference, org_slug: delivery.org_slug }) } });
     await tx`
       update logistics.delivery_chat_presence set typing_until = null, last_seen_at = now()
       where delivery_id = ${delivery.id} and user_id = ${actor.userId}`;
