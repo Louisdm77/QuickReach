@@ -1,11 +1,10 @@
 import "server-only";
-import { db } from "@/platform/db";
+import { accountLookup } from "./account-lookup";
 import type { ActorRows } from "./actor";
 
 /** Everything that decides what a user may do, read fresh from the database. */
 export async function loadActorRows(userId: string): Promise<ActorRows> {
-  const sql = db();
-  const [grants, memberships, driver, customer] = await Promise.all([
+  const [grants, memberships, driver, customer] = await accountLookup("actor", (sql) => Promise.all([
     sql<{ role_code: string; city_id: string | null }[]>`
       select role_code, city_id from identity.platform_role_grants
       where user_id = ${userId} and revoked_at is null`,
@@ -20,7 +19,7 @@ export async function loadActorRows(userId: string): Promise<ActorRows> {
       group by m.id`,
     sql<{ id: string }[]>`select id from fleet.drivers where user_id = ${userId} and status <> 'offboarded'`,
     sql<{ id: string }[]>`select id from identity.customers where user_id = ${userId}`,
-  ]);
+  ]));
   return {
     userId,
     platformGrants: [...grants],
