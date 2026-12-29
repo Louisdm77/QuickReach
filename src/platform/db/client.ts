@@ -57,10 +57,11 @@ export function toServerlessPoolerUrl(raw: string): { url: string; switched: boo
 export function db(): Sql {
   const now = Date.now();
   if (client && !stillFresh(lastUsed, now)) {
-    // Allow in-flight work to finish before closing the old pool.
-    const old = client;
+    // Start a new pool, but never end the old one here. Other requests on this
+    // instance (Fluid compute runs several at once) may still be using it, and
+    // ending it destroyed their queries (CONNECTION_ENDED / CONNECTION_DESTROYED).
+    // The old pool's connections close themselves once idle (idle_timeout).
     client = undefined;
-    void old.end({ timeout: 30 }).catch(() => undefined);
   }
   lastUsed = now;
   if (!client) {
@@ -84,6 +85,57 @@ export function db(): Sql {
     });
   }
   return client;
+}
+
+/** Longest the per-request account lookups may wait for the database. */
+export const DB_DEADLINE_MS = 8_000;
+const DB_SLOW_MS = 2_000;
+
+export class DbDeadlineError extends Error {
+  override name = "DbDeadlineError";
+}
+
+/**
+ * Waits for `work` at most `ms`. On time out, `onTimeout` runs and the promise
+ * rejects; a late result or failure of `work` is observed so it is not
+ * reported as unhandled.
+ */
+export async function raceDeadline<T>(work: PromiseLike<T>, ms: number, onTimeout: () => void): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const settled = Promise.resolve(work);
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      onTimeout();
+      reject(new DbDeadlineError(`database did not answer within ${ms} ms`));
+    }, ms);
+  });
+  try {
+    return await Promise.race([settled, deadline]);
+  } finally {
+    clearTimeout(timer);
+    settled.catch(() => undefined);
+  }
+}
+
+/**
+ * Runs database work with a time limit. Postgres limits how long a query RUNS,
+ * but not a wait on a connection that has silently stopped answering, which
+ * otherwise lasts until the platform kills the request (300 s). If the limit
+ * passes, this pool is set aside so the next request starts a fresh one, and
+ * the caller gets a "try again" error instead of a frozen page.
+ */
+export async function withDbDeadline<T>(what: string, run: (sql: Sql) => PromiseLike<T>, ms: number = DB_DEADLINE_MS): Promise<T> {
+  const pool = db();
+  const started = Date.now();
+  try {
+    return await raceDeadline(run(pool), ms, () => {
+      if (client === pool) client = undefined;
+      logger.error({ module: "db", what, ms }, "database did not answer in time; starting a fresh connection pool");
+    });
+  } finally {
+    const took = Date.now() - started;
+    if (took > DB_SLOW_MS && took < ms) logger.warn({ module: "db", what, ms: took }, "slow database answer");
+  }
 }
 
 export type ActorContext = {

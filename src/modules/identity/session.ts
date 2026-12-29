@@ -3,7 +3,7 @@ import "server-only";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { STEP_UP_MAX_AGE_MS, type Actor } from "@/modules/access";
-import { db } from "@/platform/db";
+import { accountLookup } from "./account-lookup";
 import { AppError } from "@/platform/errors";
 import { AuthDeadlineError, supabaseServer, withinDeadline } from "@/platform/supabase";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
@@ -58,8 +58,8 @@ export const getActor = cache(async (): Promise<Actor | null> => {
 export type Profile = { displayName: string; email: string | null; phone: string | null; status: string; photoUrl?: string | null };
 
 export const getProfile = cache(async (userId: string): Promise<Profile | null> => {
-  const rows = await db()<{ display_name: string; email: string | null; phone: string | null; status: string; profile_photo_path: string | null }[]>`
-    select display_name, email::text as email, phone_e164 as phone, status, profile_photo_path from identity.users where id = ${userId}`;
+  const rows = await accountLookup("profile", (sql) => sql<{ display_name: string; email: string | null; phone: string | null; status: string; profile_photo_path: string | null }[]>`
+    select display_name, email::text as email, phone_e164 as phone, status, profile_photo_path from identity.users where id = ${userId}`);
   const row = rows[0];
   return row ? { displayName: row.display_name, email: row.email, phone: row.phone, status: row.status, photoUrl: await myProfilePhotoUrl(row.profile_photo_path) } : null;
 });

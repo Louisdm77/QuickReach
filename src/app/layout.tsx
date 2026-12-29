@@ -19,6 +19,13 @@ const display = localFont({
   display: "swap",
 });
 
+/**
+ * Pages and their server actions stop after 60 s instead of the platform's
+ * 300 s, so a stuck request fails fast and can be retried. Normal pages finish
+ * in well under a second. API routes (webhooks, scheduled jobs) keep their own.
+ */
+export const maxDuration = 60;
+
 export const metadata: Metadata = {
   title: { default: "Doorly", template: "%s · Doorly" },
   description: "Commerce, fulfillment and delivery infrastructure for businesses.",

@@ -1,1 +1,1 @@
-export { type ActorContext, db, type Sql, toServerlessPoolerUrl, type Tx, withTransaction } from "./client";
+export { type ActorContext, db, DbDeadlineError, type Sql, toServerlessPoolerUrl, type Tx, withDbDeadline, withTransaction } from "./client";
